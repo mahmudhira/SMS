@@ -18,7 +18,7 @@
           <div class="fw-semi">@s.ClassName · @s.Name</div>
           <span class="badge @(s.Entered >= s.Students && s.Students > 0 ? "bs-success" : s.Entered > 0 ? "bs-warning" : "bs-danger") fw-normal">@s.Entered/@s.Students entered</span></a></div>
       }
-      @if (!Model.Subjects.Any()) { <div class="col-12 text-muted">No subject is tagged to you yet. Ask the admin to tag your subjects in Subjects &amp; Teachers.</div> }
+      @if (!Model.Subjects.Any()) { <div class="col-12 text-muted">No subject is tagged to you yet. Ask the admin to tag your subjects in Exam Setup.</div> }
     </div></div></div>
 }
 <form class="card mb-3" method="get"><div class="card-body"><div class="row g-2 align-items-end">

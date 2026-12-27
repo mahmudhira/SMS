@@ -26,6 +26,7 @@ public class MarksModel(Db db) : AppPage(db)
         Subjects = IsTeacher
             ? await Db.List<SubjectRow>("dbo.usp_Teacher_Subjects", new { StaffId, TermId })
             : await Db.List<SubjectRow>("dbo.usp_Subject_List");
+        if (Terms.FirstOrDefault(t => t.TermId == TermId) is { } term) Subjects = Subjects.Where(s => term.HeldFor(s.ClassId)).ToList();
         if (IsTeacher)   // progress for the teacher's cards
             foreach (var s in Subjects) s.TeacherStaffId = StaffId;
         if (SubjectId == 0 || !Subjects.Any(s => s.SubjectId == SubjectId)) SubjectId = Subjects.FirstOrDefault()?.SubjectId ?? 0;

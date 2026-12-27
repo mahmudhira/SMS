@@ -20,7 +20,7 @@ Then open http://localhost:5054.
   ```bash
   sqlcmd -S "(localdb)\MSSQLLocalDB" -E -Q "DROP DATABASE OlympiousSMS"
   ```
-- `Database/backup/OlympiousSMS.bak` is a full backup of the current data (27 Dec 2026). To use that data instead of the demo seed, restore it before the first run (change the path to your copy):
+- `Database/backup/OlympiousSMS.bak` is a full backup of the current data (27 Dec 2026, with Exam Setup). To use that data instead of the demo seed, restore it before the first run (change the path to your copy):
   ```bash
   sqlcmd -S "(localdb)\MSSQLLocalDB" -E -Q "RESTORE DATABASE OlympiousSMS FROM DISK = N'D:\path\to\SmsWeb\Database\backup\OlympiousSMS.bak' WITH REPLACE, MOVE 'OlympiousSMS' TO N'%USERPROFILE%\OlympiousSMS.mdf', MOVE 'OlympiousSMS_log' TO N'%USERPROFILE%\OlympiousSMS_log.ldf'"
   ```
@@ -75,9 +75,11 @@ Role access:
   - Due list, waiver report, salary report (staff × month), income vs expense (with chart), student and staff attendance, promotion report.
   - **Void / reversal log:** void receipts, unpaid salaries and void expenses with who and why.
 - **Exam & Result:**
-  - Class-wise subjects, each tagged to a teacher.
-  - Exam terms with Open/Closed (marks entry) and Published (visible to students).
-  - Full and pass marks per term and class.
+  - **Exam Setup** (one page, four tabs):
+    - Subjects & Teachers: class-wise subjects, rename inline, tag a teacher, reorder, copy a class's list to other classes.
+    - Exam Terms: Open/Closed (marks entry), Published (visible to students), the classes the exam is held for (none = all), and entry progress in mark sheets.
+    - Full Marks: full and pass mark per term and class (0 = not examined), with save & copy to other classes.
+    - Teacher-wise: the subjects tagged to each teacher.
   - Marks entry with live grades.
   - Tabulation with GPA-5, grade, and class and section positions.
   - Printable result cards for one student or a whole class, plus a combined progress report.

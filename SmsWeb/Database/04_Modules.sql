@@ -230,3 +230,12 @@ GO
 /* waiver reason + details (template: reason list + note) */
 IF COL_LENGTH('dbo.Receipt', 'WaiverReason') < 500 ALTER TABLE dbo.Receipt ALTER COLUMN WaiverReason NVARCHAR(250) NULL;
 GO
+
+/* exam terms held for some classes only (no rows = all classes) */
+IF OBJECT_ID('dbo.ExamTermClass') IS NULL
+CREATE TABLE dbo.ExamTermClass (
+    TermId  INT NOT NULL CONSTRAINT FK_ExamTermClass_Term REFERENCES dbo.ExamTerm(TermId),
+    ClassId INT NOT NULL CONSTRAINT FK_ExamTermClass_Class REFERENCES dbo.Class(ClassId),
+    CONSTRAINT PK_ExamTermClass PRIMARY KEY (TermId, ClassId)
+);
+GO

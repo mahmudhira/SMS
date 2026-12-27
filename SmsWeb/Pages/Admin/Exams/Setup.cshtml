@@ -1,0 +1,281 @@
+@page
+@model SmsWeb.Pages.Admin.Exams.SetupModel
+@{
+  ViewData["Title"] = "Exam Setup"; ViewData["Crumb"] = "Exam & Result";
+  var cls = Model.Classes.First(c => c.ClassId == Model.ClassId); var rows = Model.Rows; var st = Model.State;
+  string Act(string t) => Model.Tab == t ? "active" : "";
+  string Pane(string t) => Model.Tab == t ? "show active" : "";
+  var nameOf = Model.Classes.ToDictionary(c => c.ClassId, c => c.Name);
+}
+<div class="page-head">
+  <div><h2>Exam Setup</h2><p>Class-wise subjects, subject teachers, exam terms and the full mark of every subject in every term.</p></div>
+</div>
+
+<div class="card">
+  <div class="card-header p-0 px-2">
+    <ul class="nav nav-tabs-line">
+      <li class="nav-item"><button class="nav-link @Act("sub")" data-bs-toggle="tab" data-bs-target="#tSub" data-tab="sub"><i class="bi bi-book me-1"></i>Subjects &amp; Teachers</button></li>
+      <li class="nav-item"><button class="nav-link @Act("term")" data-bs-toggle="tab" data-bs-target="#tTerm" data-tab="term"><i class="bi bi-calendar2-week me-1"></i>Exam Terms <span class="badge bs-info ms-1">@Model.Terms.Count</span></button></li>
+      <li class="nav-item"><button class="nav-link @Act("full")" data-bs-toggle="tab" data-bs-target="#tFull" data-tab="full"><i class="bi bi-123 me-1"></i>Full Marks</button></li>
+      <li class="nav-item"><button class="nav-link @Act("teach")" data-bs-toggle="tab" data-bs-target="#tTeach" data-tab="teach"><i class="bi bi-person-badge me-1"></i>Teacher-wise</button></li>
+    </ul>
+  </div>
+  <div class="tab-content">
+    <!-- subjects & teachers -->
+    <div class="tab-pane fade @Pane("sub")" id="tSub">
+      <div class="row g-0">
+        <div class="col-lg-3 border-end"><div class="list-group list-group-flush" id="clsList">
+          @foreach (var c in Model.Classes)
+          {
+            var subs = Model.All.Where(s => s.ClassId == c.ClassId).ToList(); var untagged = subs.Count(s => s.TeacherStaffId == null); var on = c.ClassId == Model.ClassId;
+            <a class="list-group-item list-group-item-action d-flex align-items-center @(on ? "active" : "")" href="?tab=sub&classId=@c.ClassId&termId=@Model.TermId&fClassId=@Model.FClassId">
+              <span class="fw-semi">@c.Name</span><span class="ms-auto small @(on ? "" : "text-muted")" @(on ? "id=curCount" : "")>@(subs.Count + " subjects")@(untagged > 0 ? Html.Raw($" · <span class='{(on ? "" : "text-danger")}'>{untagged} untagged</span>") : null)</span></a>
+          }
+        </div></div>
+        <div class="col-lg-9 p-3">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <h5 class="mb-0">@cls.Name <span class="text-muted fw-normal small">· @rows.Count subjects</span></h5>
+            <div class="ms-auto d-flex gap-2">
+              <button type="button" class="btn btn-outline-primary btn-sm" id="btnCopy"><i class="bi bi-files me-1"></i>Copy to other classes</button>
+            </div>
+          </div>
+          <div class="table-responsive"><table class="table align-middle mb-2" id="subTbl">
+            <thead><tr><th style="width:40px">#</th><th>Subject</th><th style="width:90px">Code</th><th>Subject teacher</th><th class="text-end" style="width:90px"></th></tr></thead>
+            <tbody>
+            @for (int i = 0; i < rows.Count; i++)
+            {
+              var s = rows[i];
+              <tr data-id="@s.SubjectId" data-name="@s.Name">
+                <td class="text-muted">@(i + 1)</td>
+                <td><input class="form-control form-control-sm sub-name" value="@s.Name" aria-label="Subject name"></td>
+                <td><span class="badge bs-secondary">@s.Code</span></td>
+                <td><select class="form-select form-select-sm sub-t" aria-label="Subject teacher"><option value="">— Not tagged —</option>
+                  @foreach (var t in Model.Teachers) { <option value="@t.StaffId" selected="@(t.StaffId == s.TeacherStaffId)">@t.Name (@t.StaffId@(t.Subject != null ? " · " + t.Subject : ""))</option> }
+                </select></td>
+                <td class="text-end text-nowrap">
+                  <form method="post" asp-page-handler="Move" asp-all-route-data="st" class="d-inline"><input type="hidden" name="subjectId" value="@s.SubjectId"><input type="hidden" name="dir" value="-1"><button class="btn btn-light btn-xs" title="Move up" disabled="@(i == 0)"><i class="bi bi-arrow-up"></i></button></form>
+                  <form method="post" asp-page-handler="Remove" asp-all-route-data="st" class="d-inline" data-confirm="Remove @s.Name from @cls.Name?" data-confirm-text="Marks already entered are kept, but the subject will not appear on mark sheets or result cards." data-confirm-btn="Remove" data-icon="warning"><input type="hidden" name="subjectId" value="@s.SubjectId"><button class="btn btn-light btn-xs" title="Remove"><i class="bi bi-trash text-danger"></i></button></form>
+                </td>
+              </tr>
+            }
+            @if (!rows.Any()) { <tr><td colspan="5" class="text-center text-muted py-4">No subjects yet. Add one below.</td></tr> }
+            </tbody>
+          </table></div>
+          <form method="post" asp-page-handler="Add" asp-all-route-data="st" class="input-group" style="max-width:520px">
+            <input class="form-control" name="name" id="newSub" placeholder="New subject, e.g. General Knowledge" list="subSuggest" required>
+            <datalist id="subSuggest">@foreach (var n in SmsWeb.Pages.Admin.Exams.SetupModel.Suggest) { <option value="@n"></option> }</datalist>
+            <button class="btn btn-primary"><i class="bi bi-plus-lg me-1"></i>Add subject</button>
+          </form>
+          <div class="small text-muted mt-2"><i class="bi bi-info-circle me-1"></i>A teacher tagged to a subject can enter that subject's marks for this class from the Teacher Portal.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- exam terms -->
+    <div class="tab-pane fade @Pane("term")" id="tTerm">
+      <div class="p-3">
+        <div class="d-flex mb-3"><div class="text-muted small">Exams held in session <b>@Model.School.CurrentYear</b>. A <b>Closed</b> term is read-only for teachers; results are shown to students only when <b>Published</b>.</div>
+          <button type="button" class="btn btn-primary btn-sm ms-auto" id="btnAddTerm"><i class="bi bi-plus-lg me-1"></i>Add exam term</button></div>
+        <div class="table-responsive"><table class="table align-middle" id="termTbl">
+          <thead><tr><th>Exam</th><th>Exam date</th><th>Classes</th><th>Marks entry</th><th>Published</th><th>Entry progress</th><th class="text-end"></th></tr></thead>
+          <tbody>
+          @foreach (var t in Model.Terms)
+          {
+            var pct = t.SheetsTotal > 0 ? (int)Math.Round(100.0 * t.SheetsDone / t.SheetsTotal) : 0;
+            <tr>
+              <td><div class="fw-semi">@t.Name</div><div class="small text-muted">T@(t.TermId)</div></td>
+              <td>@Fmt.Date(t.ExamDate)</td>
+              <td class="small">@if (string.IsNullOrEmpty(t.ClassNames)) { <span class="text-muted">All classes</span> } else { @t.ClassNames }</td>
+              <td><form method="post" asp-page-handler="TermFlag" asp-all-route-data="st"><input type="hidden" name="id" value="@t.TermId"><input type="hidden" name="flag" value="open">
+                <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" checked="@t.IsOpen" onchange="this.form.submit()" aria-label="Marks entry open"> <span class="small">@(t.IsOpen ? Ui.Badge("Open", "success") : Ui.Badge("Closed", "secondary"))</span></div></form></td>
+              <td><form method="post" asp-page-handler="TermFlag" asp-all-route-data="st"><input type="hidden" name="id" value="@t.TermId"><input type="hidden" name="flag" value="pub">
+                <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" checked="@t.IsPublished" onchange="this.form.submit()" aria-label="Published"> <span class="small">@(t.IsPublished ? Ui.Badge("Published", "primary") : Ui.Badge("Not published", "warning"))</span></div></form></td>
+              <td style="min-width:160px"><div class="d-flex align-items-center gap-2"><div class="progress flex-grow-1" style="height:6px"><div class="progress-bar @(pct == 100 ? "bg-success" : "")" style="width:@(pct)%"></div></div><span class="small text-muted text-nowrap">@t.SheetsDone/@t.SheetsTotal sheets</span></div></td>
+              <td class="text-end text-nowrap">
+                <button type="button" class="btn btn-light btn-xs t-edit" title="Edit" data-term='@Json.Serialize(new { id = t.TermId, name = t.Name, date = t.ExamDate?.ToString("yyyy-MM-dd"), status = t.IsOpen ? "Open" : "Closed", classes = t.ClassIds })'><i class="bi bi-pencil"></i></button>
+                <form method="post" asp-page-handler="TermDelete" asp-all-route-data="st" class="d-inline" data-confirm="Delete @t.Name?" data-confirm-text="The term and its full-mark settings are removed. A term that already has marks cannot be deleted — close it instead." data-confirm-btn="Delete" data-icon="warning"><input type="hidden" name="id" value="@t.TermId"><button class="btn btn-light btn-xs" title="Delete"><i class="bi bi-trash text-danger"></i></button></form>
+              </td>
+            </tr>
+          }
+          @if (!Model.Terms.Any()) { <tr><td colspan="7" class="text-center text-muted py-4">No exam terms. Add the first one.</td></tr> }
+          </tbody>
+        </table></div>
+      </div>
+    </div>
+
+    <!-- full marks -->
+    <div class="tab-pane fade @Pane("full")" id="tFull">
+      <div class="p-3">
+        <form method="get" class="row g-2 align-items-end mb-3">
+          <input type="hidden" name="tab" value="full"><input type="hidden" name="classId" value="@Model.ClassId">
+          <div class="col-sm-4 col-lg-3"><label class="form-label">Exam term</label><select class="form-select" name="termId" data-autosubmit>@foreach (var t in Model.Terms) { <option value="@t.TermId" selected="@(t.TermId == Model.TermId)">@t.Name</option> }</select></div>
+          <div class="col-sm-4 col-lg-3"><label class="form-label">Class</label><select class="form-select" name="fClassId" data-autosubmit>@foreach (var c in Model.FClasses) { <option value="@c.ClassId" selected="@(c.ClassId == Model.FClassId)">@c.Name</option> }</select></div>
+          <div class="col-sm-4 col-lg-6 d-flex gap-2 flex-wrap">
+            <div class="input-group input-group-sm w-auto"><span class="input-group-text">Set all full marks</span><input type="number" class="form-control" id="allFull" style="width:80px" min="0" placeholder="100"><button type="button" class="btn btn-outline-primary" id="btnAllFull">Apply</button></div>
+          </div>
+        </form>
+        <form method="post" asp-page-handler="Full" asp-all-route-data="st" id="fullForm">
+          <div class="table-responsive"><table class="table align-middle" id="fullTbl">
+            <thead><tr><th>Subject</th><th style="width:150px">Full mark</th><th style="width:150px">Pass mark</th><th>Status</th></tr></thead>
+            <tbody>
+            @if (Model.TermId == 0 || Model.FClassId == 0) { <tr><td colspan="4" class="text-center text-muted py-4">Add an exam term first.</td></tr> }
+            else
+            {
+              foreach (var r in Model.FullRows)
+              {
+                <tr><td class="fw-semi">@r.Name <span class="badge bs-secondary ms-1">@r.Code</span><input type="hidden" name="subjectId" value="@r.SubjectId"></td>
+                  <td><input type="number" class="form-control form-control-sm fm" name="full" min="0" max="1000" step="0.5" value="@r.FullMarks.ToString("0.##")" aria-label="Full mark" required></td>
+                  <td><input type="number" class="form-control form-control-sm pm" name="pass" min="0" step="0.5" value="@r.PassMarks.ToString("0.##")" aria-label="Pass mark" required></td>
+                  <td class="small">@if (r.FullMarks == 0) { @Ui.Badge("Not examined", "secondary") }
+                    else if (r.Entered > 0) { @(r.Students > 0 && r.Entered >= r.Students ? Ui.Badge("Marks entered", "success") : Ui.Badge($"{r.Entered}/{r.Students} entered", "warning")) }
+                    else { <span class="text-muted">No marks yet</span> }</td></tr>
+              }
+              if (!Model.FullRows.Any()) { <tr><td colspan="4" class="text-center text-muted py-4">No subjects for this class. Add them in the Subjects &amp; Teachers tab.</td></tr> }
+            }
+            </tbody>
+            <tfoot><tr class="fw-bold"><td>Total</td><td id="fTot"></td><td></td><td></td></tr></tfoot>
+          </table></div>
+          <div id="copyTo"></div>
+          <div class="d-flex gap-2 align-items-center flex-wrap">
+            <button class="btn btn-primary" disabled="@(!Model.FullRows.Any())"><i class="bi bi-check2 me-1"></i>Save full marks</button>
+            <button type="button" class="btn btn-outline-secondary" id="btnCopyFull" disabled="@(!Model.FullRows.Any())"><i class="bi bi-files me-1"></i>Save &amp; copy to other classes</button>
+            <span class="small text-muted ms-2">Full mark 0 = subject not examined in this term. Pass mark default 33%.</span>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- teacher-wise -->
+    <div class="tab-pane fade @Pane("teach")" id="tTeach">
+      <div class="p-3"><div class="row g-3">
+        @foreach (var t in Model.Teachers)
+        {
+          var list = Model.All.Where(s => s.TeacherStaffId == t.StaffId).ToList();
+          var sub = t.StaffId + (t.Subject != null ? " · " + t.Subject : "") + (t.ClassTeacherClass != null ? $" · Class teacher {t.ClassTeacherClass}-{t.ClassTeacherSection}" : "");
+          <div class="col-md-6 col-xl-4"><div class="border rounded-3 p-3 h-100">
+            <div class="d-flex align-items-center gap-2 mb-2">@Ui.Avatar(t.Name, 36)<div><div class="fw-semi">@t.Name</div><div class="small text-muted">@sub</div></div><span class="ms-auto badge bs-info">@list.Count</span></div>
+            <div class="d-flex flex-wrap gap-1">@foreach (var x in list) { <span class="badge bs-secondary fw-normal">@x.ClassName · @x.Name</span> }
+              @if (!list.Any()) { <span class="small text-muted">No subject tagged</span> }</div>
+          </div></div>
+        }
+        @if (!Model.Teachers.Any()) { <div class="col-12 text-center text-muted py-4">No active teachers.</div> }
+      </div></div>
+    </div>
+  </div>
+</div>
+
+@* hidden forms filled by the dialogs *@
+<form method="post" asp-page-handler="Copy" asp-all-route-data="st" id="copyForm" class="d-none"></form>
+<form method="post" asp-page-handler="TermSave" asp-all-route-data="st" id="termForm" class="d-none"></form>
+
+@section Scripts {
+<script>
+$(function () {
+  const classes = @Json.Serialize(Model.Classes.Select(c => new { id = c.ClassId, name = c.Name })),
+        cur = { id: @Model.ClassId, name: @Json.Serialize(cls.Name) },
+        subjects = @Json.Serialize(rows.Select(r => r.Name)),
+        term = { id: @Model.TermId, name: @Json.Serialize(Model.FTerm?.Name ?? ""), classes: @Json.Serialize(Model.FClasses.Select(c => c.ClassId)) },
+        fCls = { id: @Model.FClassId, name: @Json.Serialize(Model.FClassId > 0 ? nameOf[Model.FClassId] : "") },
+        token = $('input[name="__RequestVerificationToken"]').first().val(),
+        state = @Json.Serialize(st);
+  const box = (cls, list, checkedFn) => `<div class="d-flex flex-wrap gap-2">${list.map(c => `<label class="form-check"><input type="checkbox" class="form-check-input ${cls}" value="${c.id}" ${checkedFn && checkedFn(c) ? 'checked' : ''}> ${App.esc(c.name)}</label>`).join('')}</div>`;
+  const hidden = (n, v) => $('<input type="hidden">').attr('name', n).val(v);
+
+  // keep the open tab in the address bar so a reload / redirect lands on it
+  let teachStale = false;
+  $('[data-tab]').on('shown.bs.tab', function () {
+    const u = new URL(location.href); u.searchParams.set('tab', this.dataset.tab); history.replaceState(null, '', u);
+    if (this.dataset.tab === 'teach' && teachStale) location.reload();
+  });
+  const post = (handler, data) => $.post(`?handler=${handler}&classId=${state.classId}`, Object.assign({ __RequestVerificationToken: token }, data));
+
+  /* ---------- subjects & teachers ---------- */
+  $('#subTbl').on('change', '.sub-name', function () {
+    const $tr = $(this).closest('tr'), el = this;
+    post('Rename', { subjectId: $tr.data('id'), name: el.value.trim() }).done(r => {
+      if (r.ok) { $tr.data('name', r.name); teachStale = true; App.toast(r.msg); }
+      else { if (r.name) el.value = r.name; App.toast(r.msg, 'error'); }
+    }).fail(() => App.toast('Could not save – please reload', 'error'));
+  });
+  $('#subTbl').on('change', '.sub-t', function () {
+    const $tr = $(this).closest('tr'), name = $tr.data('name'), t = this.value, label = $(this).find('option:selected').text().replace(/ \(.*$/, '');
+    post('Teacher', { subjectId: $tr.data('id'), teacherStaffId: t }).done(() => {
+      App.toast(t ? `${name} → ${label}` : 'Teacher removed'); teachStale = true;
+      const n = $('.sub-t').length, un = $('.sub-t').filter((_, e) => !e.value).length;
+      $('#curCount').html(`${n} subjects${un ? ` · <span>${un} untagged</span>` : ''}`);
+    }).fail(() => App.toast('Could not save – please reload', 'error'));
+  });
+  $('#btnCopy').on('click', () => {
+    Swal.fire({
+      title: `Copy ${cur.name} subjects`, confirmButtonText: 'Copy', showCancelButton: true, confirmButtonColor: '#1E3A8A',
+      html: `<div class="text-start small"><p>The subject list of <b>${App.esc(cur.name)}</b> (${subjects.map(App.esc).join(', ') || 'no subjects'}) will replace the list of the classes you choose.</p>
+        ${box('cp', classes.filter(c => c.id !== cur.id))}
+        <label class="form-check mt-2"><input type="checkbox" class="form-check-input" id="cpT" checked> Copy subject teachers too</label></div>`,
+      preConfirm: () => { const l = $('.cp:checked').map((_, e) => e.value).get(); if (!l.length) return Swal.showValidationMessage('Choose at least one class'); return { l, t: $('#cpT').prop('checked') }; }
+    }).then(r => {
+      if (!r.isConfirmed) return;
+      const $f = $('#copyForm').empty().append(hidden('__RequestVerificationToken', token));
+      r.value.l.forEach(c => $f.append(hidden('to', c)));
+      $f.append(hidden('withTeachers', r.value.t)).trigger('submit');
+    });
+  });
+
+  /* ---------- exam terms ---------- */
+  function editTerm(t) {
+    Swal.fire({
+      title: t ? 'Edit exam term' : 'Add exam term', confirmButtonText: 'Save', showCancelButton: true, confirmButtonColor: '#1E3A8A', width: 620,
+      html: `<div class="text-start small">
+        <label class="form-label">Exam name</label><input id="tName" class="form-control mb-2" value="${t ? App.esc(t.name) : ''}" placeholder="e.g. 3rd Term, Pre-test, Model Test">
+        <div class="row g-2"><div class="col-6"><label class="form-label">Exam date</label><input type="date" id="tDate" class="form-control" value="${t ? (t.date || '') : new Date().toISOString().slice(0, 10)}"></div>
+        <div class="col-6"><label class="form-label">Marks entry</label><select id="tStatus" class="form-select"><option ${!t || t.status === 'Open' ? 'selected' : ''}>Open</option><option ${t && t.status === 'Closed' ? 'selected' : ''}>Closed</option></select></div></div>
+        <label class="form-label mt-2">Classes <span class="text-muted">(none ticked = all classes)</span></label>
+        ${box('tc', classes, c => t && t.classes.includes(c.id))}
+        ${t ? '' : '<label class="form-check mt-2"><input type="checkbox" class="form-check-input" id="tCopy" checked> Use the full marks of the latest term</label>'}</div>`,
+      preConfirm: () => {
+        const name = $('#tName').val().trim();
+        if (!name) return Swal.showValidationMessage('Enter the exam name');
+        return { name, date: $('#tDate').val(), status: $('#tStatus').val(), classes: $('.tc:checked').map((_, e) => e.value).get(), copy: $('#tCopy').prop('checked') };
+      }
+    }).then(r => {
+      if (!r.isConfirmed) return;
+      const v = r.value, $f = $('#termForm').empty().append(hidden('__RequestVerificationToken', token));
+      if (t) $f.append(hidden('id', t.id));
+      $f.append(hidden('name', v.name), hidden('examDate', v.date), hidden('status', v.status), hidden('copyFull', !!v.copy));
+      v.classes.forEach(c => $f.append(hidden('classes', c)));
+      $f.trigger('submit');
+    });
+  }
+  $('#btnAddTerm').on('click', () => editTerm());
+  $('#termTbl').on('click', '.t-edit', function () { editTerm($(this).data('term')); });
+
+  /* ---------- full marks ---------- */
+  const total = () => $('#fTot').text($('.fm').get().reduce((a, e) => a + (+e.value || 0), 0).toLocaleString('en-IN'));
+  $('#fullTbl').on('input', '.fm', function () { $(this).closest('tr').find('.pm').val(Math.round((+this.value || 0) * 0.33)); total(); });
+  $('#btnAllFull').on('click', () => { const v = $('#allFull').val(); if (v === '') return; $('.fm').val(+v).trigger('input'); });
+  function fullOk() {
+    let bad = null;
+    $('#fullTbl tbody tr').each(function () {
+      const f = +$(this).find('.fm').val(), p = +$(this).find('.pm').val();
+      if ($(this).find('.fm').length && (f < 0 || p < 0 || p > f)) { bad = $(this).find('td:first').contents().first().text().trim(); return false; }
+    });
+    if (bad) App.toast(`${bad}: pass mark must be between 0 and the full mark`, 'error');
+    return !bad;
+  }
+  $('#fullForm').on('submit', function (e) { if (!this.dataset.copy && !fullOk()) e.preventDefault(); });
+  $('#btnCopyFull').on('click', () => {
+    if (!fullOk()) return;
+    const list = classes.filter(c => c.id !== fCls.id && term.classes.includes(c.id));
+    Swal.fire({
+      title: 'Copy full marks', confirmButtonText: 'Save & copy', showCancelButton: true, confirmButtonColor: '#1E3A8A',
+      html: `<div class="text-start small"><p>Same-named subjects of the chosen classes get the full and pass marks of <b>${App.esc(fCls.name)}</b> in <b>${App.esc(term.name)}</b>.</p>${box('cp', list)}</div>`,
+      preConfirm: () => { const l = $('.cp:checked').map((_, e) => e.value).get(); if (!l.length) return Swal.showValidationMessage('Choose at least one class'); return l; }
+    }).then(r => {
+      if (!r.isConfirmed) return;
+      const $c = $('#copyTo').empty(); r.value.forEach(c => $c.append(hidden('copyTo', c)));
+      const f = $('#fullForm')[0]; f.dataset.copy = '1'; f.submit();
+    });
+  });
+  total();
+});
+</script>
+}

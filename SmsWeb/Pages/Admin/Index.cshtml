@@ -27,7 +27,7 @@
         <div class="progress" style="height:6px"><div class="progress-bar @(pct >= 100 ? "bg-success" : "")" style="width:@pct%"></div></div>
       </div></a></div>
     }
-    @if (!Model.MySubjects.Any()) { <div class="col-12"><div class="alert alert-info">No subject is tagged to you yet. Ask the admin to tag your subjects in Subjects &amp; Teachers.</div></div> }
+    @if (!Model.MySubjects.Any()) { <div class="col-12"><div class="alert alert-info">No subject is tagged to you yet. Ask the admin to tag your subjects in Exam Setup.</div></div> }
   </div>
   return;
 }

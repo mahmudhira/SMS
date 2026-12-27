@@ -17,7 +17,7 @@ public abstract class StudentPage(Db db) : AppPage(db)
         foreach (var y in await Db.List<StudentYear>("dbo.usp_Student_Years", new { Me.StudentId }))
         {
             var list = new List<(Term, StudentResult)>();
-            foreach (var t in (await Db.List<Term>("dbo.usp_Term_List", new { Year = y.SessionYear })).Where(t => t.IsPublished))
+            foreach (var t in (await Db.List<Term>("dbo.usp_Term_List", new { Year = y.SessionYear })).Where(t => t.IsPublished && t.HeldFor(y.ClassId)))
             {
                 var r = (await rs.ForClass(t.TermId, y.ClassId)).Rows.FirstOrDefault(x => x.Student.StudentId == Me.StudentId);
                 if (r != null) list.Add((t, r));

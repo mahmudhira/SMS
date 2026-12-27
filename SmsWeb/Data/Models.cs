@@ -266,6 +266,13 @@ public class Term
     public bool IsPublished { get; set; }
     public int SortOrder { get; set; }
     public int MarkCount { get; set; }
+    public string? ClassCsv { get; set; }
+    public string? ClassNames { get; set; }
+    public int SheetsTotal { get; set; }
+    public int SheetsDone { get; set; }
+    public List<int> ClassIds => string.IsNullOrEmpty(ClassCsv) ? [] : ClassCsv.Split(',').Select(int.Parse).ToList();
+    /// <summary>True when the term is held for this class (no class list = every class).</summary>
+    public bool HeldFor(int classId) => string.IsNullOrEmpty(ClassCsv) || ClassIds.Contains(classId);
 }
 
 public class FullMarkRow

@@ -701,16 +701,35 @@ GO
 CREATE OR ALTER PROCEDURE dbo.usp_Term_List @Year INT = NULL AS
 BEGIN
     SET NOCOUNT ON;
+    /* a sheet = one examined subject (full mark > 0) of one class the term is held for; done when every active student has a mark */
+    WITH sheet AS (
+        SELECT t.TermId,
+               CASE WHEN n.Students > 0 AND (SELECT COUNT(*) FROM dbo.Mark m WHERE m.TermId = t.TermId AND m.SubjectId = sb.SubjectId) >= n.Students THEN 1 ELSE 0 END AS Done
+        FROM dbo.ExamTerm t
+        JOIN dbo.Class c ON NOT EXISTS (SELECT 1 FROM dbo.ExamTermClass x WHERE x.TermId = t.TermId)
+                         OR EXISTS (SELECT 1 FROM dbo.ExamTermClass x WHERE x.TermId = t.TermId AND x.ClassId = c.ClassId)
+        JOIN dbo.Subject sb ON sb.ClassId = c.ClassId AND sb.IsActive = 1
+        LEFT JOIN dbo.FullMark fm ON fm.TermId = t.TermId AND fm.SubjectId = sb.SubjectId
+        CROSS APPLY (SELECT COUNT(*) AS Students FROM dbo.Student s WHERE s.ClassId = c.ClassId AND s.Status = 'Active' AND s.SessionYear = t.ExamYear) n
+        WHERE (@Year IS NULL OR t.ExamYear = @Year) AND ISNULL(fm.FullMarks, 1) > 0
+    )
     SELECT t.TermId, t.Name, t.ExamYear, t.ExamDate, t.IsOpen, t.IsPublished, t.SortOrder,
-           (SELECT COUNT(*) FROM dbo.Mark m WHERE m.TermId = t.TermId) AS MarkCount
+           (SELECT COUNT(*) FROM dbo.Mark m WHERE m.TermId = t.TermId) AS MarkCount,
+           (SELECT STRING_AGG(CAST(x.ClassId AS VARCHAR(10)), ',') WITHIN GROUP (ORDER BY c.SortOrder) FROM dbo.ExamTermClass x JOIN dbo.Class c ON c.ClassId = x.ClassId WHERE x.TermId = t.TermId) AS ClassCsv,
+           (SELECT STRING_AGG(c.Name, ', ') WITHIN GROUP (ORDER BY c.SortOrder) FROM dbo.ExamTermClass x JOIN dbo.Class c ON c.ClassId = x.ClassId WHERE x.TermId = t.TermId) AS ClassNames,
+           (SELECT COUNT(*) FROM sheet WHERE sheet.TermId = t.TermId) AS SheetsTotal,
+           (SELECT ISNULL(SUM(Done), 0) FROM sheet WHERE sheet.TermId = t.TermId) AS SheetsDone
     FROM dbo.ExamTerm t WHERE @Year IS NULL OR t.ExamYear = @Year ORDER BY t.ExamYear, t.SortOrder, t.TermId;
 END
 GO
-CREATE OR ALTER PROCEDURE dbo.usp_Term_Save @TermId INT = NULL, @Name NVARCHAR(60), @ExamDate DATE = NULL, @IsOpen BIT = 1, @IsPublished BIT = 0, @CopyFullMarksFrom INT = NULL AS
+/* @ClassCsv: NULL = keep the class list, '' = all classes, '3,4,5' = only these classes */
+CREATE OR ALTER PROCEDURE dbo.usp_Term_Save @TermId INT = NULL, @Name NVARCHAR(60), @ExamDate DATE = NULL, @IsOpen BIT = 1, @IsPublished BIT = 0, @CopyFullMarksFrom INT = NULL, @ClassCsv VARCHAR(400) = NULL AS
 BEGIN
     SET NOCOUNT ON;
     DECLARE @year INT = (SELECT CurrentYear FROM dbo.School WHERE SchoolId = 1);
+    IF @TermId IS NOT NULL SELECT @year = ExamYear FROM dbo.ExamTerm WHERE TermId = @TermId;
     IF EXISTS (SELECT 1 FROM dbo.ExamTerm WHERE Name = @Name AND ExamYear = @year AND TermId <> ISNULL(@TermId, 0)) THROW 50070, 'An exam with this name already exists this year.', 1;
+    BEGIN TRAN;
     IF @TermId IS NULL
     BEGIN
         INSERT dbo.ExamTerm (Name, ExamYear, ExamDate, IsOpen, IsPublished, SortOrder)
@@ -720,6 +739,13 @@ BEGIN
             INSERT dbo.FullMark (TermId, SubjectId, FullMarks, PassMarks) SELECT @TermId, SubjectId, FullMarks, PassMarks FROM dbo.FullMark WHERE TermId = @CopyFullMarksFrom;
     END
     ELSE UPDATE dbo.ExamTerm SET Name = @Name, ExamDate = @ExamDate, IsOpen = @IsOpen, IsPublished = @IsPublished WHERE TermId = @TermId;
+    IF @ClassCsv IS NOT NULL
+    BEGIN
+        DELETE dbo.ExamTermClass WHERE TermId = @TermId;
+        INSERT dbo.ExamTermClass (TermId, ClassId)
+        SELECT DISTINCT @TermId, c.ClassId FROM STRING_SPLIT(@ClassCsv, ',') v JOIN dbo.Class c ON c.ClassId = TRY_CAST(v.value AS INT);
+    END
+    COMMIT;
     SELECT @TermId AS TermId;
 END
 GO
@@ -727,6 +753,7 @@ CREATE OR ALTER PROCEDURE dbo.usp_Term_Delete @TermId INT AS
 BEGIN
     SET NOCOUNT ON;
     IF EXISTS (SELECT 1 FROM dbo.Mark WHERE TermId = @TermId) THROW 50071, 'Marks have been entered for this exam. Close it instead of deleting.', 1;
+    DELETE dbo.ExamTermClass WHERE TermId = @TermId;
     DELETE dbo.FullMark WHERE TermId = @TermId;
     DELETE dbo.ExamTerm WHERE TermId = @TermId;
 END
