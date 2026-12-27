@@ -1,0 +1,74 @@
+@page
+@model SmsWeb.Pages.Admin.Students.PromotionModel
+@{
+    ViewData["Title"] = "Promotion"; ViewData["Crumb"] = "Students";
+    var y = Model.School.CurrentYear; var final = Model.Next == null;
+    bool Done(PromotionRow r) => r.Outcome != null;
+    bool Off(PromotionRow r) => r.Outcome == null && r.Status != "Active";
+    bool Blocked(PromotionRow r) => !Done(r) && !Off(r) && r.Due > 0;
+    var eligible = Model.Rows.Count(r => !Done(r) && !Off(r) && r.Due == 0);
+}
+<div class="page-head">
+  <div><h2>Promotion</h2><p>Move students of session <b>@y</b> to the next class in session <b>@(y + 1)</b>. Students with dues are blocked unless you give an override reason; the due stays payable.</p></div>
+  <div class="d-flex gap-2"><a class="btn btn-outline-primary" href="/Admin/Reports/Promotion"><i class="bi bi-graph-up-arrow me-1"></i>Promotion report</a></div>
+</div>
+<form class="card mb-3" method="get"><div class="card-body"><div class="row g-2 align-items-end">
+  <div class="col-sm-4 col-lg-3"><label class="form-label">From class · @y</label><select class="form-select" name="classId" data-autosubmit>@foreach (var c in Model.Classes) { <option value="@c.ClassId" selected="@(c.ClassId == Model.ClassId)">@c.Name</option> }</select></div>
+  <div class="col-sm-4 col-lg-2"><label class="form-label">Section</label><select class="form-select" name="section" data-autosubmit><option value="">All</option>@foreach (var s in new[] { "A", "B" }) { <option selected="@(s == Model.Section)">@s</option> }</select></div>
+  <div class="col-sm-4 col-lg-4"><div class="small text-muted">Moves to</div><div class="fw-bold fs-5">@(final ? "Completed → Inactive" : $"{Model.Next!.Name} · {y + 1}")</div></div>
+</div></div></form>
+<div class="row g-3 mb-3">
+  @Ui.Kpi("bi-people", "blue", "Students", Model.Rows.Count.ToString())
+  @Ui.Kpi("bi-check-circle", "green", "Eligible", eligible.ToString())
+  @Ui.Kpi("bi-slash-circle", "red", "Blocked – Due pending", Model.Rows.Count(Blocked).ToString())
+  @Ui.Kpi("bi-arrow-up-circle", "teal", "Promoted / Inactive", $"{Model.Rows.Count(Done)} / {Model.Rows.Count(Off)}")
+</div>
+@if (final) { <div class="alert alert-warning"><i class="bi bi-mortarboard me-1"></i>@Model.From.Name is the last class. Selected students are marked <b>Completed</b> and become inactive; their history and results are kept.</div> }
+<form method="post" id="pForm" data-confirm="@(final ? "Mark selected students completed?" : $"Promote selected students to {Model.Next!.Name} · {y + 1}?")" data-confirm-text="Their class for @y is kept in history and results.">
+<input type="hidden" name="classId" value="@Model.ClassId"><input type="hidden" name="section" value="@Model.Section">
+<input type="hidden" name="toClassId" value="@Model.Next?.ClassId"><input type="hidden" name="mode" value="@(final ? "complete" : "promote")">
+<div class="card"><div class="card-header d-flex align-items-center gap-2"><h5 class="mb-0 me-auto">@Model.From.Name@(string.IsNullOrEmpty(Model.Section) ? "" : "-" + Model.Section) · session @y</h5>
+    <button type="button" class="btn btn-light btn-sm" id="selEligible">Select eligible</button>
+    <button class="btn btn-sm @(final ? "btn-danger" : "btn-accent")"><i class="bi @(final ? "bi-mortarboard" : "bi-arrow-up-circle") me-1"></i>@(final ? "Mark Completed & Inactive" : "Promote Selected")</button></div>
+  <div class="table-responsive"><table class="table table-hover align-middle mb-0">
+    <thead><tr><th style="width:36px"><input type="checkbox" class="form-check-input" id="chkAll" aria-label="Select all"></th><th>ID</th><th>Student</th><th>Sec / Roll</th><th>@(Model.ResultTerm ?? "Result")</th><th class="amt">Due</th><th>Eligibility</th><th></th></tr></thead>
+    <tbody>
+    @foreach (var r in Model.Rows)
+    {
+      var res = Model.Results.GetValueOrDefault(r.StudentId);
+      <tr class="@(Blocked(r) ? "row-blocked" : Off(r) ? "row-inactive" : "")">
+        <td><input type="checkbox" class="form-check-input pchk @(Blocked(r) ? "blk" : "")" name="sid" value="@r.StudentId" disabled="@(Done(r) || Off(r) || Blocked(r))" aria-label="Select @r.Name"></td>
+        <td class="mono">@r.StudentId</td><td>@Ui.Person(r.Name, r.Gender)</td><td>@r.Section / @r.Roll</td>
+        <td>@if (res != null) { <span class="badge @(res.Status == "Passed" ? "bs-success" : res.Status == "Failed" ? "bs-danger" : "bs-secondary")">@(res.Status == "Passed" ? $"GPA {res.Gpa:0.00}" : res.Status)</span> } else { <span class="text-muted small">—</span> }</td>
+        <td class="amt fw-semi @(r.Due > 0 ? "text-danger" : "text-success")">@Fmt.Money(r.Due)</td>
+        <td>
+          @if (Done(r)) { @Ui.Badge(r.Outcome == "Completed" ? "Completed" : "Promoted", "success") <div class="small text-muted">@(r.ToClassName != null ? $"→ {r.ToClassName} · {y + 1}" : "inactive")@(r.OverrideReason != null ? $" · override: {r.OverrideReason}" : "")</div> }
+          else if (Off(r)) { @Ui.Status("Inactive") <div class="small text-muted">@r.InactiveReason</div> }
+          else if (Blocked(r)) { <span class="badge bs-danger"><i class="bi bi-lock-fill me-1"></i>Blocked – Due pending</span><div class="ovr-box d-none mt-1"><input class="form-control form-control-sm" name="ovr-@r.StudentId" placeholder="Override reason (required)" maxlength="200"></div> }
+          else { @Ui.Badge("Eligible", "success") }
+        </td>
+        <td class="text-end text-nowrap">
+          @if (Blocked(r)) { <a class="btn btn-accent btn-xs" href="/Admin/Collection?id=@r.StudentId"><i class="bi bi-cash-coin"></i> Collect</a> <button type="button" class="btn btn-light btn-xs ovr" title="Admin override"><i class="bi bi-unlock"></i></button> }
+          @if (Done(r)) { <button type="submit" form="undo-@r.StudentId" class="btn btn-light btn-xs" title="Undo promotion"><i class="bi bi-arrow-counterclockwise"></i> Undo</button> }
+          @if (Off(r)) { <button type="submit" form="re-@r.StudentId" class="btn btn-light btn-xs"><i class="bi bi-arrow-counterclockwise"></i> Reactivate</button> }
+        </td></tr>
+    }
+    @if (Model.Rows.Count == 0) { <tr><td colspan="8" class="empty-state">No students in this class</td></tr> }
+    </tbody></table></div></div>
+</form>
+@foreach (var r in Model.Rows.Where(Done))
+{ <form id="undo-@r.StudentId" method="post" asp-page-handler="Undo" data-confirm="Undo promotion of @r.Name?" class="d-none"><input type="hidden" name="id" value="@r.StudentId"><input type="hidden" name="classId" value="@Model.ClassId"><input type="hidden" name="section" value="@Model.Section"></form> }
+@foreach (var r in Model.Rows.Where(Off))
+{ <form id="re-@r.StudentId" method="post" asp-page-handler="Reactivate" data-confirm="Make @r.Name active again?" class="d-none"><input type="hidden" name="id" value="@r.StudentId"><input type="hidden" name="classId" value="@Model.ClassId"><input type="hidden" name="section" value="@Model.Section"></form> }
+@section Scripts {
+<script>
+$('#chkAll').on('change', function () { $('.pchk:not(:disabled)').prop('checked', this.checked); });
+$('#selEligible').on('click', () => $('.pchk:not(:disabled)').prop('checked', true));
+$(document).on('click', '.ovr', function () { const tr = $(this).closest('tr'); tr.find('.ovr-box').removeClass('d-none').find('input').trigger('focus'); tr.find('.pchk').prop('disabled', false).prop('checked', true); });
+$('#pForm').on('submit', function (e) {
+  const miss = $('.pchk.blk:checked').filter((_, c) => !$(c).closest('tr').find('.ovr-box input').val().trim());
+  if (!$('.pchk:checked').length) { e.preventDefault(); e.stopImmediatePropagation(); return App.toast('Select students first', 'warning'); }
+  if (miss.length) { e.preventDefault(); e.stopImmediatePropagation(); App.toast('Write an override reason for blocked students', 'error'); }
+});
+</script>
+}

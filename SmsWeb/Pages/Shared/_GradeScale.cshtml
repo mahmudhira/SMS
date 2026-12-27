@@ -1,0 +1,6 @@
+@{ var g = SmsWeb.Services.ResultService.Grades; }
+<table class="rc-scale">
+  <tr><th>Marks %</th>@for (int i = 0; i < g.Length; i++) { <td>@(i == 0 ? $"{g[i].Min}–100" : $"{g[i].Min}–{g[i - 1].Min - 1}")</td> }</tr>
+  <tr><th>Grade</th>@foreach (var x in g) { <td>@x.Grade</td> }</tr>
+  <tr><th>Point</th>@foreach (var x in g) { <td>@x.Gp</td> }</tr>
+</table>

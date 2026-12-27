@@ -1,0 +1,89 @@
+@page
+@model SmsWeb.Pages.Admin.Salary.IndexModel
+@{
+    ViewData["Title"] = "Salary Payment"; ViewData["Crumb"] = "Staff & Accounts";
+    var paid = Model.Rows.Where(r => r.IsPaid).ToList(); var unpaid = Model.Rows.Where(r => !r.IsPaid).ToList();
+    var label = $"{Fmt.Month(Model.Mo)} {Model.Year}";
+}
+<div class="page-head">
+  <div><h2>Salary Payment</h2><p>Pay monthly salary with bonus or deduction. Every payment is also posted to <a href="/Admin/Expenses?cat=Salary">Expenditure</a> (category Salary).</p></div>
+  <div class="d-flex gap-2"><button class="btn btn-outline-primary" data-export="#tbl" data-file="salary_@(Model.Month).xlsx" data-title="Salary @label"><i class="bi bi-download me-1"></i>Export</button></div>
+</div>
+<form class="card mb-3" method="get"><div class="card-body"><div class="row g-2 align-items-end">
+  <div class="col-sm-6 col-lg-3"><label class="form-label">Salary month</label><select class="form-select" name="month" data-autosubmit>@foreach (var m in Model.Months) { <option value="@m.Key" selected="@(m.Key == Model.Month)">@m.Label</option> }</select></div>
+  <div class="col-sm-6 col-lg-3"><label class="form-label">Designation</label><select class="form-select" name="designation" data-autosubmit><option value="">All</option>@foreach (var d in new[] { "Teacher", "Accountant", "Manager", "Peon", "Guard", "Other" }) { <option selected="@(Model.Designation == d)">@d</option> }</select></div>
+</div></div></form>
+<div class="row g-3 mb-3">
+  @Ui.Kpi("bi-people", "blue", "Staff", Model.Rows.Count.ToString(), label)
+  @Ui.Kpi("bi-journal-text", "violet", "Salary Bill", Fmt.Money(unpaid.Sum(r => r.Basic) + paid.Sum(r => r.PaidBasic)), "basic salary")
+  @Ui.Kpi("bi-check2-circle", "green", "Paid", Fmt.Money(paid.Sum(r => r.Net)), $"{paid.Count} staff")
+  @Ui.Kpi("bi-hourglass-split", "red", "Unpaid", Fmt.Money(unpaid.Sum(r => r.Basic)), $"{unpaid.Count} staff")
+</div>
+<form method="post" asp-page-handler="Pay" id="payForm" data-confirm="Pay salary for @label?" data-confirm-text="An expense entry (category Salary) is added for each staff member." data-confirm-btn="Pay">
+<input type="hidden" name="month" value="@Model.Month">
+<div class="card mb-3"><div class="table-responsive"><table class="table table-hover align-middle mb-0" id="tbl">
+  <thead><tr><th class="no-export" style="width:36px"><input type="checkbox" class="form-check-input" id="chkAll" aria-label="Select all unpaid"></th><th>Staff</th><th>Designation</th><th class="amt">Basic</th><th style="width:120px">Bonus</th><th style="width:120px">Deduction</th><th>Note</th><th class="amt">Net</th><th>Status</th></tr></thead>
+  <tbody>
+  @foreach (var r in Model.Rows)
+  {
+    if (r.IsPaid)
+    {
+      <tr class="row-paid"><td><i class="bi bi-check-circle-fill text-success"></i></td><td>@Ui.Person(r.Name, r.StaffId)</td><td>@r.Designation</td>
+        <td class="amt">@Fmt.Money(r.PaidBasic)</td><td class="amt">@(r.Bonus > 0 ? Fmt.Money(r.Bonus) : "—")</td><td class="amt">@(r.Deduction > 0 ? Fmt.Money(r.Deduction) : "—")</td><td class="small">@r.Note</td>
+        <td class="amt fw-bold">@Fmt.Money(r.Net)</td>
+        <td>@Ui.Badge("Paid", "success")<div class="small text-muted">@Fmt.Date(r.PayDate) · @r.Channel</div>
+          <a class="btn btn-link btn-sm p-0" href="/Admin/Salary/Payslip?id=@r.SalaryPaymentId"><i class="bi bi-receipt me-1"></i>Payslip</a>
+          @if (Model.IsAdmin) { <button type="button" class="btn btn-link btn-sm p-0 ms-2 text-danger" data-bs-toggle="modal" data-bs-target="#unpayModal" data-id="@r.SalaryPaymentId" data-who="@r.Name · @label · @Fmt.Money(r.Net)" title="Paid by mistake"><i class="bi bi-arrow-counterclockwise me-1"></i>Unpay</button> }</td></tr>
+    }
+    else
+    {
+      <tr data-basic="@r.Basic"><td><input type="checkbox" class="form-check-input pchk" name="staffId" value="@r.StaffId" aria-label="Pay @r.Name"></td><td>@Ui.Person(r.Name, r.StaffId)</td><td>@r.Designation</td>
+        <td class="amt fw-semi">@Fmt.Money(r.Basic)<div class="small text-muted">since @Fmt.Date(r.EffectiveDate)</div></td>
+        <td><input type="number" class="form-control form-control-sm bonus" min="0" step="1" value="0" disabled></td>
+        <td><input type="number" class="form-control form-control-sm ded" min="0" step="1" value="0" disabled></td>
+        <td><input class="form-control form-control-sm note" placeholder="e.g. Eid bonus" maxlength="150" disabled></td>
+        <td class="amt fw-bold net">@Fmt.Money(r.Basic)</td><td>@Ui.Badge("Due", "warning")</td></tr>
+    }
+  }
+  @if (Model.Rows.Count == 0) { <tr><td colspan="9" class="empty-state">No staff for this month</td></tr> }
+  </tbody></table></div></div>
+@if (unpaid.Count > 0)
+{
+<div class="card"><div class="card-body"><div class="row g-2 align-items-end">
+  <div class="col-sm-6 col-lg-2"><label class="form-label">Payment date</label><input type="date" class="form-control" name="payDate" value="@DateTime.Today.ToString("yyyy-MM-dd")" max="@DateTime.Today.ToString("yyyy-MM-dd")" required></div>
+  <div class="col-sm-6 col-lg-2"><label class="form-label">Channel</label><select class="form-select" name="channel">@foreach (var c in new[] { "Cash", "Bank", "bKash", "Nagad", "Cheque" }) { <option>@c</option> }</select></div>
+  <div class="col-sm-6 col-lg-3"><label class="form-label">Voucher / reference</label><input class="form-control" name="voucher" maxlength="50" placeholder="optional"></div>
+  <div class="col-sm-6 col-lg-2"><div class="small text-muted">Selected</div><div class="fs-5 fw-bold" id="selTotal">৳ 0</div></div>
+  <div class="col-lg-3 d-flex gap-2"><button type="button" class="btn btn-light" id="selAll">Select all</button><button class="btn btn-accent flex-grow-1" id="btnPay" disabled><i class="bi bi-wallet2 me-1"></i>Pay selected</button></div>
+</div></div></div>
+}
+</form>
+<div class="modal fade" id="unpayModal" tabindex="-1"><div class="modal-dialog"><form class="modal-content" method="post" asp-page-handler="Unpay">
+  <input type="hidden" name="month" value="@Model.Month"><input type="hidden" name="id" id="upId">
+  <div class="modal-header"><h5 class="modal-title">Unpay salary?</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body"><div class="alert alert-danger py-2" id="upWho"></div><p class="small text-muted">The month shows <b>unpaid</b> again and its Salary expense is voided. It is listed in the Void / Reversal Log.</p>
+    <label class="form-label">Reason</label><select class="form-select mb-2" name="reason">@foreach (var r in new[] { "Entered by mistake", "Wrong staff", "Wrong amount", "Duplicate entry", "Other" }) { <option>@r</option> }</select>
+    <input class="form-control" name="note" placeholder="Note (optional)" maxlength="120"></div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-danger">Unpay</button></div>
+</form></div></div>
+@section Scripts {
+<script>
+const net = $tr => (+$tr.data('basic') || 0) + (+$tr.find('.bonus').val() || 0) - (+$tr.find('.ded').val() || 0);
+function total() {
+  let t = 0, c = 0;
+  $('#tbl tbody tr[data-basic]').each((_, tr) => { const $t = $(tr), on = $t.find('.pchk').is(':checked'), n = net($t);
+    $t.find('.bonus,.ded,.note').prop('disabled', !on); $t.find('.net').text(App.money(n)).toggleClass('text-danger', n <= 0); if (on) { t += n; c++; } });
+  $('#selTotal').text(App.money(t));
+  $('#btnPay').prop('disabled', !c).html(`<i class="bi bi-wallet2 me-1"></i>Pay ${c ? c + ' staff · ' + App.money(t) : 'selected'}`);
+}
+$(document).on('input', '.bonus,.ded', total).on('change', '.pchk', total);
+$(document).on('keydown', '.bonus,.ded', e => { if (['.', ',', '-', 'e', 'E', '+'].includes(e.key)) e.preventDefault(); });
+$('#chkAll').on('change', function () { $('.pchk').prop('checked', this.checked); total(); });
+$('#selAll').on('click', () => { $('.pchk').prop('checked', true); total(); });
+// disabled inputs are not posted, so the arrays stay aligned with the ticked staff
+$('#payForm').on('submit', function (e) { const bad = $('#tbl tbody tr[data-basic]').filter((_, tr) => $(tr).find('.pchk').is(':checked') && net($(tr)) <= 0);
+  if (bad.length) { e.preventDefault(); e.stopImmediatePropagation(); App.toast('Net pay must be above 0', 'error'); } });
+$('#unpayModal').on('show.bs.modal', e => { const b = $(e.relatedTarget); $('#upId').val(b.data('id')); $('#upWho').text(b.data('who')); });
+total();
+</script>
+}

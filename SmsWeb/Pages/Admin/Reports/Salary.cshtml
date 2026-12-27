@@ -1,0 +1,26 @@
+@page
+@model SmsWeb.Pages.Admin.Reports.SalaryModel
+@{
+    ViewData["Title"] = "Salary Report"; ViewData["Crumb"] = "Reports";
+    var staff = Model.Rows.GroupBy(r => r.StaffId).Select(g => (S: g.First(), M: g.Where(x => x.PayMonth != null).ToDictionary(x => x.PayMonth!.Value))).ToList();
+    var lastMonth = Model.Year < DateTime.Today.Year ? 12 : Model.Year > DateTime.Today.Year ? 0 : DateTime.Today.Month - 1;
+}
+<div class="page-head">
+  <div><h2>Salary Report · @Model.Year</h2><p>Net salary paid per staff and month. <span class="text-danger">Unpaid</span> marks a month that has ended without payment.</p></div>
+  <div class="d-flex gap-2"><button class="btn btn-outline-primary" data-export="#tbl" data-file="salary_report_@(Model.Year).xlsx" data-title="Salary report @Model.Year"><i class="bi bi-download me-1"></i>Export</button><button class="btn btn-outline-primary" data-print><i class="bi bi-printer me-1"></i>Print</button></div>
+</div>
+<form class="card mb-3 no-print" method="get"><div class="card-body d-flex gap-2 align-items-end"><div><label class="form-label">Year</label><select class="form-select" name="year" data-autosubmit>@for (var y = Model.School.CurrentYear; y >= Model.School.CurrentYear - 2; y--) { <option selected="@(y == Model.Year)">@y</option> }</select></div></div></form>
+<div class="row g-3 mb-3">
+  @Ui.Kpi("bi-wallet2", "violet", "Paid in " + Model.Year, Fmt.Money(Model.Rows.Sum(r => r.Net)), $"{Model.Rows.Count(r => r.Net != null)} payments")
+  @Ui.Kpi("bi-person-badge", "blue", "Staff", staff.Count.ToString())
+  @Ui.Kpi("bi-journal-text", "teal", "Monthly bill (now)", Fmt.Money(staff.Where(s => s.S.Status == "Active").Sum(s => s.S.Salary)))
+  @Ui.Kpi("bi-hourglass-split", "red", "Unpaid months", staff.Sum(s => Enumerable.Range(1, Math.Max(0, lastMonth)).Count(m => !s.M.ContainsKey(m))).ToString())
+</div>
+<div class="card"><div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0" id="tbl">
+  <thead><tr><th>Staff</th><th>Designation</th>@for (int m = 1; m <= 12; m++) { <th class="amt">@Fmt.Month(m)</th> }<th class="amt">Total</th></tr></thead>
+  <tbody>@foreach (var s in staff)
+  { <tr><td>@Ui.Person(s.S.Name, s.S.StaffId)</td><td>@s.S.Designation</td>
+      @for (int m = 1; m <= 12; m++) { if (s.M.TryGetValue(m, out var p)) { <td class="amt"><a href="/Admin/Salary/Payslip?id=@p.SalaryPaymentId">@Fmt.Num(p.Net)</a></td> } else if (m <= lastMonth) { <td class="amt text-danger small">Unpaid</td> } else { <td class="amt text-muted">—</td> } }
+      <td class="amt fw-bold">@Fmt.Money(s.M.Values.Sum(x => x.Net))</td></tr> }</tbody>
+  <tfoot><tr class="fw-bold"><td colspan="2" class="text-end">Total</td>@for (int m = 1; m <= 12; m++) { <td class="amt">@Fmt.Num(Model.Rows.Where(r => r.PayMonth == m).Sum(r => r.Net))</td> }<td class="amt">@Fmt.Money(Model.Rows.Sum(r => r.Net))</td></tr></tfoot>
+</table></div></div>

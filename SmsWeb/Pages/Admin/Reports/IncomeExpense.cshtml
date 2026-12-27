@@ -1,0 +1,41 @@
+@page
+@model SmsWeb.Pages.Admin.Reports.IncomeExpenseModel
+@{
+    ViewData["Title"] = "Income vs Expense"; ViewData["Crumb"] = "Reports";
+    decimal inc = Model.Months.Sum(m => m.Income), exp = Model.Months.Sum(m => m.Expense);
+}
+<div class="page-head">
+  <div><h2>Income vs Expense · @Model.Year</h2><p>Income is fee collection (void receipts excluded); expense is salary plus every other expenditure (void entries excluded).</p></div>
+  <div class="d-flex gap-2"><button class="btn btn-outline-primary" data-export="#tbl" data-file="income_expense_@(Model.Year).xlsx" data-title="Income vs Expense @Model.Year"><i class="bi bi-download me-1"></i>Export</button><button class="btn btn-outline-primary" data-print><i class="bi bi-printer me-1"></i>Print</button></div>
+</div>
+<form class="card mb-3 no-print" method="get"><div class="card-body d-flex gap-2 align-items-end"><div><label class="form-label">Year</label><select class="form-select" name="year" data-autosubmit>@for (var y = Model.School.CurrentYear; y >= Model.School.CurrentYear - 2; y--) { <option selected="@(y == Model.Year)">@y</option> }</select></div></div></form>
+<div class="row g-3 mb-3">
+  @Ui.Kpi("bi-cash-stack", "green", "Income", Fmt.Money(inc), "fee collection")
+  @Ui.Kpi("bi-wallet", "violet", "Salary", Fmt.Money(Model.Months.Sum(m => m.Salary)))
+  @Ui.Kpi("bi-journal-minus", "amber", "Other expense", Fmt.Money(Model.Months.Sum(m => m.OtherExpense)))
+  @Ui.Kpi(inc - exp >= 0 ? "bi-graph-up-arrow" : "bi-graph-down-arrow", inc - exp >= 0 ? "teal" : "red", inc - exp >= 0 ? "Surplus" : "Deficit", Fmt.Money(Math.Abs(inc - exp)), inc > 0 ? $"{Math.Round((inc - exp) * 100 / inc, 1)}% of income" : null)
+</div>
+<div class="row g-3">
+  <div class="col-xl-8">
+    <div class="card mb-3"><div class="card-body"><canvas id="chart" height="110"></canvas></div></div>
+    <div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0" id="tbl">
+      <thead><tr><th>Month</th><th class="amt">Income</th><th class="amt">Salary</th><th class="amt">Other expense</th><th class="amt">Total expense</th><th class="amt">Net</th></tr></thead>
+      <tbody>@foreach (var m in Model.Months) { <tr><td>@Fmt.Month(m.Month) @Model.Year</td><td class="amt">@Fmt.Money(m.Income)</td><td class="amt">@Fmt.Money(m.Salary)</td><td class="amt">@Fmt.Money(m.OtherExpense)</td><td class="amt">@Fmt.Money(m.Expense)</td><td class="amt fw-semi @(m.Net < 0 ? "text-danger" : "text-success")">@(m.Net < 0 ? "− " : "")@Fmt.Money(Math.Abs(m.Net))</td></tr> }</tbody>
+      <tfoot><tr class="fw-bold"><td>Total</td><td class="amt">@Fmt.Money(inc)</td><td class="amt">@Fmt.Money(Model.Months.Sum(m => m.Salary))</td><td class="amt">@Fmt.Money(Model.Months.Sum(m => m.OtherExpense))</td><td class="amt">@Fmt.Money(exp)</td><td class="amt">@(inc - exp < 0 ? "− " : "")@Fmt.Money(Math.Abs(inc - exp))</td></tr></tfoot>
+    </table></div></div>
+  </div>
+  <div class="col-xl-4"><div class="card"><div class="card-header"><h5>Expense by category</h5></div><div class="table-responsive"><table class="table table-sm align-middle mb-0">
+    @foreach (var c in Model.Categories) { var pct = exp > 0 ? c.Amount * 100 / exp : 0;
+      <tr><td><div class="fw-semi">@c.Category</div><div class="progress mt-1" style="height:6px"><div class="progress-bar" style="width:@pct.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)%"></div></div></td><td class="amt">@Fmt.Money(c.Amount)<div class="small text-muted">@c.Entries entries</div></td></tr> }
+  </table></div></div></div>
+</div>
+@section Scripts {
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script>
+new Chart(document.getElementById('chart'), { type: 'bar', data: { labels: @Json.Serialize(Model.Months.Select(m => Fmt.Month(m.Month))), datasets: [
+  { label: 'Income', data: @Json.Serialize(Model.Months.Select(m => m.Income)), backgroundColor: '#0D9488', borderRadius: 4 },
+  { label: 'Expense', data: @Json.Serialize(Model.Months.Select(m => m.Expense)), backgroundColor: '#F59E0B', borderRadius: 4 },
+  { label: 'Net', type: 'line', data: @Json.Serialize(Model.Months.Select(m => m.Net)), borderColor: '#1E3A8A', backgroundColor: '#1E3A8A', tension: .3 } ] },
+  options: { plugins: { tooltip: { callbacks: { label: c => c.dataset.label + ': ' + App.money(c.raw) } } }, scales: { y: { ticks: { callback: v => '৳' + (v / 1000) + 'k' } } } } });
+</script>
+}

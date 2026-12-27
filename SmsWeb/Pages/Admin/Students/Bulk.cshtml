@@ -1,0 +1,375 @@
+@page
+@model SmsWeb.Pages.Admin.Students.BulkModel
+@{
+    ViewData["Title"] = "Bulk Add Students"; ViewData["Crumb"] = "Students"; var y = Model.School.CurrentYear;
+    var done = Model.Results.Count > 0;
+}
+<div class="page-head">
+  <div><h2>Bulk Add Students</h2><p>Download the sample template, fill one student per row and upload it back.</p></div>
+  <div class="d-flex gap-2"><a href="/Admin/Students" class="btn btn-light"><i class="bi bi-arrow-left me-1"></i>Student List</a><a href="/Admin/Students/Edit" class="btn btn-outline-primary"><i class="bi bi-person-plus me-1"></i>Add one student</a></div>
+</div>
+
+<div class="card mb-3"><div class="card-body py-2 d-flex flex-wrap align-items-center gap-3">
+  <div class="fw-semi"><i class="bi bi-calendar-range text-primary me-1"></i>Admission Session</div>
+  <div class="btn-group" role="group">
+    @foreach (var (yr, i) in new[] { (y, 0), (y + 1, 1) })
+    {
+      <input type="radio" class="btn-check" name="sess" id="sess@(yr)" value="@yr" checked="@(Model.Session == yr)"><label class="btn btn-outline-primary btn-sm" for="sess@(yr)">@yr <small class="opacity-75">· @(i == 1 ? "next session" : "current")</small></label>
+    }
+  </div>
+  <div class="small text-muted" id="sessHint"></div>
+</div></div>
+
+<div class="stepper" id="stepper">
+  <div class="step active" data-s="1"><span class="num">1</span><span class="lbl">Download Template</span></div>
+  <div class="step" data-s="2"><span class="num">2</span><span class="lbl">Upload File</span></div>
+  <div class="step" data-s="3"><span class="num">3</span><span class="lbl">Preview &amp; Validate</span></div>
+  <div class="step" data-s="4"><span class="num">4</span><span class="lbl">Done</span></div>
+</div>
+
+<!-- step 1 : template -->
+<div class="wz" data-s="1" style="@(done ? "display:none" : "")">
+  <div class="row g-3">
+    <div class="col-lg-7">
+      <div class="card h-100"><div class="card-header"><h5><i class="bi bi-file-earmark-spreadsheet text-success me-1"></i>Sample template</h5></div>
+        <div class="card-body">
+          <div class="row g-3">
+            <div class="col-md-6"><label class="form-label">Pre-fill Class <small class="text-muted">(optional)</small></label><select class="form-select" id="tClass"><option value="">— none —</option>@foreach (var c in Model.Classes) { <option>@c.Name</option> }</select></div>
+            <div class="col-md-3"><label class="form-label">Section</label><select class="form-select" id="tSec"><option value="">—</option><option>A</option><option>B</option></select></div>
+            <div class="col-md-3"><label class="form-label">Blank rows</label><input type="number" class="form-control" id="tRows" value="30" min="0" max="500"></div>
+          </div>
+          <div class="form-check form-switch mt-3"><input class="form-check-input" type="checkbox" id="tSample" checked><label class="form-check-label" for="tSample">Include 2 example rows (delete them before uploading)</label></div>
+          <div class="d-flex flex-wrap gap-2 mt-3">
+            <button class="btn btn-success" id="dlTpl" type="button"><i class="bi bi-download me-1"></i>Download Template (.xlsx)</button>
+            <button class="btn btn-light" id="dlCsv" type="button"><i class="bi bi-filetype-csv me-1"></i>CSV version</button>
+          </div>
+          <div class="small text-muted mt-3"><i class="bi bi-info-circle me-1"></i>The workbook has a <b>Students</b> sheet to fill and an <b>Instructions</b> sheet listing every column and the allowed values.</div>
+        </div>
+        <div class="card-footer bg-white d-flex justify-content-end"><button class="btn btn-primary next" type="button">I have filled the sheet <i class="bi bi-arrow-right ms-1"></i></button></div>
+      </div>
+    </div>
+    <div class="col-lg-5">
+      <div class="card h-100"><div class="card-header"><h5>Columns</h5><span class="ms-auto small text-muted"><span class="req text-danger">*</span> required</span></div>
+        <div class="table-responsive" style="max-height:420px"><table class="table table-sm mb-0"><thead class="sticky-top"><tr><th>Column</th><th>Rule / allowed values</th></tr></thead><tbody id="colHelp"></tbody></table></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- step 2 : upload -->
+<div class="wz card" data-s="2" style="display:none"><div class="card-body">
+  <label class="dropzone d-block" id="drop">
+    <input type="file" id="file" accept=".xlsx,.xls,.csv" hidden>
+    <i class="bi bi-cloud-arrow-up"></i>
+    <div class="fw-semi mt-2">Drag &amp; drop the filled Excel here, or click to browse</div>
+    <div class="small text-muted">.xlsx, .xls or .csv · first sheet named “Students” is read · max 1,000 rows</div>
+  </label>
+  <div class="text-center mt-3"><button class="btn btn-link btn-sm" id="useSample" type="button"><i class="bi bi-magic me-1"></i>No file handy? Use a sample file (demo)</button></div>
+  <div class="d-flex justify-content-between mt-2"><button class="btn btn-light prev" type="button"><i class="bi bi-arrow-left me-1"></i>Back</button></div>
+</div></div>
+
+<!-- step 3 : preview -->
+<div class="wz" data-s="3" style="display:none">
+  <div class="row g-3 mb-3" id="sumCards"></div>
+  <div class="card">
+    <div class="card-header flex-wrap gap-2"><h5 class="me-2">Preview</h5><span class="small text-muted" id="srcName"></span>
+      <div class="ms-auto d-flex gap-2 flex-wrap">
+        <div class="btn-group btn-group-sm" role="group">
+          <input type="radio" class="btn-check" name="pvFilter" id="pvAll" value="all" checked><label class="btn btn-outline-secondary" for="pvAll">All</label>
+          <input type="radio" class="btn-check" name="pvFilter" id="pvBad" value="bad"><label class="btn btn-outline-danger" for="pvBad">Errors</label>
+          <input type="radio" class="btn-check" name="pvFilter" id="pvWarn" value="warn"><label class="btn btn-outline-warning" for="pvWarn">Warnings</label>
+        </div>
+        <button class="btn btn-outline-danger btn-sm" id="dlErrors" type="button"><i class="bi bi-file-earmark-x me-1"></i>Download error sheet</button>
+      </div>
+    </div>
+    <div class="table-responsive" style="max-height:460px"><table class="table table-sm table-hover mb-0">
+      <thead class="sticky-top"><tr><th>Row</th><th>Student ID</th><th>Name</th><th>Gender</th><th>DOB</th><th>Class</th><th>Session</th><th>Roll</th><th>Category</th><th>Father's Name</th><th>Phone</th><th>Result</th></tr></thead>
+      <tbody id="pvBody"></tbody></table></div>
+    <form method="post" id="impForm" class="card-footer bg-white d-flex flex-wrap gap-2 align-items-center">
+      <input type="hidden" name="rows" id="rowsJson"><input type="hidden" name="session" id="sessVal"><input type="hidden" name="file" id="fileVal">
+      <button class="btn btn-light prev" type="button"><i class="bi bi-arrow-left me-1"></i>Re-upload</button>
+      <div class="form-check ms-md-3"><input class="form-check-input" type="checkbox" id="skipWarn"><label class="form-check-label small" for="skipWarn">Also skip rows with warnings</label></div>
+      <button class="btn btn-primary ms-auto" id="btnImport" type="submit"><i class="bi bi-check2-circle me-1"></i>Import</button>
+    </form>
+  </div>
+</div>
+
+<!-- step 4 : result -->
+<div class="wz" data-s="4" style="@(done ? "" : "display:none")">
+@if (done)
+{
+  var skipped = Model.Results.Where(r => r.State != "ok").ToList();
+  <div class="card mb-3"><div class="card-body d-flex flex-wrap align-items-center gap-3">
+    <div class="kpi-icon ic-green" style="width:56px;height:56px;font-size:1.6rem"><i class="bi bi-people-fill"></i></div>
+    <div><h4 class="mb-0">@Model.Added.Count students added</h4><div class="text-muted small">From @(Model.SourceFile ?? "the uploaded file") · @skipped.Count rows skipped · @Model.Added.Select(a => a.ClassName).Distinct().Count() classes</div></div>
+    <div class="ms-auto d-flex gap-2 flex-wrap">
+      <button class="btn btn-success" id="dlCreds" type="button" disabled="@(!Model.Added.Any())"><i class="bi bi-download me-1"></i>Download IDs &amp; passwords</button>
+      <a href="/Admin/Students" class="btn btn-outline-primary">Go to Student List</a>
+      <a href="/Admin/Students/Bulk?session=@Model.Session" class="btn btn-light"><i class="bi bi-arrow-repeat me-1"></i>Import another file</a>
+    </div>
+  </div></div>
+  <div class="card mb-3"><div class="table-responsive"><table class="table table-hover mb-0">
+    <thead><tr><th>Student ID</th><th>Student</th><th>Class</th><th>Session</th><th>Roll</th><th>Category</th><th>Phone</th><th>Password</th><th>Payable Months</th><th class="amt">Due Now</th><th></th></tr></thead>
+    <tbody>
+    @foreach (var a in Model.Added)
+    {
+      <tr><td class="mono fw-semi">@a.StudentId</td><td>@Ui.Person(a.Name, a.FatherName ?? "")</td><td>@a.ClassName – @a.Section</td>
+        <td><span class="badge @(a.Session > y ? "bs-info" : "bs-secondary")">@a.Session@(a.Session > y ? " · next" : "")</span></td><td>@a.Roll</td>
+        <td>@Ui.Badge(a.Category, a.Category == "General" ? "secondary" : "info")</td><td class="mono small">@a.Phone</td><td class="mono small">@a.Password</td>
+        <td class="small">@a.Months<div class="text-muted">@a.MonthCount months · @Fmt.Money(a.YearTotal)@(a.Advance ? " · advance" : "")</div></td>
+        <td class="amt fw-semi @(a.DueNow > 0 ? "text-danger" : "text-success")">@Fmt.Money(a.DueNow)</td>
+        <td class="text-end text-nowrap"><a href="/Admin/Students/Profile?id=@a.StudentId" class="btn btn-light btn-xs"><i class="bi bi-eye"></i></a> <a href="/Admin/Collection?id=@a.StudentId" class="btn btn-accent btn-xs">Collect</a></td></tr>
+    }
+    @if (!Model.Added.Any()) { <tr><td colspan="11" class="text-center text-muted py-4">No student was added</td></tr> }
+    </tbody></table></div></div>
+  @if (skipped.Any())
+  {
+    <div class="card"><div class="card-header"><h5 class="text-danger"><i class="bi bi-x-circle me-1"></i>Skipped rows</h5></div><div class="table-responsive"><table class="table table-sm mb-0">
+      <thead><tr><th>Row</th><th>Name</th><th>Problem</th></tr></thead><tbody>
+      @foreach (var r in skipped) { <tr class="row-invalid"><td>@r.Row</td><td>@r.Name</td><td class="small text-danger">@r.Message</td></tr> }
+      </tbody></table></div></div>
+  }
+}
+</div>
+
+@section Scripts {
+<script>
+$(function () {
+  const YEAR = @y, SESSIONS = [YEAR, YEAR + 1];
+  const CLASSES = @Json.Serialize(Model.Classes.Select(c => c.Name));
+  const CATS = @Json.Serialize(Model.Categories.Select(c => c.Name));
+  const EXIST = @Json.Serialize(Model.Existing.Select(e => new { id = e.StudentId, name = e.Name, cls = e.ClassName, sec = e.Section, roll = e.Roll, phone = e.Phone, session = e.SessionYear, active = e.Status == "Active" }));
+  const pad = n => String(n).padStart(2, '0');
+  const t = new Date(), todayISO = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
+  const genders = ['Male', 'Female'], bloods = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
+  const sections = ['A', 'B'];
+
+  /* Column definition: header text, key, required, help. Headers are matched by name, so column order does not matter. */
+  const COLS = [
+    { h: 'Student ID', k: 'id', help: 'Leave blank to auto-generate (session + class + serial, e.g. ' + YEAR + '04xx). If given: 8 digits, must be new.' },
+    { h: 'Student Name', k: 'name', req: 1, help: 'Full name.' },
+    { h: 'Gender', k: 'gender', req: 1, help: genders.join(' / ') + ' (M / F also accepted)' },
+    { h: 'Date of Birth', k: 'dob', help: 'YYYY-MM-DD, e.g. 2016-04-12' },
+    { h: 'Blood Group', k: 'blood', help: bloods.join(', ') },
+    { h: 'Class', k: 'cls', req: 1, help: CLASSES.join(', ') },
+    { h: 'Section', k: 'section', req: 1, help: sections.join(', ') },
+    { h: 'Roll', k: 'roll', req: 1, help: 'Number; unique within class + section' },
+    { h: 'Category', k: 'category', help: CATS.join(', ') + ' (blank = ' + (CATS[0] || 'General') + ')' },
+    { h: 'Admission Date', k: 'admission', help: 'YYYY-MM-DD (blank = today)' },
+    { h: "Father's Name", k: 'father', help: 'Optional' },
+    { h: "Mother's Name", k: 'mother', help: 'Optional' },
+    { h: 'Phone', k: 'phone', req: 1, help: '11 digits starting 01, e.g. 01711223344' },
+    { h: 'Email', k: 'email', help: 'Optional' },
+    { h: 'Address', k: 'address', help: 'Optional' },
+    { h: 'Password', k: 'password', help: 'Student portal password (blank = 1)' },
+    { h: 'Session', k: 'session', help: YEAR + ' or ' + (YEAR + 1) + ' (blank = the Admission Session chosen on the upload page)' }
+  ];
+  const sess = () => +$('input[name=sess]:checked').val();
+  const sessHint = () => $('#sessHint').html(sess() > YEAR
+    ? `Students join <b>${sess()}</b>: payable months are <b>Jan–Dec ${sess()}</b> (shown as Advance until then), IDs start with <b>${sess()}</b>, admission fee is charged for ${sess()}.`
+    : `Students join the running session <b>${sess()}</b>: payable months from the admission month of ${sess()}.`);
+  sessHint();
+  let lastRows = null;
+  $(document).on('change', 'input[name=sess]', () => { sessHint(); if (lastRows && step === 3) validate(lastRows); });
+  $('#colHelp').html(COLS.map(c => `<tr><td class="fw-semi text-nowrap">${c.h}${c.req ? ' <span class="text-danger">*</span>' : ''}</td><td class="small text-muted">${App.esc(c.help)}</td></tr>`).join(''));
+
+  /* ---------- wizard ---------- */
+  let step = @(done ? 4 : 1);
+  const paint = n => $('#stepper .step').each((_, e) => { const s = +$(e).data('s'); $(e).toggleClass('active', s === n).toggleClass('done', s < n); $(e).find('.num').html(s < n ? '<i class="bi bi-check-lg"></i>' : s); });
+  const go = n => { step = n; $('.wz').hide().filter(`[data-s=${n}]`).fadeIn(200); paint(n); };
+  paint(step);
+  $('.next').on('click', () => go(step + 1));
+  $('.prev').on('click', () => go(step - 1));
+
+  /* ---------- template ---------- */
+  const row = o => COLS.map(c => o[c.k] === undefined ? '' : o[c.k]);
+  function templateAOA() {
+    const cls = $('#tClass').val(), sec = $('#tSec').val(), n = Math.min(500, Math.max(0, +$('#tRows').val() || 0));
+    const aoa = [COLS.map(c => c.h + (c.req ? ' *' : ''))];
+    if ($('#tSample').is(':checked')) {
+      aoa.push(row({ name: 'Rafiq Islam', gender: 'Male', dob: '2016-04-12', blood: 'B+', cls: cls || CLASSES[5] || CLASSES[0], section: sec || 'A', roll: 21, category: CATS[0] || 'General', admission: todayISO, father: 'Md. Karim Islam', mother: 'Mst. Salma Begum', phone: '01711223344', email: 'karim@mail.com', address: 'Mirpur-10, Dhaka', session: sess() }));
+      aoa.push(row({ name: 'Nusrat Jahan', gender: 'Female', dob: '2015-09-30', blood: 'O+', cls: cls || CLASSES[6] || CLASSES[0], section: sec || 'B', roll: 22, category: CATS[1] || CATS[0] || 'General', admission: todayISO, father: 'Md. Abdul Hai', mother: 'Mst. Rokeya Begum', phone: '01812345678', address: 'Uttara Sector 7, Dhaka', session: sess() }));
+    }
+    for (let i = 0; i < n; i++) aoa.push(row({ cls: cls || '', section: sec || '', session: sess() }));
+    return aoa;
+  }
+  const textCols = ['id', 'dob', 'admission', 'phone'].map(k => COLS.findIndex(c => c.k === k));
+  $('#dlTpl').on('click', () => {
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet(templateAOA());
+    ws['!cols'] = COLS.map(c => ({ wch: Math.max(12, c.h.length + 4) }));
+    // keep phone / ID / dates as text so Excel does not drop the leading 0
+    const range = XLSX.utils.decode_range(ws['!ref']);
+    for (let r = 1; r <= range.e.r; r++) textCols.forEach(ci => { const cell = ws[XLSX.utils.encode_cell({ r, c: ci })]; if (cell) { cell.t = 's'; cell.v = String(cell.v); cell.z = '@@'; } });
+    XLSX.utils.book_append_sheet(wb, ws, 'Students');
+    const help = [['Column', 'Required', 'Rule / allowed values']].concat(COLS.map(c => [c.h, c.req ? 'Yes' : 'No', c.help]));
+    help.push([], ['Tips'], ['• One student per row. Do not change the header row.'], ['• Delete the example rows before uploading.'], ['• Type phone numbers as text (keep the leading 0).'],
+      ['• Session: ' + YEAR + ' = join the running session, ' + (YEAR + 1) + ' = admitted now for next session (payable months Jan–Dec ' + (YEAR + 1) + '). Blank = the session chosen on the upload page.'], ['• Fees follow the class / category configuration of that session.']);
+    const wh = XLSX.utils.aoa_to_sheet(help); wh['!cols'] = [{ wch: 18 }, { wch: 10 }, { wch: 90 }];
+    XLSX.utils.book_append_sheet(wb, wh, 'Instructions');
+    XLSX.writeFile(wb, `student_bulk_template_${sess()}.xlsx`);
+    App.toast('Template downloaded');
+  });
+  $('#dlCsv').on('click', () => {
+    const csv = templateAOA().map(r => r.map(v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(',')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' })); a.download = `student_bulk_template_${sess()}.csv`; a.click();
+  });
+
+  /* ---------- upload ---------- */
+  let parsed = [], srcFile = '';
+  const $drop = $('#drop');
+  $drop.on('dragover', e => { e.preventDefault(); $drop.addClass('drag'); }).on('dragleave drop', () => $drop.removeClass('drag'))
+    .on('drop', e => { e.preventDefault(); readFile(e.originalEvent.dataTransfer.files[0]); });
+  $('#file').on('change', function () { readFile(this.files[0]); this.value = ''; });
+  const norm = t => String(t || '').toLowerCase().replace(/\*/g, '').replace(/[^a-z]/g, '');
+  const aliases = { studentid: 'id', id: 'id', studentname: 'name', name: 'name', gender: 'gender', sex: 'gender', dateofbirth: 'dob', dob: 'dob', birthdate: 'dob', bloodgroup: 'blood', blood: 'blood',
+    class: 'cls', section: 'section', sec: 'section', roll: 'roll', rollno: 'roll', category: 'category', admissiondate: 'admission', admission: 'admission',
+    fathersname: 'father', fathername: 'father', father: 'father', mothersname: 'mother', mothername: 'mother', mother: 'mother',
+    phone: 'phone', guardianphone: 'phone', mobile: 'phone', phoneno: 'phone', email: 'email', address: 'address', password: 'password', session: 'session' };
+  function readFile(f) {
+    if (!f) return;
+    if (!/\.(xlsx|xls|csv)$/i.test(f.name)) return App.toast('Please upload an .xlsx, .xls or .csv file', 'error');
+    srcFile = f.name;
+    const rd = new FileReader();
+    rd.onload = e => {
+      let rows;
+      try {
+        const wb = XLSX.read(e.target.result, { type: 'array', cellDates: true });
+        const ws = wb.Sheets.Students || wb.Sheets[wb.SheetNames[0]];
+        rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false, dateNF: 'yyyy-mm-dd' });
+      } catch (err) { return App.toast('Could not read the file', 'error'); }
+      const head = (rows.shift() || []).map(h => aliases[norm(h)] || null);
+      if (!head.includes('name') || !head.includes('cls')) return Swal.fire({ icon: 'error', title: 'Wrong template', text: 'The header row must contain at least “Student Name” and “Class”. Please use the downloaded template.', confirmButtonColor: '#1E3A8A' });
+      const objs = rows.map((r, i) => { const o = { _row: i + 2 }; head.forEach((k, j) => { if (k) o[k] = String(r[j] == null ? '' : r[j]).trim(); }); return o; })
+        .filter(o => COLS.some(c => c.k !== 'cls' && c.k !== 'section' && c.k !== 'session' && o[c.k]));   // ignore blank rows (even if class was pre-filled)
+      if (objs.length > 1000) return App.toast('Max 1,000 rows per file', 'error');
+      validate(objs);
+    };
+    rd.readAsArrayBuffer(f);
+  }
+  $('#useSample').on('click', () => {
+    srcFile = 'sample_students.xlsx (demo)';
+    const fn = ['Arian', 'Mim', 'Sabbir', 'Tanha', 'Rudro', 'Afrin', 'Ishraq', 'Labiba', 'Nayeem', 'Proma'], ln = ['Hasan', 'Akter', 'Rahman', 'Sultana', 'Das', 'Khanam', 'Kabir', 'Noor', 'Islam', 'Ferdous'];
+    const c1 = CLASSES[4] || CLASSES[0], c2 = CLASSES[8] || CLASSES[0];
+    const list = fn.map((f, i) => ({ _row: i + 2, name: `${f} ${ln[i]}`, gender: i % 2 ? 'F' : 'M', dob: `${2014 + (i % 4)}-0${1 + (i % 9)}-1${i % 9}`, blood: bloods[i % 8], cls: i < 5 ? c1 : c2, section: i % 3 ? 'A' : 'B', roll: String(60 + i),
+      category: i === 3 ? (CATS[1] || '') : i === 6 ? (CATS[2] || '') : '', father: `Md. ${['Jamal', 'Kamal', 'Rafiq', 'Shafiq', 'Anis'][i % 5]} ${ln[i]}`, mother: `Mst. ${['Rina', 'Shila', 'Moni', 'Lipi', 'Popy'][i % 5]} Begum`,
+      phone: '017' + String(10000000 + i * 1234567).slice(0, 8), email: '', address: 'Mirpur, Dhaka', password: '', session: '' }));
+    list[4].cls = 'Class 11';                       // error: unknown class
+    list[7].phone = '1712345';                      // error: invalid phone
+    list[8].roll = list[9].roll; list[8].section = list[9].section; // error: duplicate roll in file
+    list[2].dob = '';                               // warning: no DOB
+    validate(list);
+  });
+
+  /* ---------- validation (the server checks every row again) ---------- */
+  const pick = (v, list) => list.find(x => x.toLowerCase() === String(v).toLowerCase());
+  const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(new Date(v));
+  function toISO(v) {
+    if (!v) return '';
+    if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(v)) { const [yy, m, d] = v.split('-'); return `${yy}-${pad(+m)}-${pad(+d)}`; }
+    const m = v.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);           // 12/04/2016 → day/month/year
+    return m ? `${m[3]}-${pad(+m[2])}-${pad(+m[1])}` : v;
+  }
+  function validate(rows) {
+    lastRows = rows;
+    const rollSeen = {}, idSeen = {}, nameSeen = {};
+    EXIST.filter(s => s.active).forEach(s => { rollSeen[`${s.session}|${s.cls}|${s.sec}|${s.roll}`] = 'existing student ' + s.id; });
+    parsed = rows.map(r => {
+      const e = [], w = [];
+      const o = {
+        _row: r._row, id: (r.id || '').replace(/\s/g, ''), name: (r.name || '').replace(/\s+/g, ' '),
+        gender: pick(r.gender, genders) || (/^m$/i.test(r.gender) ? 'Male' : /^f$/i.test(r.gender) ? 'Female' : r.gender || ''),
+        dob: toISO(r.dob || ''), blood: (r.blood || '').toUpperCase().replace(/\s/g, ''),
+        cls: pick(r.cls, CLASSES) || (/^\d{1,2}$/.test(r.cls) ? 'Class ' + +r.cls : r.cls || ''),
+        section: (r.section || '').toUpperCase(), roll: r.roll || '',
+        category: r.category ? (pick(r.category, CATS) || r.category) : (CATS[0] || 'General'),
+        admission: toISO(r.admission || '') || todayISO, father: r.father || '', mother: r.mother || '',
+        phone: (r.phone || '').replace(/[\s\-+]/g, '').replace(/^88(?=01)/, ''), email: r.email || '', address: r.address || '', password: r.password || '1',
+        session: String(r.session || '').trim() ? +String(r.session).trim().slice(0, 4) : sess()
+      };
+      if (/^1\d{9}$/.test(o.phone)) o.phone = '0' + o.phone;                  // Excel dropped the leading 0
+      if (!o.name) e.push('Name missing');
+      if (!genders.includes(o.gender)) e.push('Gender must be Male/Female');
+      if (!CLASSES.includes(o.cls)) e.push(o.cls ? `Unknown class “${o.cls}”` : 'Class missing');
+      if (!sections.includes(o.section)) e.push(o.section ? `Unknown section “${o.section}”` : 'Section missing');
+      if (!/^\d+$/.test(o.roll) || +o.roll < 1) e.push('Roll must be a number');
+      if (!CATS.includes(o.category)) e.push(`Unknown category “${o.category}”`);
+      if (!/^01[3-9]\d{8}$/.test(o.phone)) e.push('Invalid phone');
+      if (o.dob && !isDate(o.dob)) e.push('DOB not YYYY-MM-DD');
+      if (!isDate(o.admission)) e.push('Admission date not YYYY-MM-DD');
+      if (!SESSIONS.includes(o.session)) e.push(`Session must be ${SESSIONS.join(' or ')}`);
+      else if (isDate(o.admission) && +o.admission.slice(0, 4) > o.session) e.push(`Admission date is after session ${o.session}`);
+      if (o.email && !/^[^@@\s]+@@[^@@\s]+\.[^@@\s]+$/.test(o.email)) e.push('Invalid email');
+      if (o.blood && !bloods.includes(o.blood)) w.push('Unknown blood group – ignored');
+      if (o.id) {
+        if (!/^\d{8}$/.test(o.id)) e.push('Student ID must be 8 digits');
+        else if (EXIST.some(s => s.id === o.id)) e.push('Student ID already exists');
+        else if (idSeen[o.id]) e.push(`Duplicate ID (row ${idSeen[o.id]})`);
+        idSeen[o.id] = o._row;
+      }
+      if (CLASSES.includes(o.cls) && sections.includes(o.section) && o.roll) {
+        const k = `${o.session}|${o.cls}|${o.section}|${+o.roll}`;
+        if (rollSeen[k]) e.push(`Roll ${+o.roll} taken (${rollSeen[k]})`);
+        else rollSeen[k] = 'row ' + o._row;
+      }
+      if (!o.dob) w.push('No date of birth');
+      if (!o.father && !o.mother) w.push("No father's / mother's name");
+      const nk = (o.name + '|' + o.phone).toLowerCase();
+      if (o.name && EXIST.some(s => (s.name + '|' + s.phone).toLowerCase() === nk)) w.push('Same name & phone already exists');
+      else if (nameSeen[nk]) w.push(`Looks like row ${nameSeen[nk]}`);
+      nameSeen[nk] = o._row;
+      o.errors = e; o.warnings = w;
+      o.state = e.length ? 'bad' : w.length ? 'warn' : 'ok';
+      return o;
+    });
+    renderPreview();
+    go(3);
+  }
+  const sessBadge = yy => SESSIONS.includes(+yy) ? `<span class="badge ${+yy > YEAR ? 'bs-info' : 'bs-secondary'}">${yy}${+yy > YEAR ? ' · next' : ''}</span>` : `<span class="text-danger">${App.esc(yy)}</span>`;
+  const importList = () => parsed.filter(p => p.state === 'ok' || (p.state === 'warn' && !$('#skipWarn').is(':checked')));
+  function renderPreview() {
+    const bad = parsed.filter(p => p.state === 'bad'), warn = parsed.filter(p => p.state === 'warn'), importable = importList();
+    const card = (ic, cls, l, v) => `<div class="col-6 col-md-3"><div class="card"><div class="card-body kpi py-2"><div class="kpi-icon ${cls}"><i class="bi ${ic}"></i></div><div><div class="kpi-label">${l}</div><div class="kpi-value fs-5">${v}</div></div></div></div></div>`;
+    $('#sumCards').html(card('bi-list-ol', 'ic-blue', 'Rows in file', parsed.length) + card('bi-check-circle', 'ic-green', 'Ready to import', importable.length) + card('bi-exclamation-triangle', 'ic-amber', 'Warnings', warn.length) + card('bi-x-circle', 'ic-red', 'Errors (skipped)', bad.length));
+    $('#srcName').html(`<i class="bi bi-file-earmark-excel text-success me-1"></i>${App.esc(srcFile)}`);
+    const f = $('input[name=pvFilter]:checked').val();
+    const list = parsed.filter(p => f === 'all' || p.state === f);
+    $('#pvBody').html(list.map(p => `<tr class="${p.state === 'bad' ? 'row-invalid' : p.state === 'warn' ? 'row-warn' : ''}">
+      <td class="text-muted">${p._row}</td><td class="mono">${p.id ? App.esc(p.id) : '<span class="text-muted small">auto</span>'}</td><td class="fw-semi">${App.esc(p.name || '—')}</td><td>${App.esc(p.gender)}</td><td class="small">${App.esc(p.dob || '—')}</td>
+      <td>${App.esc(p.cls)}-${App.esc(p.section)}</td><td>${sessBadge(p.session)}</td><td>${App.esc(p.roll)}</td><td>${App.esc(p.category)}</td><td class="small">${App.esc(p.father || '—')}</td><td class="mono small">${App.esc(p.phone)}</td>
+      <td class="small">${p.errors.map(x => `<div class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>${App.esc(x)}</div>`).join('')}${p.warnings.map(x => `<div class="text-warning-emphasis"><i class="bi bi-exclamation-triangle-fill me-1"></i>${App.esc(x)}</div>`).join('')}${p.state === 'ok' ? '<span class="text-success"><i class="bi bi-check-circle-fill me-1"></i>Valid</span>' : ''}</td></tr>`).join('') ||
+      '<tr><td colspan="12" class="text-center text-muted py-4">Nothing to show</td></tr>');
+    $('#btnImport').prop('disabled', !importable.length).html(`<i class="bi bi-check2-circle me-1"></i>Import ${importable.length} student${importable.length === 1 ? '' : 's'}`);
+    $('#dlErrors').prop('disabled', !bad.length && !warn.length);
+  }
+  $(document).on('change', 'input[name=pvFilter], #skipWarn', renderPreview);
+  $('#dlErrors').on('click', () => {
+    const aoa = [COLS.map(c => c.h).concat(['Row', 'Problems'])].concat(parsed.filter(p => p.state !== 'ok').map(p => COLS.map(c => p[c.k] === undefined ? '' : p[c.k]).concat([p._row, p.errors.concat(p.warnings).join('; ')])));
+    App.exportAOA(aoa, 'student_import_errors.xlsx', 'Students');
+  });
+
+  /* ---------- import ---------- */
+  let confirmed = false;
+  $('#impForm').on('submit', function (e) {
+    if (confirmed) return;
+    e.preventDefault();
+    const list = importList(), skipped = parsed.length - list.length;
+    if (!list.length) return;
+    const years = [...new Set(list.map(p => p.session))].sort();
+    Swal.fire({ title: 'Import students?', icon: 'question', showCancelButton: true, confirmButtonText: 'Import', confirmButtonColor: '#1E3A8A',
+      html: `<b>${list.length}</b> students will be added${skipped ? `, <b>${skipped}</b> rows skipped` : ''}.<br>${years.map(yy => `Session <b>${yy}</b>: ${list.filter(p => p.session === yy).length}`).join(' · ')}<br><small class="text-muted">Student IDs are generated class-wise where blank.</small>` })
+      .then(r => {
+        if (!r.isConfirmed) return;
+        $('#rowsJson').val(JSON.stringify(list.map(p => ({ _row: String(p._row), id: p.id, name: p.name, gender: p.gender, dob: p.dob, blood: bloods.includes(p.blood) ? p.blood : '', cls: p.cls, section: p.section, roll: String(p.roll), category: p.category, admission: p.admission, father: p.father, mother: p.mother, phone: p.phone, email: p.email, address: p.address, password: p.password, session: String(p.session) }))));
+        $('#sessVal').val(sess()); $('#fileVal').val(srcFile);
+        confirmed = true;
+        $('#btnImport').prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Importing…');
+        this.submit();
+      });
+  });
+  const CREDS = @Json.Serialize(Model.Added.Select(a => new object[] { a.StudentId, a.Name, a.ClassName, a.Section, a.Session, a.Roll, a.Phone ?? "", a.Password }));
+  $('#dlCreds').on('click', () => App.exportAOA([['Student ID', 'Name', 'Class', 'Section', 'Session', 'Roll', 'Phone', 'Portal Password']].concat(CREDS), 'new_student_credentials.xlsx', 'Credentials'));
+});
+</script>
+}

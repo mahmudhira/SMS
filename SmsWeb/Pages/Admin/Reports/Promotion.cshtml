@@ -1,0 +1,20 @@
+@page
+@model SmsWeb.Pages.Admin.Reports.PromotionModel
+@{ ViewData["Title"] = "Promotion Report"; ViewData["Crumb"] = "Reports"; }
+<div class="page-head">
+  <div><h2>Promotion Report · session @Model.Year</h2><p>Students promoted from session @Model.Year to @(Model.Year + 1), or marked completed. Overrides show where a due was pending.</p></div>
+  <div class="d-flex gap-2"><button class="btn btn-outline-primary" data-export="#tbl" data-file="promotion_@(Model.Year).xlsx"><i class="bi bi-download me-1"></i>Export</button><a class="btn btn-primary" href="/Admin/Students/Promotion"><i class="bi bi-arrow-up-circle me-1"></i>Promotion</a></div>
+</div>
+<form class="card mb-3 no-print" method="get"><div class="card-body d-flex gap-2 align-items-end"><div><label class="form-label">Session</label><select class="form-select" name="year" data-autosubmit>@for (var y = Model.School.CurrentYear; y >= Model.School.CurrentYear - 3; y--) { <option selected="@(y == Model.Year)">@y</option> }</select></div></div></form>
+<div class="row g-3 mb-3">
+  @Ui.Kpi("bi-arrow-up-circle", "green", "Promoted", Model.Rows.Count(r => r.Outcome == "Promoted").ToString())
+  @Ui.Kpi("bi-mortarboard", "violet", "Completed", Model.Rows.Count(r => r.Outcome == "Completed").ToString())
+  @Ui.Kpi("bi-unlock", "amber", "With override", Model.Rows.Count(r => r.OverrideReason != null).ToString())
+  @Ui.Kpi("bi-exclamation-circle", "red", "Due carried", Fmt.Money(Model.Rows.Sum(r => r.DueAtPromotion)))
+</div>
+<div class="card"><div class="table-responsive"><table class="table table-hover align-middle js-dt" id="tbl">
+  <thead><tr><th>ID</th><th>Student</th><th>From</th><th>To</th><th>Outcome</th><th class="amt">Due at promotion</th><th>Override</th><th>By / when</th></tr></thead>
+  <tbody>@foreach (var r in Model.Rows)
+  { <tr><td class="mono"><a href="/Admin/Students/Profile?id=@r.StudentId">@r.StudentId</a></td><td>@r.Name</td><td>@r.FromClass-@r.Section · Roll @r.Roll</td><td>@(r.ToClass ?? "—")</td><td>@Ui.Badge(r.Outcome, r.Outcome == "Promoted" ? "success" : "violet")</td>
+      <td class="amt @(r.DueAtPromotion > 0 ? "text-danger" : "")">@Fmt.Money(r.DueAtPromotion)</td><td class="small">@r.OverrideReason</td><td class="small">@r.CreatedBy<div class="text-muted">@Fmt.DateTime(r.CreatedAt)</div></td></tr> }</tbody>
+</table></div></div>

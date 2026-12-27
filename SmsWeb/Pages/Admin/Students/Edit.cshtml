@@ -1,0 +1,325 @@
+@page
+@model SmsWeb.Pages.Admin.Students.EditModel
+@{
+    var s = Model.S; var edit = Model.IsEdit; var yr = Model.School.CurrentYear;
+    ViewData["Title"] = edit ? "Update Student" : "Add Student"; ViewData["Crumb"] = "Students";
+    var sessions = new List<int> { yr, yr + 1 }; if (!sessions.Contains(s.SessionYear) && s.SessionYear > 0) sessions.Add(s.SessionYear);
+    var clsName = Model.Classes.FirstOrDefault(c => c.ClassId == s.ClassId)?.Name ?? "";
+}
+<div class="page-head">
+  <div><h2 id="formTitle">@(edit ? $"Update Student · {s.Name}" : "Add New Student")</h2><p>Search a student to update their details, or fill the form to add a new one. Fields marked <span class="text-danger">*</span> are required.</p></div>
+  <div class="d-flex gap-2"><a href="/Admin/Students/Bulk" class="btn btn-soft"><i class="bi bi-file-earmark-excel me-1"></i>Bulk Add</a><a href="/Admin/Students" class="btn btn-light"><i class="bi bi-arrow-left me-1"></i>Back to list</a></div>
+</div>
+
+<!-- Find a student to update -->
+<div class="search-hero mb-3">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <i class="bi bi-person-gear fs-4"></i><h5 class="text-white mb-0">Find student to update</h5>
+    <span class="small ms-auto opacity-75">Type the Student ID and press Enter, or search by name / phone</span>
+  </div>
+  <div class="row g-2">
+    <div class="col-md-4"><input class="form-control mono" id="findId" placeholder="Student ID e.g. 20260904" autocomplete="off" value="@(edit ? s.StudentId : "")"></div>
+    <div class="col-md-5"><select id="findPick"></select></div>
+    <div class="col-6 col-md-auto d-grid"><button class="btn btn-accent" id="btnFind" type="button"><i class="bi bi-search me-1"></i>Find</button></div>
+    <div class="col-6 col-md d-grid"><button class="btn btn-light" id="btnNew" type="button"><i class="bi bi-person-plus me-1"></i>New student</button></div>
+  </div>
+</div>
+
+@if (edit)
+{
+  <!-- Current details of the loaded student -->
+  <div class="card mb-3 cur-card" id="curCard"><div class="card-body">
+    <div class="d-flex flex-wrap gap-3 align-items-center">
+      <div>@Ui.Avatar(s.Name, 56, s.PhotoPath)</div>
+      <div class="flex-grow-1">
+        <div class="d-flex flex-wrap align-items-center gap-2"><h5 class="mb-0">@s.Name</h5><span class="badge bs-warning"><i class="bi bi-pencil-square me-1"></i>Editing</span>
+          <span>@Ui.Status(s.Status)@if (s.Status == "Inactive" && !string.IsNullOrEmpty(s.InactiveReason)) { <small class="text-muted"> @s.InactiveReason@(s.InactiveDate.HasValue ? " · since " + Fmt.Date(s.InactiveDate) : "")</small> }</span></div>
+        <div class="small text-muted mt-1"><span class="mono fw-semi text-dark">ID @s.StudentId</span> · @s.ClassName – @s.Section · Roll @s.Roll · @s.Category · Admitted @Fmt.Date(s.AdmissionDate)</div>
+        <div class="small mt-1">
+          <i class="bi bi-telephone me-1 text-muted"></i>@s.Phone
+          @if (!string.IsNullOrEmpty(s.Email)) { <i class="bi bi-envelope ms-2 me-1 text-muted"></i>@s.Email }
+          @if (!string.IsNullOrEmpty(s.FatherName)) { <span class="ms-2 text-muted">Father:</span> @s.FatherName }
+          @if (!string.IsNullOrEmpty(s.MotherName)) { <span class="ms-2 text-muted">Mother:</span> @s.MotherName }
+        </div>
+      </div>
+      <div class="d-flex gap-4 text-end">
+        <div><div class="small-caps">Session</div><div class="fw-bold">@s.SessionYear</div></div>
+        <div><div class="small-caps">Paid</div><div class="fw-bold text-success">@Fmt.Money(Model.Sum.Paid)</div></div>
+        <div><div class="small-caps">Due</div><div class="fw-bold @((Model.Sum.Due ?? 0) > 0 ? "text-danger" : "text-success")">@Fmt.Money(Model.Sum.Due)</div></div>
+      </div>
+      <div class="d-flex flex-column gap-1">
+        <a class="btn btn-light btn-sm" href="/Admin/Students/Profile?id=@s.StudentId"><i class="bi bi-person me-1"></i>Profile</a>
+        <a class="btn btn-accent btn-sm" href="/Admin/Collection?id=@s.StudentId"><i class="bi bi-cash-coin me-1"></i>Collect</a>
+      </div>
+    </div>
+    <div class="small mt-2 text-warning-emphasis" id="curChanges"></div>
+  </div></div>
+}
+
+<form id="stuForm" method="post" enctype="multipart/form-data" novalidate>
+  <input type="hidden" name="IsEdit" value="@(edit ? "true" : "false")">
+  <div class="row g-3">
+    <div class="col-xl-8">
+      <!-- Basic -->
+      <div class="card mb-3"><div class="card-body">
+        <div class="form-section-title"><i class="bi bi-person-vcard"></i>Basic Information</div>
+        <div class="row g-3">
+          <div class="col-md-auto">
+            <label class="photo-up" id="photoBox" title="Upload photo">
+              <input type="file" accept="image/*" id="photo" name="Photo" hidden>
+              <span id="photoView">@if (!string.IsNullOrEmpty(s.PhotoPath)) { <img src="@s.PhotoPath" alt=""> } else { <span class="text-center small"><i class="bi bi-camera fs-3 d-block"></i>Photo</span> }</span>
+            </label>
+          </div>
+          <div class="col">
+            <div class="row g-3">
+              <div class="col-md-6"><label class="form-label">Student ID <span class="req">*</span></label>
+                <div class="input-group"><input class="form-control mono" id="sid" name="S.StudentId" value="@s.StudentId" required pattern="\d{6,10}" readonly="@edit"><button class="btn btn-outline-secondary" type="button" id="genId" title="Auto-generate" disabled="@edit"><i class="bi bi-magic"></i></button></div>
+                <div class="form-text">Auto-generated from year + class. Editable.</div></div>
+              <div class="col-md-6"><label class="form-label">Full Name <span class="req">*</span></label><input class="form-control" id="name" name="S.Name" value="@s.Name" required><div class="invalid-feedback">Name is required.</div></div>
+              <div class="col-md-4"><label class="form-label">Date of Birth</label><input type="date" class="form-control" id="dob" name="S.DateOfBirth" value="@s.DateOfBirth?.ToString("yyyy-MM-dd")"></div>
+              <div class="col-md-4"><label class="form-label">Gender <span class="req">*</span></label><select class="form-select" id="gender" name="S.Gender">@foreach (var g in new[] { "Male", "Female" }) { <option selected="@(s.Gender == g)">@g</option> }</select></div>
+              <div class="col-md-4"><label class="form-label">Blood Group</label><select class="form-select" id="blood" name="S.BloodGroup"><option value="">—</option>@foreach (var b in new[] { "A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-" }) { <option selected="@(s.BloodGroup == b)">@b</option> }</select></div>
+            </div>
+          </div>
+        </div>
+      </div></div>
+
+      <!-- Academic -->
+      <div class="card mb-3"><div class="card-body">
+        <div class="form-section-title"><i class="bi bi-mortarboard"></i>Academic Information</div>
+        <div class="row g-3">
+          <div class="col-md-4"><label class="form-label">Class <span class="req">*</span></label><select class="form-select" id="cls" name="S.ClassId" required>@foreach (var c in Model.Classes) { <option value="@c.ClassId" selected="@(c.ClassId == s.ClassId)">@c.Name</option> }</select></div>
+          <div class="col-md-2"><label class="form-label">Section <span class="req">*</span></label><select class="form-select" id="section" name="S.Section">@foreach (var x in new[] { "A", "B" }) { <option selected="@(s.Section == x)">@x</option> }</select></div>
+          <div class="col-md-2"><label class="form-label">Roll <span class="req">*</span></label><input type="number" min="1" class="form-control" id="roll" name="S.Roll" value="@s.Roll" required></div>
+          <div class="col-md-4"><label class="form-label">Category <span class="req">*</span></label><select class="form-select" id="category" name="S.CategoryId">@foreach (var c in Model.Categories) { <option value="@c.CategoryId" selected="@(c.CategoryId == s.CategoryId)">@c.Name</option> }</select></div>
+          <div class="col-md-4"><label class="form-label">Session <span class="req">*</span></label>
+            <select class="form-select" id="session" name="S.SessionYear" disabled="@edit">@foreach (var y in sessions) { <option value="@y" selected="@(y == s.SessionYear)">@y@(y == yr ? " · current" : y > yr ? " · next session" : "")</option> }</select>
+            <div class="form-text" id="sessHelp">@(edit ? "Changes only through Promotion." : "")</div></div>
+          <div class="col-md-4"><label class="form-label">Admission Date <span class="req">*</span></label><input type="date" class="form-control" id="admission" name="S.AdmissionDate" value="@s.AdmissionDate?.ToString("yyyy-MM-dd")" required></div>
+          <div class="col-md-4"><label class="form-label">Status</label><select class="form-select" id="status" name="S.Status">@foreach (var x in new[] { "Active", "Inactive" }) { <option selected="@(s.Status == x)">@x</option> }</select></div>
+          <div class="col-md-4 inact-box" style="@(s.Status == "Inactive" ? "" : "display:none")"><label class="form-label">Inactive Reason <span class="req">*</span></label><select class="form-select" id="inactiveReason" name="S.InactiveReason">@foreach (var r in SmsWeb.Pages.Admin.Students.EditModel.InactiveReasons) { <option selected="@(s.InactiveReason == r)">@r</option> }</select></div>
+          <div class="col-md-8 inact-box" style="@(s.Status == "Inactive" ? "" : "display:none")"><label class="form-label">Inactive Note</label><input class="form-control" id="inactiveNote" name="S.InactiveNote" value="@s.InactiveNote" placeholder="e.g. TC issued, moved to Chattogram"><div class="invalid-feedback">A note is required when the reason is "Other".</div></div>
+        </div>
+      </div></div>
+
+      <!-- Parents & contact -->
+      <div class="card mb-3"><div class="card-body">
+        <div class="form-section-title"><i class="bi bi-people"></i>Parents &amp; Contact Information</div>
+        <div class="row g-3">
+          <div class="col-md-6"><label class="form-label">Father's Name</label><input class="form-control" id="father" name="S.FatherName" value="@s.FatherName"></div>
+          <div class="col-md-6"><label class="form-label">Mother's Name</label><input class="form-control" id="mother" name="S.MotherName" value="@s.MotherName"></div>
+          <div class="col-md-4"><label class="form-label">Phone <span class="req">*</span></label><input class="form-control" id="phone" name="S.Phone" value="@s.Phone" placeholder="01XXXXXXXXX" pattern="01[0-9]{9}" required><div class="invalid-feedback">Enter an 11-digit mobile number.</div></div>
+          <div class="col-md-8"><label class="form-label">Email</label><input type="email" class="form-control" id="email" name="S.Email" value="@s.Email"></div>
+          <div class="col-12"><label class="form-label">Address</label><input class="form-control" id="address" name="S.Address" value="@s.Address"></div>
+        </div>
+      </div></div>
+    </div>
+
+    <div class="col-xl-4">
+      <!-- Payable months -->
+      <div class="card mb-3"><div class="card-body">
+        <div class="form-section-title"><i class="bi bi-calendar3"></i>Payable Months <span class="badge bs-info ms-auto" id="pmYear">@s.SessionYear</span></div>
+        <div class="form-check form-switch mb-2">
+          <input class="form-check-input" type="checkbox" id="useDefault" name="UseDefault" value="true" checked="@Model.UseDefault"><input type="hidden" name="UseDefault" value="false">
+          <label class="form-check-label fw-semi" for="useDefault">Use class default</label>
+        </div>
+        <p class="small text-muted mb-2" id="pmHint"></p>
+        <div id="pmGrid"></div>
+      </div></div>
+
+      <!-- Fee overrides -->
+      <div class="card mb-3"><div class="card-body">
+        <div class="form-section-title"><i class="bi bi-sliders"></i>Student-specific Fee <span class="badge bs-violet ms-auto">Highest priority</span></div>
+        <p class="small text-muted">Leave blank to inherit from Category / Class / Default.</p>
+        <div id="ovr">
+          @foreach (var h in Model.Heads)
+          {
+            <div class="d-flex align-items-center gap-2 mb-2"><div class="flex-grow-1"><div class="fw-semi">@h.Name</div><small class="text-muted inh" data-head="@h.FeeHeadId"></small>@if (h.FeeType == "Periodic") { <div class="small text-warning">Override applies to every charge month</div> }</div>
+              <div class="input-group input-group-sm" style="width:130px"><span class="input-group-text">৳</span><input type="number" min="0" step="1" class="form-control text-end ovr" name="ovr_@h.FeeHeadId" data-head="@h.FeeHeadId" value="@(Model.Overrides.TryGetValue(h.FeeHeadId, out var o) ? Math.Round(o).ToString() : "")"></div></div>
+          }
+        </div>
+      </div></div>
+
+      <!-- Login -->
+      <div class="card mb-3"><div class="card-body">
+        <div class="form-section-title"><i class="bi bi-shield-lock"></i>Student Portal Login</div>
+        <label class="form-label">Password</label>
+        <div class="input-group"><input type="password" class="form-control" id="pwd" name="Password" value="@(edit ? "" : "1")" placeholder="@(edit ? "Leave blank to keep the current password" : "")" autocomplete="new-password"><button class="btn btn-outline-secondary" type="button" id="showPwd"><i class="bi bi-eye"></i></button></div>
+        <div class="form-text">Username is the Student ID.@(edit ? " Type a new password only to change it." : " Default password is 1.")</div>
+      </div></div>
+
+      <div class="d-grid gap-2">
+        <button class="btn btn-primary btn-lg" type="submit" id="btnSave"><i class="bi bi-check2-circle me-1"></i>@(edit ? "Update Student" : "Save Student")</button>
+        <button class="btn btn-light" type="button" id="btnReset">Discard changes</button>
+      </div>
+    </div>
+  </div>
+</form>
+
+@section Scripts {
+<script>
+$(function () {
+  const D = {
+    edit: @Json.Serialize(edit), year: @yr, id: @Json.Serialize(s.StudentId), name: @Json.Serialize(s.Name), saved: @Json.Serialize(Model.Saved),
+    classes: @Json.Serialize(Model.Classes.Select(c => new { c.ClassId, c.Name })),
+    heads: @Json.Serialize(Model.Heads.Select(h => new { h.FeeHeadId, h.Name, h.FeeType, h.Months })),
+    rules: @Json.Serialize(Model.Rules),
+    classMonths: @Json.Serialize(Model.ClassMonths),
+    nextIds: @Json.Serialize(Model.NextIds),
+    nextRolls: @Json.Serialize(Model.NextRolls),
+    months: @Json.Serialize(Model.StudentMonths),
+    pick: @Json.Serialize(Model.Pick)
+  };
+  const mShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const FIELDS = ['name', 'dob', 'gender', 'blood', 'cls', 'section', 'roll', 'category', 'admission', 'status', 'inactiveReason', 'inactiveNote', 'father', 'mother', 'phone', 'email', 'address'];
+  const LABELS = { name: 'Name', dob: 'Date of birth', gender: 'Gender', blood: 'Blood group', cls: 'Class', section: 'Section', roll: 'Roll', category: 'Category', admission: 'Admission date', status: 'Status', inactiveReason: 'Inactive reason', inactiveNote: 'Inactive note', father: "Father's name", mother: "Mother's name", phone: 'Phone', email: 'Email', address: 'Address', pwd: 'Password', months: 'Payable months', ovr: 'Student-specific fee', photo: 'Photo' };
+
+  /* ---- fee engine (same priority as the server): Student > Class + Category > Category > Class Default ---- */
+  const findRule = (head, scope, cls, cat, month) => {
+    const list = D.rules.filter(r => r.feeHeadId === head && r.scope === scope && (scope === 'category' || r.classId === cls) && (scope === 'class' || r.categoryId === cat));
+    if (month !== null) { const x = list.find(r => r.feeMonth === month); if (x) return x; }
+    return list.find(r => r.feeMonth === null);
+  };
+  const resolve = (head, cls, cat, month) => {
+    let r;
+    if ((r = findRule(head, 'classcat', cls, cat, month))) return { amount: r.amount, source: 'Class + Category' };
+    if ((r = findRule(head, 'category', cls, cat, month))) return { amount: r.amount, source: 'Category' };
+    if ((r = findRule(head, 'class', cls, cat, month))) return { amount: r.amount, source: 'Class Default' };
+    return { amount: 0, source: 'Not set' };
+  };
+  const curCls = () => +$('#cls').val(), curCat = () => +$('#category').val(), curSess = () => +$('#session').val() || D.year;
+  function renderOverrides() {
+    D.heads.forEach(h => {
+      const ms = h.feeType === 'Periodic' ? h.months : [null];
+      const all = ms.map(m => Object.assign({ month: m }, resolve(h.feeHeadId, curCls(), curCat(), m)));
+      const txt = all.length === 1 && all[0].month === null ? App.money(all[0].amount) : all.map(x => `<span class="text-nowrap">${mShort[x.month - 1]} ${App.money(x.amount)}</span>`).join(' · ');
+      $(`.inh[data-head="${h.feeHeadId}"]`).html(`Inherits ${txt} · ${[...new Set(all.map(x => x.source))].join(' / ')}`);
+      $(`.ovr[data-head="${h.feeHeadId}"]`).attr('placeholder', all.length === 1 ? all[0].amount : 'month-wise');
+    });
+  }
+  const monthGrid = (checked, disabled) => '<div class="month-grid cols-4">' + mShort.map((m, i) =>
+    `<input type="checkbox" class="btn-check" id="pm-${i + 1}" name="Pm" value="${i + 1}" ${checked.includes(i + 1) ? 'checked' : ''} ${disabled ? 'disabled' : ''} autocomplete="off"><label class="btn" for="pm-${i + 1}">${m}</label>`).join('') + '</div>';
+  const checkedMonths = () => $('input[name=Pm]:checked').map((_, e) => +e.value).get();
+  function renderMonths(custom) {
+    const useDef = $('#useDefault').is(':checked');
+    let cm = D.classMonths.filter(x => x.classId === curCls()).map(x => x.feeMonth);
+    if (!cm.length) cm = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    const cn = $('#cls option:selected').text();
+    $('#pmHint').html(useDef ? `Following <b>${App.esc(cn)}</b> default (${cm.length} months). Turn off to customise for this student.` : 'Select the months this student must pay monthly fees for.');
+    $('#pmGrid').html(monthGrid(useDef ? cm : (custom && custom.length ? custom : cm), useDef));
+    syncSess();
+  }
+  function syncSess() {
+    $('#pmYear').text(curSess());
+    if (!D.edit) $('#sessHelp').text(curSess() > D.year ? `Admitted now for ${curSess()}: Jan–Dec ${curSess()} payable (advance).` : 'Running session.');
+  }
+  const nextId = () => (D.nextIds.find(x => x.classId === curCls() && x.sessionYear === curSess()) || {}).nextId || '';
+  const nextRoll = () => (D.nextRolls.find(x => x.classId === curCls() && x.section === $('#section').val() && x.sessionYear === curSess()) || {}).nextRoll || 1;
+  const syncInactive = () => { const off = $('#status').val() === 'Inactive'; $('.inact-box').toggle(off); if (!off) $('#inactiveNote').removeClass('is-invalid'); };
+
+  /* ---- snapshot of the loaded student, to list and confirm changes ---- */
+  let photoSet = false;
+  const curOverrides = () => { const o = {}; $('.ovr').each((_, e) => { if (e.value !== '') o[$(e).data('head')] = +e.value; }); return o; };
+  const formState = () => {
+    const o = {}; FIELDS.forEach(k => { const v = $('#' + k).is('select') ? $('#' + k + ' option:selected').text() : $('#' + k).val(); o[k] = String(v == null ? '' : v); });
+    if ($('#status').val() !== 'Inactive') { o.inactiveReason = ''; o.inactiveNote = ''; }
+    o.pwd = $('#pwd').val() ? '(new)' : '';
+    o.months = $('#useDefault').is(':checked') ? 'class default' : checkedMonths().map(m => mShort[m - 1]).join(', ');
+    o.ovr = Object.entries(curOverrides()).map(([k, v]) => (D.heads.find(h => h.feeHeadId === +k) || {}).name + ' ' + App.money(v)).join(', ');
+    o.photo = photoSet ? 'new photo' : '';
+    return o;
+  };
+  let snapshot = null;
+  const changedFields = () => { if (!snapshot) return []; const b = formState(); return Object.keys(b).filter(k => snapshot[k] !== b[k]).map(k => ({ k, from: snapshot[k], to: b[k] })); };
+
+  /* ---- init ---- */
+  renderMonths(D.months);
+  renderOverrides();
+  if (!D.edit) {
+    if (!$('#sid').val()) $('#sid').val(nextId());
+    if (!$('#roll').val()) $('#roll').val(nextRoll());
+    syncSess();
+  }
+  snapshot = D.edit ? formState() : null;
+
+  /* ---- search ---- */
+  $('#findPick').select2({
+    theme: 'bootstrap-5', width: '100%', placeholder: 'Or search by name / phone…', allowClear: true,
+    data: D.pick.map(p => ({ id: p.studentId, text: `${p.studentId} – ${p.name} (${p.className}-${p.section})`, p })),
+    matcher: (q, d) => { if (!q.term || !d.p) return d; const t = q.term.toLowerCase(); return (d.p.studentId + ' ' + d.p.name + ' ' + (d.p.phone || '')).toLowerCase().includes(t) ? d : null; },
+    templateResult: d => d.p ? $(`<div class="person">${d.p.photoPath ? `<img src="${d.p.photoPath}" class="avatar" style="width:28px;height:28px;object-fit:cover">` : `<span class="avatar" style="width:28px;height:28px;background:#1E3A8A;font-size:11px">${App.esc(d.p.name.split(' ').filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase())}</span>`}<div><div class="nm" style="font-size:.85rem">${App.esc(d.p.name)}</div><div class="sub">${d.p.studentId} · ${App.esc(d.p.className)}-${d.p.section} · ${App.esc(d.p.phone || '')}${d.p.status === 'Inactive' ? ' · <span class="text-danger">Inactive</span>' : ''}</div></div></div>`) : d.text
+  });
+  $('#findPick').val(null).trigger('change');
+  const go = url => { if (changedFields().length && !window.confirm('Discard unsaved changes to ' + D.name + '?')) return; snapshot = null; location.href = url; };
+  const load = id => {
+    id = String(id || '').trim();
+    if (!id) return App.toast('Enter a Student ID', 'warning');
+    if (!D.pick.some(p => p.studentId === id)) { App.toast('No student found with ID ' + id, 'error'); $('#findId').trigger('focus').select(); return; }
+    go('/Admin/Students/Edit?id=' + encodeURIComponent(id));
+  };
+  $('#btnFind').on('click', () => load($('#findId').val()));
+  $('#findId').on('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); load($('#findId').val()); } });
+  $('#findPick').on('select2:select', e => load(e.params.data.id));
+  $('#btnNew').on('click', () => go('/Admin/Students/Edit'));
+  $('#btnReset').on('click', () => { snapshot = null; location.href = D.edit ? '/Admin/Students/Edit?id=' + D.id : '/Admin/Students/Edit'; });
+
+  /* ---- live form behaviour ---- */
+  $('#status').on('change', syncInactive);
+  $('#session').on('change', () => { if (!D.edit) { $('#sid').val(nextId()); $('#roll').val(nextRoll()); } syncSess(); });
+  $('#cls').on('change', () => { if (!D.edit) { $('#sid').val(nextId()); $('#roll').val(nextRoll()); } renderMonths(checkedMonths()); renderOverrides(); });
+  $('#section').on('change', () => { if (!D.edit) $('#roll').val(nextRoll()); });
+  $('#category').on('change', renderOverrides);
+  $('#genId').on('click', () => $('#sid').val(nextId()));
+  $('#useDefault').on('change', () => renderMonths(checkedMonths()));
+  $('#showPwd').on('click', () => $('#pwd').attr('type', $('#pwd').attr('type') === 'password' ? 'text' : 'password'));
+  $(document).on('change', '#photo', function () {
+    const f = this.files[0]; if (!f) return;
+    if (f.size > 2 * 1024 * 1024) { App.toast('The photo must be smaller than 2 MB', 'error'); this.value = ''; return; }
+    const rd = new FileReader();
+    rd.onload = e => { $('#photoView').html(`<img src="${e.target.result}" alt="">`); photoSet = true; $('#stuForm').trigger('change'); };
+    rd.readAsDataURL(f);
+  });
+  $('#stuForm').on('input change', () => {
+    const ch = changedFields();
+    $('#curChanges').html(ch.length ? `<i class="bi bi-exclamation-circle me-1"></i><b>${ch.length} unsaved change${ch.length > 1 ? 's' : ''}:</b> ${ch.map(c => LABELS[c.k]).join(', ')}` : '');
+  });
+  window.addEventListener('beforeunload', e => { if (changedFields().length) { e.preventDefault(); e.returnValue = ''; } });
+
+  /* ---- save ---- */
+  let confirmed = false;
+  $('#stuForm').on('submit', function (e) {
+    if (confirmed) { snapshot = null; return; }
+    e.preventDefault();
+    this.classList.add('was-validated');
+    if (!this.checkValidity()) { App.toast('Please fix the highlighted fields', 'error'); return; }
+    if ($('#status').val() === 'Inactive' && $('#inactiveReason').val() === 'Other' && !$('#inactiveNote').val().trim()) { $('#inactiveNote').addClass('is-invalid').trigger('focus'); App.toast('Add a note for the inactive reason', 'error'); return; }
+    if (!$('#useDefault').is(':checked') && !checkedMonths().length) { App.toast('Select at least one payable month', 'error'); return; }
+    if ($('#admission').val() && +$('#admission').val().slice(0, 4) > curSess()) { $('#admission').addClass('is-invalid').trigger('focus'); App.toast('Admission date is after session ' + curSess(), 'error'); return; }
+    const submit = () => { confirmed = true; $('#session').prop('disabled', false); $('#btnSave').prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Saving…'); this.submit(); };
+    if (!D.edit) return submit();
+    const changes = changedFields();
+    if (!changes.length) { App.toast('Nothing has changed', 'info'); return; }
+    const show = v => v === '' ? '<i class="text-muted">empty</i>' : App.esc(v);
+    const rows = changes.map(c => `<tr><td class="text-start fw-semi">${LABELS[c.k]}</td><td class="text-start text-muted">${c.k === 'pwd' ? '••••' : show(c.from)}</td><td>→</td><td class="text-start">${c.k === 'pwd' ? '••••' : show(c.to)}</td></tr>`).join('');
+    const feeNote = changes.some(c => ['cls', 'category', 'months', 'ovr', 'admission', 'status'].includes(c.k)) ? '<div class="alert alert-warning small py-2 mt-2 mb-0 text-start"><i class="bi bi-info-circle me-1"></i>Class / category / payable months / fee changes re-calculate this student\'s fees. Payments already received are kept.</div>' : '';
+    Swal.fire({ title: 'Update ' + App.esc(D.name) + '?', html: `<table class="table table-sm small mb-0"><thead><tr><th class="text-start">Field</th><th class="text-start">Current</th><th></th><th class="text-start">New</th></tr></thead><tbody>${rows}</tbody></table>${feeNote}`,
+      icon: 'question', showCancelButton: true, confirmButtonText: 'Update', confirmButtonColor: '#1E3A8A', width: 640 }).then(r => { if (r.isConfirmed) submit(); });
+  });
+
+  /* ---- after saving ---- */
+  if (D.saved) {
+    history.replaceState(null, '', '?id=' + D.id);
+    const wasEdit = D.saved === 'updated';
+    Swal.fire({ icon: 'success', title: wasEdit ? 'Student updated' : 'Student added', html: `<b>${App.esc(D.name)}</b><br>ID: <span class="mono">${D.id}</span>${wasEdit ? '' : '<br><small class="text-muted">Portal login: Student ID + the password you set</small>'}`,
+      showDenyButton: true, showCancelButton: true, confirmButtonText: 'View Profile', denyButtonText: wasEdit ? 'Keep editing' : 'Add another', cancelButtonText: 'Update another',
+      confirmButtonColor: '#1E3A8A', denyButtonColor: '#0D9488' })
+      .then(r => {
+        if (r.isConfirmed) location.href = '/Admin/Students/Profile?id=' + D.id;
+        else if (r.isDenied) { if (!wasEdit) location.href = '/Admin/Students/Edit'; }
+        else if (r.dismiss === Swal.DismissReason.cancel) { location.href = '/Admin/Students/Edit#find'; }
+      });
+  }
+  if (location.hash === '#find') $('#findId').val('').trigger('focus');
+});
+</script>
+}

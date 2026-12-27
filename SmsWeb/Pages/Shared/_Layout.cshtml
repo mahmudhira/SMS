@@ -1,0 +1,60 @@
+@{
+    var school = ViewData["School"] as School ?? new School();
+    var path = Context.Request.Path.Value ?? "";
+    var items = Menu.For(User).ToList();
+    var active = items.Where(i => path.Equals(i.Url, StringComparison.OrdinalIgnoreCase) || (i.Url != "/Admin" && path.StartsWith(i.Url + "/", StringComparison.OrdinalIgnoreCase)))
+                      .OrderByDescending(i => i.Url.Length).FirstOrDefault();
+    string? section = null;
+    var role = User.FindFirstValue(ClaimTypes.Role);
+}
+<!DOCTYPE html>
+<html lang="en">
+<head><partial name="_Head" /></head>
+<body data-role="admin">
+<aside class="sidebar" aria-label="Main navigation">
+  <div class="sb-brand"><div class="sb-logo">@Ui.Logo(Url.Content("~/"), 40)</div><div class="sb-text"><strong>@school.Name</strong><small>School Management</small></div></div>
+  <nav class="sb-nav">
+    @foreach (var m in items)
+    {
+        // section header: use the nearest preceding header from the full menu
+        var head = Menu.Items.Take(Array.IndexOf(Menu.Items, m) + 1).LastOrDefault(x => x.Section != null)?.Section;
+        if (head != section) { section = head; <div class="sb-head">@head</div> }
+        <a class="sb-link @(m == active ? "active" : "")" href="@m.Url" title="@m.Title"><i class="bi @m.Icon"></i><span>@m.Title</span></a>
+    }
+  </nav>
+  <div class="sb-foot sb-text"><i class="bi bi-calendar-check me-1"></i>Academic Year @school.CurrentYear</div>
+</aside>
+<div class="sb-backdrop"></div>
+<div class="main">
+  <header class="topbar">
+    <button class="btn btn-light btn-icon" id="sbToggle" aria-label="Toggle sidebar"><i class="bi bi-list fs-5"></i></button>
+    <div class="tb-title">
+      <h1>@ViewData["Title"]</h1>
+      <div class="crumb"><a href="/Admin">Home</a>@(ViewData["Crumb"] is string c ? " / " + c : "") / @ViewData["Title"]</div>
+    </div>
+    <div class="ms-auto d-flex align-items-center gap-2">
+      @if (User.IsInRole("Admin") || User.IsInRole("Manager") || User.IsInRole("Accountant"))
+      {
+        <form class="tb-search d-none d-lg-block" action="/Admin/Collection" method="get"><i class="bi bi-search"></i><input class="form-control form-control-sm" name="id" placeholder="Student ID → collect fee" aria-label="Quick student search"></form>
+      }
+      <div class="dropdown">
+        <a href="#" class="tb-user" data-bs-toggle="dropdown">@Ui.Avatar(User.Identity?.Name, 34)<div class="d-none d-md-block lh-sm"><div class="fw-semi">@User.Identity?.Name</div><small class="text-muted">@(role == "Admin" ? "Super Admin" : role) · @User.FindFirstValue(ClaimTypes.NameIdentifier)</small></div><i class="bi bi-chevron-down small text-muted"></i></a>
+        <ul class="dropdown-menu dropdown-menu-end">
+          @if (role == "Admin") { <li><a class="dropdown-item" href="/Admin/Settings"><i class="bi bi-gear me-2"></i>Settings</a></li><li><a class="dropdown-item" href="/Admin/Users"><i class="bi bi-shield-lock me-2"></i>Users &amp; Access</a></li> }
+          @if (User.FindFirstValue("staffId") is { Length: > 0 }) { <li><a class="dropdown-item" href="/Admin/Me"><i class="bi bi-person-vcard me-2"></i>My profile &amp; payslips</a></li> }
+          <li><a class="dropdown-item" href="/Account/ChangePassword"><i class="bi bi-key me-2"></i>Change password</a></li>
+          <li><hr class="dropdown-divider"></li>
+          <li><form method="post" action="/Account/Logout">@Html.AntiForgeryToken()<button class="dropdown-item text-danger"><i class="bi bi-box-arrow-right me-2"></i>Logout</button></form></li>
+        </ul>
+      </div>
+    </div>
+  </header>
+  <div class="content">
+    @RenderBody()
+  </div>
+  <footer class="app-footer d-flex justify-content-between no-print"><span>© @school.CurrentYear @school.Name</span><span>School Management System · ASP.NET Core</span></footer>
+</div>
+<partial name="_Scripts" />
+@await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

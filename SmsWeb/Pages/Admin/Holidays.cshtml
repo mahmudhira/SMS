@@ -1,0 +1,74 @@
+@page
+@model SmsWeb.Pages.Admin.HolidaysModel
+@{
+    ViewData["Title"] = "Holiday Calendar"; ViewData["Crumb"] = "Attendance";
+    int y = Model.Y!.Value, m = Model.M!.Value;
+    var map = Model.List.ToDictionary(h => h.HolidayDate.Date);
+    var inMonth = Model.List.Where(h => h.HolidayDate.Month == m).ToList();
+    var work = Enumerable.Range(1, DateTime.DaysInMonth(y, m)).Select(d => new DateTime(y, m, d)).Count(d => !Ui.IsWeekend(d) && !map.ContainsKey(d));
+    // consecutive dates with the same title form one entry in the list
+    var groups = new List<(string Title, string Type, DateTime From, DateTime To, int Days)>();
+    foreach (var h in Model.List)
+    {
+        var g = groups.Count > 0 ? groups[^1] : default;
+        if (groups.Count > 0 && g.Title == h.Title && (h.HolidayDate - g.To).TotalDays <= 3) groups[^1] = (g.Title, g.Type, g.From, h.HolidayDate, g.Days + 1);
+        else groups.Add((h.Title, h.HolidayType, h.HolidayDate, h.HolidayDate, 1));
+    }
+    var cal = Ui.Calendar(y, m, d => map.TryGetValue(d, out var h)
+          ? ("holiday " + (Model.CanEdit ? "clickable" : ""), h.Title, $"<span class=\"cal-tag {Ui.HolidayClass(h.HolidayType)}\">{System.Net.WebUtility.HtmlEncode(h.Title)}</span>")
+          : Ui.IsWeekend(d) ? ("weekend", "Weekend", "") : (Model.CanEdit ? "clickable" : "", Model.CanEdit ? "Click to add a holiday" : "", ""));
+}
+<div class="page-head">
+  <div><h2>Holiday Calendar</h2><p>Fridays and Saturdays are weekends. Attendance is not taken on holidays or weekends.</p></div>
+  <div class="d-flex gap-2"><button class="btn btn-outline-primary" data-export="#hTbl" data-file="holidays_@(y).xlsx" data-title="Holidays @y"><i class="bi bi-download me-1"></i>Export</button>
+    @if (Model.CanEdit) { <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#hModal" data-date="@DateTime.Today.ToString("yyyy-MM-dd")"><i class="bi bi-plus-lg me-1"></i>Add holiday</button> }</div>
+</div>
+<div class="row g-3">
+  <div class="col-xl-8"><div class="card"><div class="card-header d-flex align-items-center gap-2">
+      <a class="btn btn-light btn-sm" href="?y=@y&m=@(m - 1)" aria-label="Previous month"><i class="bi bi-chevron-left"></i></a>
+      <h5 class="mb-0 mx-2">@System.Globalization.CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(m) @y</h5>
+      <a class="btn btn-light btn-sm" href="?y=@y&m=@(m + 1)" aria-label="Next month"><i class="bi bi-chevron-right"></i></a>
+      <a class="btn btn-light btn-sm" href="?">Today</a>
+      <span class="ms-auto small text-muted"><b>@inMonth.Count</b> holiday@(inMonth.Count == 1 ? "" : "s") · <b>@work</b> school days</span></div>
+    <div class="card-body">
+      @cal
+    </div></div></div>
+  <div class="col-xl-4"><div class="card"><div class="card-header d-flex justify-content-between"><h5>Holidays @y</h5><span class="badge bs-secondary">@Model.List.Count days</span></div>
+    <div class="list-group list-group-flush">
+      @foreach (var g in groups)
+      {
+        <div class="list-group-item d-flex align-items-center gap-2 @(g.To < DateTime.Today ? "opacity-50" : "")">
+          <div class="text-center" style="width:52px"><div class="fw-bold">@g.From.Day</div><div class="small text-muted">@Fmt.Month(g.From.Month)</div></div>
+          <div class="flex-grow-1"><div class="fw-semi">@g.Title</div><div class="small text-muted">@(g.Days > 1 ? $"{Fmt.Date(g.From)} – {Fmt.Date(g.To)} · {g.Days} days" : g.From.DayOfWeek.ToString()) · @g.Type</div></div>
+          @if (Model.CanEdit) { <form method="post" asp-page-handler="Delete" data-confirm="Remove @g.Title?" data-confirm-text="@g.Days day(s) become school days again."><input type="hidden" name="from" value="@g.From.ToString("yyyy-MM-dd")"><input type="hidden" name="to" value="@g.To.ToString("yyyy-MM-dd")"><input type="hidden" name="title" value="@g.Title"><button class="btn btn-light btn-xs" title="Remove"><i class="bi bi-trash text-danger"></i></button></form> }
+        </div>
+      }
+      @if (groups.Count == 0) { <div class="p-4 text-center text-muted">No holidays in @y</div> }
+    </div></div></div>
+</div>
+<table class="d-none" id="hTbl"><thead><tr><th>Date</th><th>Day</th><th>Holiday</th><th>Type</th></tr></thead><tbody>@foreach (var h in Model.List) { <tr><td>@h.HolidayDate.ToString("yyyy-MM-dd")</td><td>@h.HolidayDate.DayOfWeek</td><td>@h.Title</td><td>@h.HolidayType</td></tr> }</tbody></table>
+@if (Model.CanEdit)
+{
+<div class="modal fade" id="hModal" tabindex="-1"><div class="modal-dialog"><form class="modal-content" method="post" asp-page-handler="Save">
+  <input type="hidden" name="oldDate" id="hOld">
+  <div class="modal-header"><h5 class="modal-title" id="hTitleLbl">Add holiday</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <label class="form-label">Holiday name</label><input class="form-control mb-2" name="title" id="hTitle" placeholder="e.g. Shab-e-Barat" maxlength="100" required>
+    <div class="row g-2"><div class="col-6"><label class="form-label">From</label><input type="date" class="form-control" name="from" id="hFrom" required></div>
+      <div class="col-6"><label class="form-label">To <span class="text-muted">(optional)</span></label><input type="date" class="form-control" name="to" id="hTo"></div></div>
+    <label class="form-label mt-2">Type</label><select class="form-select" name="type" id="hType">@foreach (var t in HolidaysModel.Types) { <option>@t</option> }</select>
+    <div class="form-text">A range skips Fridays and Saturdays.</div>
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary">Save</button></div>
+</form></div></div>
+}
+@section Scripts {
+<script>
+const hol = @Json.Serialize(Model.List.ToDictionary(h => h.HolidayDate.ToString("yyyy-MM-dd"), h => new { h.Title, h.HolidayType }));
+function openFor(d) { const h = hol[d];
+  $('#hTitleLbl').text(h ? 'Edit holiday' : 'Add holiday'); $('#hTitle').val(h ? h.title : ''); $('#hFrom').val(d); $('#hTo').val('').prop('disabled', !!h);
+  $('#hType').val(h ? h.holidayType : 'Govt. holiday'); $('#hOld').val(h ? d : ''); }
+$('#hModal').on('show.bs.modal', e => { if (e.relatedTarget) openFor($(e.relatedTarget).data('date')); });
+$(document).on('click', '.cal-cell.clickable', function () { openFor($(this).data('date')); bootstrap.Modal.getOrCreateInstance('#hModal').show(); });
+</script>
+}

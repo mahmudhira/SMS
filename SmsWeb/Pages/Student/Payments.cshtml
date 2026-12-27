@@ -1,0 +1,16 @@
+@page
+@model SmsWeb.Pages.Student.PaymentsModel
+@{ ViewData["Title"] = "Payment History"; ViewData["Page"] = "payments"; }
+<div class="page-head mt-2"><div><h2>Payment History</h2><p>@Model.Receipts.Count(r => !r.IsVoid) payments · total @Fmt.Money(Model.Receipts.Where(r => !r.IsVoid).Sum(r => r.Total))</p></div></div>
+<div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
+  <thead><tr><th>Date</th><th>Receipt No</th><th>Fee heads</th><th>Channel</th><th class="amt">Amount</th><th>Status</th><th class="text-end"></th></tr></thead>
+  <tbody>
+  @foreach (var r in Model.Receipts)
+  {
+    <tr class="@(r.IsVoid ? "row-voided" : "")"><td>@Fmt.DateTime(r.ReceiptDate)</td><td class="mono fw-semi">@r.ReceiptNo</td><td class="small">@r.Heads</td><td>@r.Channel@(r.Reference != null ? $" ({r.Reference})" : "")</td>
+      <td class="amt fw-semi">@(r.IsVoid ? new Microsoft.AspNetCore.Html.HtmlString("<s>" + Fmt.Money(r.Total) + "</s>") : new Microsoft.AspNetCore.Html.HtmlString(Fmt.Money(r.Total)))</td>
+      <td>@(r.IsVoid ? Ui.Badge("Void – cancelled by school", "danger") : Ui.Badge("Paid", "success"))</td>
+      <td class="text-end"><a class="btn btn-light btn-sm" href="/Receipt/@r.ReceiptNo"><i class="bi bi-receipt me-1"></i>Receipt</a></td></tr>
+  }
+  @if (!Model.Receipts.Any()) { <tr><td colspan="7" class="text-center text-muted py-5">No payments yet</td></tr> }
+  </tbody></table></div></div>

@@ -1,0 +1,58 @@
+@page
+@model SmsWeb.Pages.Admin.Fees.AdhocUploadModel
+@{ ViewData["Title"] = "Adhoc Fee Upload"; ViewData["Crumb"] = "Fees Setup"; }
+<div class="page-head">
+  <div><h2>Adhoc Fee Upload</h2><p>Charge a one-off amount (library fine, picnic, lost ID card …) to many students from a sheet. The charges show up as dues in Fee Collection.</p></div>
+  <div class="d-flex gap-2"><button class="btn btn-outline-primary" id="btnTpl"><i class="bi bi-file-earmark-excel me-1"></i>Download template</button></div>
+</div>
+@if (Model.Results.Count > 0)
+{
+  <div class="card mb-3"><div class="card-header d-flex justify-content-between"><h5>Upload result · @Model.Results.Count(r => r.Ok) of @Model.Results.Count added</h5><button class="btn btn-light btn-sm" data-export="#resTbl" data-file="adhoc_result.xlsx"><i class="bi bi-download me-1"></i>Export</button></div>
+    <div class="table-responsive"><table class="table table-sm align-middle mb-0" id="resTbl"><thead><tr><th>Row</th><th>Status</th><th>Student</th><th>Fee head</th><th class="amt">Amount</th><th>Details</th></tr></thead><tbody>
+    @foreach (var r in Model.Results)
+    { <tr class="@(r.Ok ? "" : "row-err")"><td>@r.Row</td><td>@(r.Ok ? Ui.Badge("Added", "success") : Ui.Badge("Skipped", "danger"))</td><td><a class="mono" href="/Admin/Collection?id=@r.StudentId">@r.StudentId</a></td><td>@r.Head</td><td class="amt">@Fmt.Money(r.Amount)</td><td class="small">@r.Message</td></tr> }
+    </tbody></table></div></div>
+}
+<div class="row g-3">
+  <div class="col-lg-7"><div class="card"><div class="card-body">
+    <div class="row g-2 mb-3">
+      <div class="col-sm-6"><label class="form-label">Default fee head</label><select class="form-select" id="defHead">@foreach (var h in Model.Heads) { <option value="@h.FeeHeadId">@h.Name</option> }</select><div class="form-text">Used when a row has no fee head.</div></div>
+      <div class="col-sm-6"><label class="form-label">Default month</label><select class="form-select" id="defMonth">@for (int m = 1; m <= 12; m++) { <option value="@m" selected="@(m == DateTime.Today.Month)">@Fmt.Month(m)</option> }</select></div>
+    </div>
+    <label class="upload-drop w-100" id="drop"><i class="bi bi-file-earmark-arrow-up fs-1 text-primary d-block mb-2"></i><b>Choose an Excel (.xlsx) or CSV file</b><div class="small text-muted">or drop it here</div><input type="file" id="file" accept=".xlsx,.xls,.csv" class="d-none"></label>
+    <div id="preview" class="mt-3"></div>
+    <form method="post" id="upForm" class="mt-3 d-none"><input type="hidden" name="rows" id="rowsJson"><input type="hidden" name="defaultHeadId" id="hHead"><input type="hidden" name="month" id="hMonth">
+      <button class="btn btn-primary"><i class="bi bi-plus-circle me-1"></i>Add <span id="cnt">0</span> charge(s) · <span id="sum">৳ 0</span></button> <button type="button" class="btn btn-light" id="btnClear">Clear</button></form>
+  </div></div></div>
+  <div class="col-lg-5"><div class="card"><div class="card-header"><h5>Columns</h5></div><table class="table table-sm mb-0">
+    <tr><td class="fw-semi">Student ID <span class="text-danger">*</span></td><td class="small text-muted">8 digits, e.g. 20260803</td></tr>
+    <tr><td class="fw-semi">Fee Head</td><td class="small text-muted">@string.Join(", ", Model.Heads.Select(h => h.Name)) (blank = default)</td></tr>
+    <tr><td class="fw-semi">Amount <span class="text-danger">*</span></td><td class="small text-muted">Whole taka above 0</td></tr>
+    <tr><td class="fw-semi">Month</td><td class="small text-muted">1–12 or Jan…Dec (blank = default)</td></tr>
+    <tr><td class="fw-semi">Particulars</td><td class="small text-muted">e.g. Lost library book</td></tr>
+  </table></div></div>
+</div>
+@section Scripts {
+<script>
+const COLS = [['Student ID', 'id'], ['Fee Head', 'head'], ['Amount', 'amount'], ['Month', 'month'], ['Particulars', 'particulars']];
+$('#btnTpl').on('click', () => { const ws = XLSX.utils.aoa_to_sheet([COLS.map(c => c[0]), ['20260803', $('#defHead option:selected').text(), 150, $('#defMonth option:selected').text(), 'Lost library book']]);
+  ws['!cols'] = COLS.map(() => ({ wch: 18 })); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Adhoc'); XLSX.writeFile(wb, 'adhoc_fee_template.xlsx'); });
+const norm = s => String(s || '').replace(/\*/g, '').trim().toLowerCase();
+let parsed = [];
+function read(f) { const r = new FileReader(); r.onload = e => {
+  const wb = XLSX.read(e.target.result, { type: 'array' }), aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' });
+  if (!aoa.length) return App.toast('The sheet is empty', 'error');
+  const map = aoa[0].map(h => (COLS.find(c => norm(c[0]) === norm(h)) || [])[1]);
+  if (!map.includes('id') || !map.includes('amount')) return Swal.fire({ icon: 'error', title: 'Wrong template', text: 'The header row must contain “Student ID” and “Amount”.' });
+  parsed = aoa.slice(1).map((row, i) => { const o = { _row: String(i + 2) }; map.forEach((k, j) => { if (k) o[k] = String(row[j] ?? '').trim(); }); return o; }).filter(o => o.id || o.amount);
+  const total = parsed.reduce((s, o) => s + (+String(o.amount).replace(/,/g, '') || 0), 0);
+  $('#preview').html(`<div class="table-responsive" style="max-height:320px"><table class="table table-sm small mb-0"><thead><tr><th>Row</th><th>Student</th><th>Head</th><th class="text-end">Amount</th><th>Month</th><th>Particulars</th></tr></thead><tbody>${parsed.map(o =>
+    `<tr class="${!o.id || !(+o.amount > 0) ? 'row-err' : ''}"><td>${o._row}</td><td class="mono">${App.esc(o.id)}</td><td>${App.esc(o.head || '(default)')}</td><td class="text-end">${App.esc(o.amount)}</td><td>${App.esc(o.month)}</td><td>${App.esc(o.particulars)}</td></tr>`).join('')}</tbody></table></div>`);
+  $('#cnt').text(parsed.length); $('#sum').text(App.money(total)); $('#upForm').toggleClass('d-none', !parsed.length); }; r.readAsArrayBuffer(f); }
+$('#file').on('change', function () { if (this.files[0]) read(this.files[0]); });
+$('#drop').on('dragover', e => { e.preventDefault(); $('#drop').addClass('drag'); }).on('dragleave', () => $('#drop').removeClass('drag'))
+  .on('drop', e => { e.preventDefault(); $('#drop').removeClass('drag'); const f = e.originalEvent.dataTransfer.files[0]; if (f) read(f); });
+$('#btnClear').on('click', () => { parsed = []; $('#preview').empty(); $('#upForm').addClass('d-none'); $('#file').val(''); });
+$('#upForm').on('submit', () => { $('#rowsJson').val(JSON.stringify(parsed)); $('#hHead').val($('#defHead').val()); $('#hMonth').val($('#defMonth').val()); });
+</script>
+}

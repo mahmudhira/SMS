@@ -1,0 +1,109 @@
+@page
+@model SmsWeb.Pages.Admin.Exams.MarksModel
+@{
+    ViewData["Title"] = "Marks Entry"; ViewData["Crumb"] = "Exam & Result"; var h = Model.Head;
+    var entered = Model.Rows.Count(r => r.HasMark); var nums = Model.Rows.Where(r => r.Marks.HasValue).Select(r => r.Marks!.Value).ToList();
+}
+<div class="page-head">
+  <div><h2>Marks Entry</h2><p>@(Model.IsTeacher ? "Enter the marks of the subjects tagged to you. " : "")Type each student's marks, or <b>AB</b> for absent. <kbd>Enter</kbd> moves to the next student.</p></div>
+  @if (h != null) { <button class="btn btn-outline-primary" data-export="#tbl" data-file="marks-@(h.ClassName.Replace(" ", ""))-@(h.SubjectName.Replace(" ", "")).xlsx" data-title="@h.TermName · @h.ClassName · @h.SubjectName (Full @h.FullMarks.ToString("0.##"))"><i class="bi bi-download me-1"></i>Export</button> }
+</div>
+@if (Model.IsTeacher)
+{
+  <div class="card mb-3"><div class="card-header"><h5><i class="bi bi-journal-check me-1"></i>My subjects</h5><span class="ms-auto small text-muted">@Model.Subjects.Count subjects tagged by the admin</span></div>
+    <div class="card-body"><div class="row g-2">
+      @foreach (var s in Model.Subjects)
+      {
+        <div class="col-sm-6 col-lg-4 col-xl-3"><a class="btn btn-light w-100 text-start border @(s.SubjectId == Model.SubjectId ? "border-primary" : "")" href="?termId=@Model.TermId&subjectId=@s.SubjectId">
+          <div class="fw-semi">@s.ClassName · @s.Name</div>
+          <span class="badge @(s.Entered >= s.Students && s.Students > 0 ? "bs-success" : s.Entered > 0 ? "bs-warning" : "bs-danger") fw-normal">@s.Entered/@s.Students entered</span></a></div>
+      }
+      @if (!Model.Subjects.Any()) { <div class="col-12 text-muted">No subject is tagged to you yet. Ask the admin to tag your subjects in Subjects &amp; Teachers.</div> }
+    </div></div></div>
+}
+<form class="card mb-3" method="get"><div class="card-body"><div class="row g-2 align-items-end">
+  <div class="col-sm-6 col-lg-3"><label class="form-label">Exam term</label><select class="form-select" name="termId" data-autosubmit>@foreach (var t in Model.Terms) { <option value="@t.TermId" selected="@(t.TermId == Model.TermId)">@t.Name@(t.IsOpen ? "" : " (closed)")</option> }</select></div>
+  <div class="col-sm-6 col-lg-5"><label class="form-label">Class · Subject</label><select class="form-select" name="subjectId" data-autosubmit>
+    @foreach (var g in Model.Subjects.GroupBy(s => s.ClassName)) { <optgroup label="@g.Key">@foreach (var s in g) { <option value="@s.SubjectId" selected="@(s.SubjectId == Model.SubjectId)">@g.Key · @s.Name@(s.TeacherName != null ? " — " + s.TeacherName : "")</option> }</optgroup> }
+  </select></div>
+  <div class="col-sm-6 col-lg-2"><label class="form-label">Section</label><select class="form-select" name="section" data-autosubmit><option value="">All</option><option selected="@(Model.Section == "A")">A</option><option selected="@(Model.Section == "B")">B</option></select></div>
+</div></div></form>
+@if (h == null) { <div class="card"><div class="card-body text-center text-muted py-5">Choose an exam and a subject.</div></div> return; }
+<div class="row g-3 mb-3">
+  @Ui.Kpi("bi-123", "blue", "Full / Pass", $"{h.FullMarks:0.##} / {h.PassMarks:0.##}", "marks")
+  @Ui.Kpi("bi-pencil-square", entered == Model.Rows.Count ? "green" : "amber", "Entered", $"{entered}/{Model.Rows.Count}", $"{Model.Rows.Count - entered} pending")
+  @Ui.Kpi("bi-check2-circle", "green", "Passed", nums.Count(n => n >= h.PassMarks).ToString(), $"{nums.Count(n => n < h.PassMarks) + Model.Rows.Count(r => r.IsAbsent)} failed / absent")
+  @Ui.Kpi("bi-graph-up", "violet", "Average", nums.Any() ? nums.Average().ToString("0.0") : "—", nums.Any() ? $"highest {nums.Max():0.##}" : "no marks yet")
+</div>
+@if (Model.ReadOnlyReason != null) { <div class="alert alert-secondary"><i class="bi bi-lock me-1"></i>@Model.ReadOnlyReason</div> }
+else if (!h.IsOpen) { <div class="alert alert-info"><i class="bi bi-info-circle me-1"></i><b>@h.TermName</b> is closed for teachers. You can still correct marks.</div> }
+<form method="post" asp-route-termId="@Model.TermId" asp-route-subjectId="@Model.SubjectId" asp-route-section="@Model.Section" id="markForm">
+<div class="card">
+  <div class="card-header"><h5>@h.TermName · @h.ClassName@(string.IsNullOrEmpty(Model.Section) ? "" : "-" + Model.Section) · @h.SubjectName</h5>
+    <span class="ms-auto small text-muted">@(h.LastSavedAt != null ? $"Last saved by {h.LastSavedBy} · {Fmt.DateTime(h.LastSavedAt)}" : "Not entered yet") · Teacher: @(h.TeacherName ?? "not tagged")</span></div>
+  <div class="table-responsive"><table class="table table-hover align-middle mb-0" id="tbl">
+    <thead><tr><th style="width:70px">Roll</th><th>Student</th><th style="width:80px">Section</th><th style="width:150px">Marks</th><th style="width:90px">Grade</th><th style="width:120px">Result</th></tr></thead>
+    <tbody>
+    @foreach (var r in Model.Rows)
+    {
+      var v = r.IsAbsent ? "AB" : r.Marks?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) ?? "";
+      <tr><td class="fw-semi">@r.Roll</td><td>@Ui.Person(r.Name, r.StudentId)</td><td>@r.Section</td>
+        <td><input type="hidden" name="sid" value="@r.StudentId"><input class="form-control form-control-sm mk text-center fw-semi" name="mark" value="@v" disabled="@(!Model.CanEdit)" inputmode="decimal" style="max-width:110px" aria-label="Marks of @r.Name"><div class="invalid-feedback small"></div></td>
+        <td class="gr"></td><td class="rs"></td></tr>
+    }
+    @if (!Model.Rows.Any()) { <tr><td colspan="6" class="text-center text-muted py-5">No active students in this class.</td></tr> }
+    </tbody>
+  </table></div>
+  @if (Model.CanEdit && Model.Rows.Any())
+  {
+    <div class="card-footer bg-white d-flex flex-wrap gap-2 align-items-center">
+      <button class="btn btn-primary" id="btnSave"><i class="bi bi-check2 me-1"></i>Save marks</button>
+      <button type="button" class="btn btn-outline-secondary" id="btnAB"><i class="bi bi-slash-circle me-1"></i>Mark blanks absent</button>
+      <span class="small text-warning d-none" id="dirty"><i class="bi bi-dot"></i>Unsaved changes</span>
+    </div>
+  }
+</div>
+</form>
+@section Scripts {
+<script>
+$(function () {
+  const FULL = @h.FullMarks.ToString(System.Globalization.CultureInfo.InvariantCulture), PASS = @h.PassMarks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+  const G = [[80, 'A+'], [70, 'A'], [60, 'A-'], [50, 'B'], [40, 'C'], [33, 'D'], [0, 'F']];
+  let dirty = false;
+  const badge = (t, tone) => `<span class="badge bs-${tone}">${t}</span>`;
+  function parse(raw) {
+    const x = String(raw).trim().toUpperCase();
+    if (x === '') return { v: '' };
+    if (x === 'AB' || x === 'A') return { v: 'AB' };
+    if (!/^\d+(\.\d+)?$/.test(x)) return { err: 'Number or AB' };
+    if (+x > FULL) return { err: 'Max ' + FULL };
+    return { v: +x };
+  }
+  function paint(inp) {
+    const r = parse(inp.value), $tr = $(inp).closest('tr');
+    $(inp).toggleClass('is-invalid', !!r.err).next().text(r.err || '');
+    if (r.err) return;
+    if (r.v === '') { $tr.find('.gr').html('<span class="text-muted">—</span>'); $tr.find('.rs').html('<span class="text-muted small">Pending</span>'); return; }
+    if (r.v === 'AB') { $tr.find('.gr').html(badge('F', 'danger')); $tr.find('.rs').html(badge('Absent', 'danger')); return; }
+    const g = r.v < PASS ? 'F' : G.find(x => r.v / FULL * 100 >= x[0])[1];
+    $tr.find('.gr').html(badge(g, g === 'F' ? 'danger' : g.startsWith('A') ? 'success' : 'info'));
+    $tr.find('.rs').html(g === 'F' ? badge('Fail', 'danger') : badge('Pass', 'success'));
+  }
+  $('.mk').each(function () { paint(this); });
+  $('#tbl').on('input', '.mk', function () { paint(this); dirty = true; $('#dirty').removeClass('d-none'); });
+  $('#tbl').on('keydown', '.mk', function (e) {
+    if (['Enter', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
+      e.preventDefault();
+      const all = $('.mk').get(), n = all[all.indexOf(this) + (e.key === 'ArrowUp' ? -1 : 1)];
+      if (n) { n.focus(); n.select(); }
+    }
+  });
+  $('#btnAB').on('click', () => $('.mk').filter((_, e) => !e.value.trim()).val('AB').trigger('input'));
+  $('#markForm').on('submit', function (e) {
+    if ($('.mk.is-invalid').length) { e.preventDefault(); App.toast('Fix the red boxes first', 'error'); $('.mk.is-invalid').first().focus(); return; }
+    dirty = false;
+  });
+  window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+});
+</script>
+}

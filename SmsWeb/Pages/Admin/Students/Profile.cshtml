@@ -1,0 +1,198 @@
+@page
+@model SmsWeb.Pages.Admin.Students.ProfileModel
+@{ ViewData["Title"] = "Student Profile"; ViewData["Crumb"] = "Students"; var s = Model.S; var canEdit = User.IsInRole("Admin") || User.IsInRole("Manager"); }
+@{
+    var curYear = s.SessionYear;
+    var years = Model.Years.Select(y => y.SessionYear).Distinct().OrderByDescending(y => y).ToList();
+    if (!years.Contains(curYear)) years.Insert(0, curYear);
+    var today = DateTime.Today; var curYm = Model.School.CurrentYear * 12 + (today.Year > Model.School.CurrentYear ? 12 : today.Month);
+    bool Overdue(LedgerLine l) => !l.IsPaid && l.IsDue && (l.FeeYear * 12 + (l.FeeMonth ?? 1) < curYm || (Model.DueDays.TryGetValue(l.FeeHeadId, out var dd) && dd > 0 && today.Day > dd));
+    string LineStatus(LedgerLine l) => l.IsPaid ? "Paid" : l.Paid > 0 ? "Partial" : l.IsDue ? "Due" : "Upcoming";
+}
+<div class="card mb-3">
+  <div class="card-body">
+    <div class="d-flex flex-wrap gap-3 align-items-center">
+      <div>@Ui.Avatar(s.Name, 76, s.PhotoPath)</div>
+      <div class="flex-grow-1">
+        <h3 class="mb-1">@s.Name @Ui.Status(s.Status)@if (s.Status == "Inactive") { <small class="text-muted fw-normal fs-6"> @s.InactiveReason@(s.InactiveDate.HasValue ? " · since " + Fmt.Date(s.InactiveDate) : "")@(!string.IsNullOrEmpty(s.InactiveNote) ? " – " + s.InactiveNote : "")</small> }</h3>
+        <div class="d-flex flex-wrap gap-2 align-items-center small text-muted"><span class="mono fw-semi text-dark">ID @s.StudentId</span><span>•</span><span>@s.ClassName – @s.Section</span><span>•</span><span>Roll @s.Roll</span><span>•</span>@Ui.Badge(s.Category, "info")<span>•</span><span>Session @s.SessionYear</span></div>
+      </div>
+      <div class="d-flex gap-2 flex-wrap">
+        @if (canEdit) { <a class="btn btn-light" href="/Admin/Students/Edit?id=@s.StudentId"><i class="bi bi-pencil me-1"></i>Edit</a> }
+        <a class="btn btn-accent" href="/Admin/Collection?id=@s.StudentId"><i class="bi bi-cash-coin me-1"></i>Collect Fee</a>
+      </div>
+    </div>
+    <hr>
+    <div class="row g-3">
+      <div class="col-6 col-md-3"><div class="small-caps">Total Payable</div><div class="fs-5 fw-bold">@Fmt.Money(Model.Sum.Payable)</div></div>
+      <div class="col-6 col-md-3"><div class="small-caps">Total Paid</div><div class="fs-5 fw-bold text-success">@Fmt.Money(Model.Sum.Paid)</div></div>
+      <div class="col-6 col-md-3"><div class="small-caps">Current Due</div><div class="fs-5 fw-bold @((Model.Sum.Due ?? 0) > 0 ? "text-danger" : "text-success")">@Fmt.Money(Model.Sum.Due)</div></div>
+      <div class="col-6 col-md-3"><div class="small-caps">Receipts</div><div class="fs-5 fw-bold">@Model.Receipts.Count(r => !r.IsVoid)</div></div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-xl-4">
+    <div class="card mb-3"><div class="card-header"><h5>Student Details</h5></div><div class="card-body"><dl class="info-list mb-0">
+      <dt>Gender</dt><dd>@s.Gender</dd>
+      <dt>Date of Birth</dt><dd>@(s.DateOfBirth.HasValue ? Fmt.Date(s.DateOfBirth) : "—")</dd>
+      <dt>Blood Group</dt><dd>@(s.BloodGroup ?? "—")</dd>
+      <dt>Admission</dt><dd>@Fmt.Date(s.AdmissionDate)</dd>
+      <dt>Father's Name</dt><dd>@(string.IsNullOrEmpty(s.FatherName) ? "—" : s.FatherName)</dd>
+      <dt>Mother's Name</dt><dd>@(string.IsNullOrEmpty(s.MotherName) ? "—" : s.MotherName)</dd>
+      <dt>Phone</dt><dd class="mono">@s.Phone</dd>
+      <dt>Email</dt><dd>@(string.IsNullOrEmpty(s.Email) ? "—" : s.Email)</dd>
+      <dt>Address</dt><dd>@(string.IsNullOrEmpty(s.Address) ? "—" : s.Address)</dd>
+      <dt>Class Teacher</dt><dd>@(s.ClassTeacher ?? "—")</dd>
+    </dl></div></div>
+
+    <div class="card mb-3"><div class="card-header"><h5>Payable Months</h5><span class="ms-auto">@(Model.Months.CustomMonths ? Ui.Badge("Student custom", "violet") : Ui.Badge("Class default", "secondary"))</span></div>
+      <div class="card-body">@Ui.MonthGrid("pmv", Model.Months.List, disabled: true, cols4: true)
+        @if (canEdit) { <button class="btn btn-light btn-sm mt-2" data-bs-toggle="modal" data-bs-target="#pmModal"><i class="bi bi-pencil me-1"></i>Change for this student</button> }</div></div>
+
+    <div class="card mb-3"><div class="card-header"><h5>Effective Fee Structure</h5></div>
+      <table class="table table-sm mb-0"><thead><tr><th>Component</th><th class="amt">Amount</th><th>Source</th></tr></thead><tbody>
+      @foreach (var g in Model.Structure.GroupBy(f => f.FeeHeadId))
+      {
+        var f0 = g.First(); var month = f0.FeeType == "Periodic";
+        <tr><td>@f0.Name<div class="small text-muted">@Ui.FeeTypes[Ui.FeeTypeKey(f0.FeeType)].Label</div></td>
+          <td class="amt fw-semi small">@if (month) { @Html.Raw(string.Join(" · ", g.Select(x => $"<span class=\"text-nowrap\">{Fmt.Month(x.FeeMonth ?? 1)} {Fmt.Money(x.Amount)}</span>"))) } else { @Fmt.Money(f0.Amount) }</td>
+          <td>@foreach (var src in g.Select(x => x.Source).Distinct()) { @Ui.SourceBadge(src) <text> </text> }</td></tr>
+      }
+      @if (!Model.Structure.Any()) { <tr><td colspan="3" class="text-center text-muted py-3">No fee components</td></tr> }
+      </tbody></table></div>
+
+    @if (Model.Att != null && s.Status == "Active")
+    {
+      var a = Model.Att; var am = Model.AttMonth;
+      <div class="card mb-3"><div class="card-header"><h5><i class="bi bi-person-check me-1"></i>Attendance · @Model.School.CurrentYear</h5></div><div class="card-body">
+        <div class="d-flex justify-content-between mb-2"><span class="text-muted">This session</span><span class="fw-bold">@(a.Taken > 0 ? a.Pct + "%" : "—")</span></div>
+        <div class="small text-muted mb-2">@a.P present · @a.L late · @a.A absent · @a.V leave (of @a.Taken days taken)</div>
+        @if (am != null) { <div class="d-flex justify-content-between"><span class="text-muted">This month</span><span class="fw-semi">@(am.Taken > 0 ? am.Pct + "%" : "—") <span class="small text-muted">· @am.A absent</span></span></div> }
+      </div></div>
+    }
+    @if (Model.Terms.Any())
+    {
+      <div class="card mb-3"><div class="card-header"><h5><i class="bi bi-award me-1"></i>Result cards</h5></div>
+        <div class="list-group list-group-flush">@foreach (var t in Model.Terms) { <a class="list-group-item list-group-item-action d-flex" href="/Admin/Exams/Card?termId=@t.TermId&sid=@s.StudentId">@t.Name<span class="ms-auto">@(t.IsPublished ? Ui.Badge("Published", "primary") : Ui.Badge("Not published", "warning"))</span></a> }</div>
+      </div>
+    }
+    @if (canEdit)
+    {
+      <div class="card"><div class="card-header"><h5><i class="bi bi-gear me-1"></i>Actions</h5></div><div class="card-body d-grid gap-2">
+        @if (s.Status == "Active")
+        {
+          <form method="post" asp-page-handler="Status" class="d-grid gap-2" data-confirm="Mark this student inactive?" data-confirm-text="Fees will no longer be charged. Records and payments are kept." data-icon="warning">
+            <input type="hidden" name="id" value="@s.StudentId"><input type="hidden" name="status" value="Inactive">
+            <select class="form-select form-select-sm" name="reason">@foreach (var r in SmsWeb.Pages.Admin.Students.EditModel.InactiveReasons) { <option>@r</option> }</select>
+            <input class="form-control form-control-sm" name="note" placeholder="Note (e.g. TC issued)">
+            <button class="btn btn-outline-danger btn-sm"><i class="bi bi-person-slash me-1"></i>Mark inactive</button>
+          </form>
+        }
+        else
+        {
+          <form method="post" asp-page-handler="Status"><input type="hidden" name="id" value="@s.StudentId"><input type="hidden" name="status" value="Active"><button class="btn btn-outline-success btn-sm w-100"><i class="bi bi-person-check me-1"></i>Reactivate</button></form>
+        }
+        <form method="post" asp-page-handler="ResetPassword" data-confirm="Reset the portal password to 1?"><input type="hidden" name="id" value="@s.StudentId"><button class="btn btn-light btn-sm w-100"><i class="bi bi-key me-1"></i>Reset portal password</button></form>
+      </div></div>
+    }
+  </div>
+
+  <div class="col-xl-8">
+    <div class="card">
+      <div class="card-header p-0 px-2 d-flex align-items-center">
+        <ul class="nav nav-tabs-line flex-grow-1" role="tablist">
+          <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tLedger" type="button">Fee Ledger</button></li>
+          <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tPay" id="tabPay" type="button">Payment History</button></li>
+          <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tPromo" type="button">Promotion History</button></li>
+        </ul>
+        <div class="d-flex align-items-center gap-2 pe-2"><label class="small text-muted text-nowrap" for="pSession">Session</label>
+          <select class="form-select form-select-sm" id="pSession" style="width:auto">
+            @foreach (var y in years) { var yy = Model.Years.FirstOrDefault(x => x.SessionYear == y); <option value="@y">@y · @(yy?.ClassName ?? s.ClassName)@(y == curYear && s.Status == "Active" ? " (current)" : "")</option> }
+            @if (years.Count > 1) { <option value="all">All sessions</option> }
+          </select></div>
+      </div>
+      <div class="tab-content">
+        <div class="tab-pane fade show active" id="tLedger">
+          <div class="table-responsive"><table class="table table-sm table-hover mb-0"><thead><tr><th>Period</th><th>Component</th><th class="amt">Payable</th><th class="amt">Paid</th><th class="amt">Due</th><th>Status</th></tr></thead>
+          <tbody>
+          @foreach (var yg in Model.Lines.GroupBy(l => l.FeeYear).OrderBy(g => g.Key))
+          {
+            var yy = Model.Years.FirstOrDefault(x => x.SessionYear == yg.Key);
+            <tr class="session-row" data-year="@yg.Key" data-multi="1"><td colspan="6"><i class="bi bi-mortarboard me-1"></i>Session @yg.Key · @(yy?.ClassName ?? s.ClassName)@(yg.Key == curYear ? " (current)" : "")</td></tr>
+            foreach (var mg in yg.GroupBy(l => l.FeeMonth ?? 1).OrderBy(g => g.Key))
+            {
+              <tr class="month-row" data-year="@yg.Key"><td colspan="6"><i class="bi bi-calendar3 me-1"></i>@System.Globalization.CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(mg.Key) @yg.Key@if (mg.All(l => !l.IsDue)) { <span class="badge bs-info ms-1">Upcoming</span> }</td></tr>
+              foreach (var l in mg)
+              {
+                var due = l.Amount - l.Paid;
+                <tr data-year="@yg.Key" class="ledger-line" data-amt="@l.Amount" data-paid="@l.Paid" data-due="@(l.IsDue ? due : 0)" data-isdue="@(l.IsDue ? 1 : 0)"><td class="text-muted small">@(l.FeeType == "OneTime" ? $"One-time · {Fmt.Month(l.FeeMonth ?? 1)} {l.FeeYear}" : l.Period)</td>
+                  <td>@l.FeeHead@if (!string.IsNullOrEmpty(l.Particulars)) { <div class="small text-muted">@l.Particulars</div> }</td>
+                  <td class="amt">@Fmt.Money(l.Amount)</td><td class="amt text-success">@Fmt.Money(l.Paid)</td>
+                  <td class="amt @(due > 0 && l.IsDue ? "text-danger fw-semi" : "")">@Fmt.Money(due)</td>
+                  <td>@Ui.Status(LineStatus(l))@if (Overdue(l)) { <i class="bi bi-alarm text-danger ms-1" title="Overdue"></i> }@if (l.ReceiptNo != null && l.IsPaid) { <a class="mono small ms-1" href="/Receipt/@l.ReceiptNo">@l.ReceiptNo</a> }</td></tr>
+              }
+            }
+          }
+          @if (!Model.Lines.Any()) { <tr><td colspan="6" class="empty-state">No charges in this session yet</td></tr> }
+          </tbody>
+          <tfoot><tr><th colspan="2">Total (due till today)</th><th class="amt" id="ftAmt"></th><th class="amt" id="ftPaid"></th><th class="amt text-danger" id="ftDue"></th><th></th></tr></tfoot></table></div>
+        </div>
+        <div class="tab-pane fade" id="tPay">
+          <div class="table-responsive"><table class="table table-sm table-hover mb-0"><thead><tr><th>Date</th><th>Receipt</th><th>Items</th><th>Channel</th><th class="amt">Amount</th><th></th></tr></thead><tbody>
+          @foreach (var r in Model.Receipts)
+          {
+            <tr class="@(r.IsVoid ? "row-voided" : "")" data-year="@r.ReceiptDate.Year"><td>@Fmt.DateTime(r.ReceiptDate)<div class="small text-muted">Session @r.ReceiptDate.Year</div></td><td class="mono"><a href="/Receipt/@r.ReceiptNo">@r.ReceiptNo</a></td><td class="small">@r.Heads</td>
+              <td>@r.Channel@if (!string.IsNullOrEmpty(r.Reference)) { <div class="small text-muted mono">@r.Reference</div> }</td>
+              <td class="amt fw-semi">@if (r.IsVoid) { <span class="text-decoration-line-through text-muted">@Fmt.Money(r.Total)</span><div>@Ui.Badge("Void", "danger")</div> } else { @Fmt.Money(r.Total) }</td>
+              <td class="text-end"><a class="btn btn-light btn-xs" href="/Receipt/@r.ReceiptNo" title="Receipt"><i class="bi bi-printer"></i></a></td></tr>
+          }
+          @if (!Model.Receipts.Any()) { <tr><td colspan="6" class="empty-state">No payments yet</td></tr> }
+          </tbody></table></div>
+        </div>
+        <div class="tab-pane fade" id="tPromo"><div class="card-body">
+          <ul class="list-unstyled mb-0">
+          @{ var hist = Model.Years.OrderBy(y => y.SessionYear).ToList(); var admY = s.AdmissionSession ?? s.AdmissionDate?.Year; }
+          @foreach (var h in hist)
+          {
+            var note = h.SessionYear == admY && h.Outcome == null ? "Admitted" : h.Outcome == "Promoted" ? $"Promoted on {Fmt.Date(h.PromotedAt)}{(string.IsNullOrEmpty(h.OverrideReason) ? " (all dues cleared)" : " · Override: " + h.OverrideReason)}" : h.Outcome == "Completed" ? $"Completed on {Fmt.Date(h.PromotedAt)}" : h.SessionYear == admY ? "Admitted" : "Promoted";
+            <li class="d-flex gap-3 pb-3"><i class="bi @(h.Outcome != null ? "bi-arrow-up-circle-fill text-success" : "bi-circle-fill text-primary small") mt-1"></i><div><div class="fw-semi">@h.SessionYear · @h.ClassName – @h.Section · Roll @h.Roll@if (h.IsCurrent) { <span class="badge bs-primary ms-1">Current</span> }</div><small class="text-muted">@(h.SessionYear == admY && h.Outcome != null ? "Admitted · " : "")@note</small></div></li>
+          }
+          </ul>
+        </div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+@if (canEdit)
+{
+<div class="modal fade" id="pmModal" tabindex="-1"><div class="modal-dialog"><form class="modal-content" method="post" asp-page-handler="Months">
+  <input type="hidden" name="id" value="@s.StudentId">
+  <div class="modal-header"><h5 class="modal-title">Payable months · @s.Name</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" name="custom" value="true" id="pmCustom" checked="@Model.Months.CustomMonths"><label class="form-check-label" for="pmCustom">Use own months (otherwise the class default)</label></div>
+    @Ui.MonthGrid("months", Model.Months.List, cols4: true, idPrefix: "pmm")
+    <div class="form-text mt-2">Unpaid monthly charges of unticked months are removed; ticked months are charged.</div></div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary">Save</button></div>
+</form></div></div>
+}
+@section Scripts {
+<script>
+$(function () {
+  function render() {
+    const v = $('#pSession').val(), all = v === 'all';
+    $('#tLedger tbody tr[data-year]').each(function () { $(this).toggle(all || String($(this).data('year')) === v); });
+    $('#tLedger tr.session-row').toggle(all);
+    $('#tPay tbody tr[data-year]').each(function () { $(this).toggle(all || String($(this).data('year')) === v); });
+    let a = 0, p = 0, d = 0;
+    $('#tLedger tr.ledger-line').filter(function () { return this.style.display !== 'none'; }).each(function () { if (+$(this).data('isdue')) a += +$(this).data('amt'); p += +$(this).data('paid'); d += +$(this).data('due'); });
+    $('#ftAmt').text(App.money(a)); $('#ftPaid').text(App.money(p)); $('#ftDue').text(App.money(d));
+  }
+  $('#pSession').on('change', render);
+  render();
+  if (location.hash === '#history') { if ($('#pSession option[value=all]').length) $('#pSession').val('all').trigger('change'); bootstrap.Tab.getOrCreateInstance(document.getElementById('tabPay')).show(); }
+});
+</script>
+}

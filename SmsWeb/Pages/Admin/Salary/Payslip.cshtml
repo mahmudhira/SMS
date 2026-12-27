@@ -1,0 +1,28 @@
+@page
+@model SmsWeb.Pages.Admin.Salary.PayslipModel
+@{ ViewData["Title"] = "Payslip"; ViewData["Crumb"] = "Salary"; var p = Model.P; var s = Model.School; }
+<div class="page-head no-print">
+  <div><h2>Payslip · @p.Period</h2><p>@p.Name (@p.StaffId)</p></div>
+  <div class="d-flex gap-2"><a class="btn btn-light" href="@(Roles.Fees.Split(',').Any(User.IsInRole) ? $"/Admin/Salary?month={p.PayYear}-{p.PayMonth:00}" : "/Admin/Me")"><i class="bi bi-arrow-left me-1"></i>Back</a><button class="btn btn-primary" data-print><i class="bi bi-printer me-1"></i>Print</button></div>
+</div>
+<div class="card mx-auto position-relative" style="max-width:640px"><div class="card-body p-4">
+  @if (p.IsVoid) { <div class="void-stamp">VOID</div> }
+  <div class="d-flex align-items-center gap-3 mb-3 pb-2 border-bottom">@Ui.Logo(Url.Content("~/"), 64)
+    <div class="flex-grow-1"><h5 class="mb-0">@s.Name</h5><div class="small text-muted">@s.Address</div></div>
+    <div class="text-end"><div class="badge text-bg-primary">PAYSLIP</div><div class="small text-muted">@p.Period</div></div></div>
+  <table class="table table-sm small mb-0">
+    <tr><th style="width:40%">Staff</th><td>@p.Name (@p.StaffId)</td></tr>
+    <tr><th>Designation</th><td>@p.Designation@(string.IsNullOrEmpty(p.Subject) ? "" : " · " + p.Subject)</td></tr>
+    <tr><th>Basic salary</th><td class="text-end">@Fmt.Money(p.Basic)</td></tr>
+    <tr><th>Bonus</th><td class="text-end">@Fmt.Money(p.Bonus)</td></tr>
+    <tr><th>Deduction</th><td class="text-end">− @Fmt.Money(p.Deduction)</td></tr>
+    <tr class="table-light"><th>Net paid</th><td class="text-end fw-bold">@Fmt.Money(p.Net)</td></tr>
+    <tr><th>In words</th><td>@Fmt.Words(p.Net)</td></tr>
+    <tr><th>Paid on</th><td>@Fmt.Date(p.PayDate) · @p.Channel@(string.IsNullOrEmpty(p.Voucher) ? "" : " · " + p.Voucher)</td></tr>
+    <tr><th>Expense entry</th><td class="mono">@p.ExpenseId</td></tr>
+    @if (!string.IsNullOrEmpty(p.Note)) { <tr><th>Note</th><td>@p.Note</td></tr> }
+    <tr><th>Paid by</th><td>@p.PaidBy</td></tr>
+    @if (p.IsVoid) { <tr class="text-danger"><th>Reversed</th><td>@p.VoidReason · by @p.VoidBy · @Fmt.DateTime(p.VoidAt)</td></tr> }
+  </table>
+  <div class="d-flex justify-content-between small text-muted mt-5"><span>Received by ______________</span><span>Authorised by ______________</span></div>
+</div></div>

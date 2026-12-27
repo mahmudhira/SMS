@@ -1,0 +1,13 @@
+@model SmsWeb.Data.AttToday
+@* Today's self check-in card for a staff member. *@
+<div class="card h-100"><div class="card-body d-flex align-items-center gap-3">
+  <div class="kpi-icon ic-@(Model.TodayStatus == "L" ? "amber" : Model.TodayStatus != null ? "green" : !string.IsNullOrEmpty(Model.TodayOff) ? "blue" : "red")"><i class="bi bi-fingerprint"></i></div>
+  <div class="flex-grow-1">
+    <div class="kpi-label">My attendance · @Fmt.Date(DateTime.Today)</div>
+    @if (Model.TodayStatus != null) { <div class="fw-bold">@Ui.AttBadge(Model.TodayStatus) @(Model.TodayIn != null ? "at " + Model.TodayIn.Value.ToString(@"hh\:mm") : "")</div> }
+    else if (!string.IsNullOrEmpty(Model.TodayOff)) { <div class="fw-semi">No school today – @Model.TodayOff</div> }
+    else { <div class="fw-semi text-danger">Not checked in yet</div><div class="small text-muted">After 08:00 counts as late.</div> }
+  </div>
+  @if (Model.TodayStatus == null && string.IsNullOrEmpty(Model.TodayOff))
+  { <form method="post" action="/Admin/Me?handler=CheckIn">@Html.AntiForgeryToken()<button class="btn btn-accent"><i class="bi bi-box-arrow-in-right me-1"></i>Check in</button></form> }
+</div></div>

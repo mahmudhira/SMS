@@ -1,0 +1,96 @@
+@page
+@model SmsWeb.Pages.Admin.IndexModel
+@{ ViewData["Title"] = "Dashboard"; }
+@if (Model.IsTeacher)
+{
+  <div class="page-head"><div><h2>Welcome, @User.Identity?.Name</h2><p>Your subjects and marks-entry progress@(Model.OpenTerm != null ? " for " + Model.OpenTerm.Name : "").</p></div>
+    <a class="btn btn-primary" href="/Admin/Exams/Marks"><i class="bi bi-pencil-square me-1"></i>Enter marks</a></div>
+  <div class="row g-3 mb-3">
+    <div class="col-lg-6"><partial name="_CheckIn" model="Model.MyToday" /></div>
+    @if (Model.Me?.ClassTeacherClassId != null)
+    {
+      <div class="col-sm-6 col-lg-3"><a class="card h-100 text-decoration-none" href="/Admin/Attendance/Students"><div class="card-body kpi"><div class="kpi-icon ic-teal"><i class="bi bi-person-check"></i></div><div><div class="kpi-label">My class</div><div class="kpi-value text-body">@Model.Me.ClassTeacherClass-@Model.Me.ClassTeacherSection</div><div class="kpi-sub">Take attendance →</div></div></div></a></div>
+    }
+    @if (Model.Acc.NextHoliday != null)
+    {
+      <div class="col-sm-6 col-lg-3"><a class="card h-100 text-decoration-none" href="/Admin/Holidays"><div class="card-body kpi"><div class="kpi-icon ic-amber"><i class="bi bi-calendar-event"></i></div><div><div class="kpi-label">Next holiday</div><div class="fw-bold text-body">@Model.Acc.NextHoliday</div><div class="kpi-sub">@Fmt.Date(Model.Acc.NextHolidayDate)</div></div></div></a></div>
+    }
+  </div>
+  <h5 class="mb-2">My subjects</h5>
+  <div class="row g-3">
+    @foreach (var s in Model.MySubjects)
+    {
+      var pct = s.Students > 0 ? s.Entered * 100 / s.Students : 0;
+      <div class="col-sm-6 col-lg-4 col-xl-3"><a class="card h-100 term-tile text-decoration-none" href="/Admin/Exams/Marks?termId=@Model.OpenTerm?.TermId&subjectId=@s.SubjectId"><div class="card-body">
+        <div class="fw-semi text-body">@s.ClassName · @s.Name</div>
+        <div class="small text-muted mb-2">@s.Entered / @s.Students students entered</div>
+        <div class="progress" style="height:6px"><div class="progress-bar @(pct >= 100 ? "bg-success" : "")" style="width:@pct%"></div></div>
+      </div></a></div>
+    }
+    @if (!Model.MySubjects.Any()) { <div class="col-12"><div class="alert alert-info">No subject is tagged to you yet. Ask the admin to tag your subjects in Subjects &amp; Teachers.</div></div> }
+  </div>
+  return;
+}
+<div class="page-head">
+  <div><h2>Dashboard</h2><p>@Model.School.Name · Session @Model.School.CurrentYear · @Fmt.Date(DateTime.Today)</p></div>
+  <a class="btn btn-primary" href="/Admin/Collection"><i class="bi bi-cash-coin me-1"></i>Collect fee</a>
+</div>
+<div class="row g-3 mb-3">
+  @Ui.Kpi("bi-people", "blue", "Active Students", Fmt.Num(Model.Kpi.ActiveStudents), $"{Model.Kpi.ActiveStaff} staff")
+  @Ui.Kpi("bi-cash-stack", "green", "Today's Collection", Fmt.Money(Model.Kpi.TodayCollection), $"{Model.Kpi.TodayReceipts} receipts")
+  @Ui.Kpi("bi-calendar-month", "violet", "This Month", Fmt.Money(Model.Kpi.MonthCollection), $"Year {Fmt.Money(Model.Kpi.YearCollection)}")
+  @Ui.Kpi("bi-exclamation-circle", "red", "Total Due", Fmt.Money(Model.Kpi.TotalDue), $"{Model.Kpi.DueStudents} students")
+</div>
+@if (Roles.Fees.Split(',').Any(User.IsInRole))
+{
+<div class="row g-3 mb-3">
+  @Ui.Kpi("bi-journal-minus", "amber", "Expense · This Month", Fmt.Money(Model.Acc.MonthExpense), $"Year {Fmt.Money(Model.Acc.YearExpense)}")
+  @Ui.Kpi("bi-graph-up-arrow", Model.Kpi.YearCollection - Model.Acc.YearExpense >= 0 ? "teal" : "red", "Net · This Year", Fmt.Money(Model.Kpi.YearCollection - Model.Acc.YearExpense), "collection − expense")
+  <div class="col-6 col-xl-3"><a class="card h-100 text-decoration-none" href="/Admin/Salary?month=@Model.Acc.SalaryYear-@Model.Acc.SalaryMonth.ToString("00")"><div class="card-body kpi"><div class="kpi-icon ic-@(Model.Acc.SalaryUnpaid > 0 ? "red" : "green")"><i class="bi bi-wallet"></i></div><div><div class="kpi-label">Salary · @Fmt.Month(Model.Acc.SalaryMonth) @Model.Acc.SalaryYear</div><div class="kpi-value text-body">@(Model.Acc.SalaryUnpaid > 0 ? $"{Model.Acc.SalaryUnpaid} unpaid" : "All paid")</div><div class="kpi-sub">open Salary Payment →</div></div></div></a></div>
+  <div class="col-6 col-xl-3"><a class="card h-100 text-decoration-none" href="/Admin/Attendance/Students"><div class="card-body kpi"><div class="kpi-icon ic-blue"><i class="bi bi-person-check"></i></div><div><div class="kpi-label">Attendance today</div>
+    @if (!string.IsNullOrEmpty(Model.Acc.TodayOff)) { <div class="fw-bold text-body">No school</div><div class="kpi-sub">@Model.Acc.TodayOff</div> }
+    else { <div class="kpi-value text-body">@Model.Acc.StudentsPresent / @Model.Acc.StudentsMarked</div><div class="kpi-sub">students present · @Model.Acc.StaffPresent staff</div> }</div></div></a></div>
+</div>
+}
+<div class="row g-3 mb-3">
+  <div class="col-xl-8"><div class="card h-100">
+    <div class="card-header"><h5><i class="bi bi-bar-chart me-1"></i>Monthly collection · @Model.School.CurrentYear</h5></div>
+    <div class="card-body"><canvas id="chMonth" height="110"></canvas></div>
+  </div></div>
+  <div class="col-xl-4"><div class="card h-100">
+    <div class="card-header"><h5><i class="bi bi-wallet2 me-1"></i>By channel</h5></div>
+    <div class="card-body"><canvas id="chChan" height="200"></canvas></div>
+  </div></div>
+</div>
+<div class="row g-3">
+  <div class="col-xl-7"><div class="card h-100">
+    <div class="card-header"><h5><i class="bi bi-clock-history me-1"></i>Recent receipts</h5><a class="ms-auto small" href="/Admin/Reports/Collection">All collections</a></div>
+    <div class="table-responsive"><table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Receipt</th><th>Student</th><th>Channel</th><th class="amt">Amount</th></tr></thead>
+      <tbody>
+      @foreach (var r in Model.Recent)
+      {
+        <tr class="@(r.IsVoid ? "row-voided" : "")"><td><a href="/Receipt/@r.ReceiptNo" class="mono fw-semi">@r.ReceiptNo</a><div class="small text-muted">@Fmt.DateTime(r.ReceiptDate)</div></td>
+          <td>@Ui.Person(r.StudentName, $"{r.StudentId} · {r.ClassName}-{r.Section}")</td><td>@r.Channel</td>
+          <td class="amt fw-semi">@(r.IsVoid ? Ui.Badge("Void", "danger") : new Microsoft.AspNetCore.Html.HtmlString(Fmt.Money(r.Total)))</td></tr>
+      }
+      </tbody></table></div>
+  </div></div>
+  <div class="col-xl-5"><div class="card h-100">
+    <div class="card-header"><h5><i class="bi bi-exclamation-triangle me-1 text-danger"></i>Class-wise due</h5><a class="ms-auto small" href="/Admin/Reports/Due">Due list</a></div>
+    <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+      <thead><tr><th>Class</th><th class="amt">Students</th><th class="amt">Due</th></tr></thead>
+      <tbody>@foreach (var c in Model.ClassDues) { <tr><td class="fw-semi">@c.ClassName</td><td class="amt">@c.Students</td><td class="amt @(c.Due > 0 ? "text-danger fw-semi" : "")">@Fmt.Money(c.Due)</td></tr> }</tbody>
+    </table></div>
+  </div></div>
+</div>
+@section Scripts {
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script>
+  const months = @Json.Serialize(Model.Months.Select(m => Fmt.Month(m.Month))), amounts = @Json.Serialize(Model.Months.Select(m => m.Amount));
+  new Chart(chMonth, { type: 'bar', data: { labels: months, datasets: [{ data: amounts, backgroundColor: '#1E3A8A', borderRadius: 6 }] },
+    options: { plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => App.money(c.raw) } } }, scales: { y: { ticks: { callback: v => '৳' + (v / 1000) + 'k' } } } } });
+  new Chart(chChan, { type: 'doughnut', data: { labels: @Json.Serialize(Model.Channels.Select(c => c.Channel)), datasets: [{ data: @Json.Serialize(Model.Channels.Select(c => c.Amount)), backgroundColor: ['#1E3A8A', '#DB2777', '#EA580C', '#0D9488', '#7C3AED', '#64748B'] }] },
+    options: { plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: c => c.label + ': ' + App.money(c.raw) } } }, cutout: '62%' } });
+</script>
+}

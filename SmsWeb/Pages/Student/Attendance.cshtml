@@ -1,0 +1,20 @@
+@page
+@model SmsWeb.Pages.Student.AttendanceModel
+@{
+    ViewData["Title"] = "My Attendance"; ViewData["Page"] = "attendance";
+    int y = Model.Y!.Value, m = Model.M!.Value; var s = Model.Session;
+    var cal = Ui.AttCalendar(y, m, Model.Days, Model.Holidays, false);
+    int C(string st) => Model.Days.Count(d => d.Status == st);
+}
+<div class="page-head"><div><h2>My Attendance</h2><p>@Model.Me.ClassName-@Model.Me.Section · Roll @Model.Me.Roll · taken daily by your class teacher</p></div></div>
+<div class="row g-3 mb-3">
+  @Ui.Kpi("bi-percent", "green", "This session", s != null && s.Taken > 0 ? s.Pct + "%" : "—", s != null ? $"{s.Taken} days taken" : null)
+  @Ui.Kpi("bi-check-circle", "teal", "Present · " + Fmt.Month(m), (C("P") + C("L")).ToString(), $"{C("L")} late")
+  @Ui.Kpi("bi-x-circle", "red", "Absent · " + Fmt.Month(m), C("A").ToString(), s != null ? $"{s.A} this session" : null)
+  @Ui.Kpi("bi-calendar-minus", "blue", "Leave · " + Fmt.Month(m), C("V").ToString())
+</div>
+<div class="card"><div class="card-header d-flex align-items-center gap-2 flex-wrap">
+    <a class="btn btn-light btn-sm" href="?y=@y&m=@(m - 1)" aria-label="Previous month"><i class="bi bi-chevron-left"></i></a><h5 class="mb-0 mx-2">@Fmt.Month(m) @y</h5>
+    <a class="btn btn-light btn-sm" href="?y=@y&m=@(m + 1)" aria-label="Next month"><i class="bi bi-chevron-right"></i></a>
+    <span class="ms-auto small"><span class="cal-att P position-static">P</span> Present <span class="cal-att L position-static">L</span> Late <span class="cal-att A position-static">A</span> Absent <span class="cal-att V position-static">V</span> Leave · <span class="text-danger">red</span> = holiday / weekend</span></div>
+  <div class="card-body">@cal</div></div>

@@ -1,0 +1,41 @@
+@model (SmsWeb.Services.StudentResult R, SmsWeb.Data.Term T, SmsWeb.Data.School School)
+@{
+    var r = Model.R; var s = r.Student; var t = Model.T; var sc = Model.School;
+    string Tone(string g) => g == "F" ? "#DC2626" : g == "A+" ? "#15803D" : "#1E3A8A";
+}
+<div class="result-card">
+  <div class="rc-head"><img src="~/img/logo-512.webp" alt="logo" class="rc-logo">
+    <div class="text-center flex-grow-1"><div class="rc-school">@sc.Name</div><div class="small">@sc.Address · EIIN @sc.EIIN</div>
+      <div class="rc-title">Result Card</div><div class="fw-semi">@t.Name · @t.ExamYear</div></div><div class="rc-logo"></div></div>
+  <table class="rc-info">
+    <tr><th>Student name</th><td colspan="3"><b>@s.Name</b></td><th>Student ID</th><td>@s.StudentId</td></tr>
+    <tr><th>Class</th><td>@s.ClassName</td><th>Section</th><td>@s.Section</td><th>Roll</th><td>@s.Roll</td></tr>
+    <tr><th>Guardian</th><td colspan="3">@s.Guardian@(s.Relation != null ? $" ({s.Relation})" : "")</td><th>Session</th><td>@s.SessionYear</td></tr>
+    @if (s.ClassTeacher != null) { <tr><th>Class teacher</th><td colspan="5">@s.ClassTeacher</td></tr> }
+  </table>
+  <table class="rc-marks">
+    <thead><tr><th style="width:36px">#</th><th class="text-start">Subject</th><th>Full marks</th><th>Pass marks</th><th>Obtained</th><th>Letter grade</th><th>Grade point</th></tr></thead>
+    <tbody>
+    @{ var i = 0; }
+    @foreach (var l in r.Lines)
+    {
+      i++;
+      <tr><td>@i</td><td class="text-start">@l.Name</td><td>@l.Full.ToString("0.##")</td><td>@l.Pass.ToString("0.##")</td>
+        <td class="fw-bold" style="@(l.Grade == "F" ? "color:#DC2626" : "")">@(l.Absent ? "Absent" : l.Display)</td>
+        <td class="fw-bold" style="color:@Tone(l.Grade)">@(l.Grade == "" ? "—" : l.Grade)</td><td>@(l.Gp?.ToString("0.00") ?? "—")</td></tr>
+    }
+    </tbody>
+    <tfoot><tr><th colspan="2" class="text-start">Total</th><th>@r.Full.ToString("0.##")</th><th></th><th>@r.Total.ToString("0.##")</th><th colspan="2">@r.Pct.ToString("0.00")%</th></tr></tfoot>
+  </table>
+  <div class="rc-sum">
+    <div><span>GPA</span><b>@(r.Gpa?.ToString("0.00") ?? "—")</b></div>
+    <div><span>Letter grade</span><b style="color:@Tone(r.Grade)">@(r.Grade == "" ? "—" : r.Grade)</b></div>
+    <div><span>Result</span><b style="color:@(r.Status == "Passed" ? "#15803D" : r.Status == "Failed" ? "#DC2626" : "#B45309")">@(r.Status == "Incomplete" ? "Pending" : r.Status)</b></div>
+    <div><span>Position (class)</span><b>@(r.ClassPos?.ToString() ?? "—")</b></div>
+    <div><span>Position (section)</span><b>@(r.SecPos?.ToString() ?? "—")</b></div>
+  </div>
+  <div class="rc-remark"><b>Remarks:</b> @r.Remark@(r.Fails > 0 ? $" · Failed in {r.Fails} subject{(r.Fails > 1 ? "s" : "")}" : "")</div>
+  <partial name="_GradeScale" />
+  <div class="rc-sign"><div>Class Teacher</div><div>Guardian</div><div>Head Teacher</div></div>
+  <div class="rc-foot">Generated @Fmt.Date(DateTime.Today) · @sc.Name · Result Management System</div>
+</div>

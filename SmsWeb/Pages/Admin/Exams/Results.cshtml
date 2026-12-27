@@ -1,0 +1,61 @@
+@page
+@model SmsWeb.Pages.Admin.Exams.ResultsModel
+@{
+    ViewData["Title"] = "Results & Result Cards"; ViewData["Crumb"] = "Exam & Result"; var d = Model.Data;
+    var cls = Model.Classes.First(c => c.ClassId == Model.ClassId);
+    string Tone(string g) => g == "F" ? "danger" : g == "A+" ? "success" : g.StartsWith("A") ? "teal" : g == "" ? "secondary" : "info";
+}
+<div class="page-head">
+  <div><h2>Results &amp; Result Cards</h2><p>Class-wise tabulation with GPA, grade and merit position. Print one student's card or all cards of a class.</p></div>
+  <div class="d-flex gap-2 flex-wrap">
+    <button class="btn btn-outline-primary" data-export="#tbl" data-file="result-@cls.Name.Replace(" ", "")@(Model.Section).xlsx" data-title="@d?.Term.Name · @cls.Name"><i class="bi bi-download me-1"></i>Export</button>
+    <button class="btn btn-outline-primary" data-print><i class="bi bi-printer me-1"></i>Print tabulation</button>
+    <a class="btn btn-primary" href="/Admin/Exams/Card?termId=@Model.TermId&classId=@Model.ClassId&section=@Model.Section"><i class="bi bi-postcard me-1"></i>Print all result cards</a>
+  </div>
+</div>
+<form class="card mb-3 no-print" method="get"><div class="card-body"><div class="row g-2 align-items-end">
+  <div class="col-sm-6 col-lg-3"><label class="form-label">Exam term</label><select class="form-select" name="termId" data-autosubmit>@foreach (var t in Model.Terms) { <option value="@t.TermId" selected="@(t.TermId == Model.TermId)">@t.Name@(t.IsPublished ? "" : " (not published)")</option> }</select></div>
+  <div class="col-sm-6 col-lg-3"><label class="form-label">Class</label><select class="form-select" name="classId" data-autosubmit>@foreach (var c in Model.Classes) { <option value="@c.ClassId" selected="@(c.ClassId == Model.ClassId)">@c.Name</option> }</select></div>
+  <div class="col-sm-6 col-lg-2"><label class="form-label">Section</label><select class="form-select" name="section" data-autosubmit><option value="">All sections</option><option selected="@(Model.Section == "A")">A</option><option selected="@(Model.Section == "B")">B</option></select></div>
+  <div class="col-sm-6 col-lg-2"><label class="form-label">Result</label><select class="form-select" name="status" data-autosubmit><option value="">All</option>@foreach (var s in new[] { "Passed", "Failed", "Incomplete" }) { <option selected="@(Model.Status == s)">@s</option> }</select></div>
+</div></div></form>
+@if (d == null) { <div class="alert alert-info">Add an exam term first.</div> return; }
+@{
+    var done = d.Rows.Where(r => r.Status != "Incomplete").ToList(); var pass = done.Count(r => r.Status == "Passed");
+    var top = d.Rows.FirstOrDefault(r => r.ClassPos == 1); var gp = done.Where(r => r.Status == "Passed").Select(r => r.Gpa ?? 0).ToList();
+}
+<div class="print-only mb-2"><div class="d-flex align-items-center gap-2">@Ui.Logo(Url.Content("~/"), 48)<div><div class="fw-bold fs-6">@Model.School.Name</div><div>Tabulation sheet · @d.Term.Name @d.Term.ExamYear · @cls.Name@(Model.Section != null ? "-" + Model.Section : "")</div></div></div></div>
+<div class="row g-3 mb-3 no-print">
+  @Ui.Kpi("bi-people", "blue", "Students", d.Rows.Count.ToString(), $"{d.Rows.Count - done.Count} result pending")
+  @Ui.Kpi("bi-check2-circle", "green", "Pass rate", done.Count > 0 ? $"{pass * 100 / done.Count}%" : "—", $"{pass} passed · {done.Count - pass} failed")
+  @Ui.Kpi("bi-star", "violet", "GPA 5 (A+)", done.Count(r => r.Grade == "A+").ToString(), $"average GPA {(gp.Any() ? gp.Average().ToString("0.00") : "—")}")
+  @Ui.Kpi("bi-trophy", "amber", "1st position", top?.Student.Name ?? "—", top != null ? $"GPA {top.Gpa:0.00} · {top.Total:0.##} marks" : "no complete result")
+</div>
+@{
+    var pending = d.Subjects.Select(s => (s, left: d.Rows.Count(r => r.Lines.First(l => l.SubjectId == s.SubjectId).Pending))).Where(x => x.left > 0).ToList();
+}
+@if (pending.Any()) { <div class="alert alert-warning no-print"><i class="bi bi-hourglass-split me-1"></i>Marks still pending: @string.Join(", ", pending.Select(p => $"{p.s.Name} ({p.s.TeacherName ?? "no teacher"}: {p.left} left)")). Results of those students show as Pending.</div> }
+<div class="card">
+  <div class="card-header"><h5>@d.Term.Name · @cls.Name@(string.IsNullOrEmpty(Model.Section) ? "" : "-" + Model.Section) <span class="text-muted fw-normal small">· @Model.View.Count() students</span> @(d.Term.IsPublished ? Ui.Badge("Published", "primary") : Ui.Badge("Not published", "warning"))</h5>
+    <span class="ms-auto small text-muted no-print">Position: by GPA, then total marks · F in any subject = Failed</span></div>
+  <div class="table-responsive"><table class="table table-hover table-sm align-middle mb-0 res-table" id="tbl">
+    <thead><tr><th>Pos.</th><th>Roll</th><th>Student</th><th>Sec</th>
+      @foreach (var s in d.Subjects) { <th class="text-center" title="@s.Name">@(s.Name.Length > 10 ? s.Code : s.Name)<div class="small text-muted fw-normal">@s.FullMarks.ToString("0.##")</div></th> }
+      <th class="amt">Total</th><th class="amt">%</th><th class="amt">GPA</th><th>Grade</th><th>Result</th><th class="no-print no-export"></th></tr></thead>
+    <tbody>
+    @foreach (var r in Model.View)
+    {
+      <tr class="@(r.Status == "Failed" ? "row-fail" : "")">
+        <td class="fw-bold">@(r.ClassPos?.ToString() ?? "—")@if (r.ClassPos <= 3) { <i class="bi bi-trophy-fill text-warning ms-1"></i> }@if (r.SecPos != null && string.IsNullOrEmpty(Model.Section)) { <div class="small text-muted">sec @r.SecPos</div> }</td>
+        <td>@r.Student.Roll</td><td>@Ui.Person(r.Student.Name, r.Student.StudentId)</td><td>@r.Student.Section</td>
+        @foreach (var l in r.Lines) { <td class="text-center">@if (l.Pending) { <span class="text-muted">—</span> } else { <div class="fw-semi @(l.Grade == "F" ? "text-danger" : "")">@l.Display</div><div class="small text-muted">@l.Grade</div> }</td> }
+        <td class="amt fw-semi">@r.Total.ToString("0.##")<div class="small text-muted">/@r.Full.ToString("0")</div></td><td class="amt">@r.Pct.ToString("0.0")</td>
+        <td class="amt fw-bold">@(r.Gpa?.ToString("0.00") ?? "—")</td><td>@(r.Grade == "" ? "—" : Ui.Badge(r.Grade, Tone(r.Grade)))</td>
+        <td>@(r.Status == "Incomplete" ? Ui.Badge($"Pending {r.PendingCount}", "warning") : Ui.Status(r.Status))</td>
+        <td class="no-print text-nowrap"><a class="btn btn-light btn-xs" href="/Admin/Exams/Card?termId=@Model.TermId&sid=@r.Student.StudentId"><i class="bi bi-postcard"></i> Card</a></td>
+      </tr>
+    }
+    @if (!Model.View.Any()) { <tr><td colspan="@(d.Subjects.Count + 10)" class="text-center text-muted py-5">No students match.</td></tr> }
+    </tbody>
+  </table></div>
+</div>

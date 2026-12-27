@@ -1,0 +1,40 @@
+@model (List<(SmsWeb.Data.Term T, SmsWeb.Services.StudentResult R)> Items, SmsWeb.Data.School School)
+@{
+    var items = Model.Items; var sc = Model.School; var s = items.First().R.Student;
+    var subjects = items.SelectMany(x => x.R.Lines).GroupBy(l => l.Code).Select(gr => gr.First()).ToList();
+    string Tone(string g) => g == "F" ? "#DC2626" : g == "A+" ? "#15803D" : "#1E3A8A";
+}
+<div class="result-card">
+  <div class="rc-head"><img src="~/img/logo-512.webp" alt="logo" class="rc-logo">
+    <div class="text-center flex-grow-1"><div class="rc-school">@sc.Name</div><div class="small">@sc.Address · EIIN @sc.EIIN</div>
+      <div class="rc-title">Progress Report</div><div class="fw-semi">All exams · @items.First().T.ExamYear</div></div><div class="rc-logo"></div></div>
+  <table class="rc-info">
+    <tr><th>Student name</th><td colspan="3"><b>@s.Name</b></td><th>Student ID</th><td>@s.StudentId</td></tr>
+    <tr><th>Class</th><td>@s.ClassName</td><th>Section</th><td>@s.Section</td><th>Roll</th><td>@s.Roll</td></tr>
+  </table>
+  <table class="rc-marks">
+    <thead><tr><th class="text-start" rowspan="2">Subject</th>@foreach (var x in items) { <th colspan="2">@x.T.Name</th> }</tr>
+      <tr>@foreach (var x in items) { <th>Marks</th><th>Grade</th> }</tr></thead>
+    <tbody>
+    @foreach (var sub in subjects)
+    {
+      <tr><td class="text-start">@sub.Name</td>
+      @foreach (var x in items)
+      {
+        var l = x.R.Lines.FirstOrDefault(y => y.Code == sub.Code);
+        if (l == null) { <td>—</td><td>—</td> }
+        else { <td class="fw-semi">@l.Display<span class="text-muted small">/@l.Full.ToString("0")</span></td><td class="fw-bold" style="color:@Tone(l.Grade)">@(l.Grade == "" ? "—" : l.Grade)</td> }
+      }
+      </tr>
+    }
+    </tbody>
+    <tfoot>
+      <tr><th class="text-start">Total</th>@foreach (var x in items) { <th colspan="2">@x.R.Total.ToString("0.##") / @x.R.Full.ToString("0")</th> }</tr>
+      <tr><th class="text-start">GPA · Grade</th>@foreach (var x in items) { <th colspan="2">@(x.R.Gpa is null ? "Pending" : $"{x.R.Gpa:0.00} · {x.R.Grade}")</th> }</tr>
+      <tr><th class="text-start">Position (class / section)</th>@foreach (var x in items) { <th colspan="2">@(x.R.ClassPos?.ToString() ?? "—") / @(x.R.SecPos?.ToString() ?? "—")</th> }</tr>
+    </tfoot>
+  </table>
+  <partial name="_GradeScale" />
+  <div class="rc-sign"><div>Class Teacher</div><div>Guardian</div><div>Head Teacher</div></div>
+  <div class="rc-foot">Generated @Fmt.Date(DateTime.Today) · @sc.Name · Result Management System</div>
+</div>

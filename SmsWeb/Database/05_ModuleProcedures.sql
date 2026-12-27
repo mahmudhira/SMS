@@ -1,0 +1,741 @@
+/* =========================================================================
+   Olympious SMS – procedures for salary, expenditure, holidays, attendance,
+   payable months, promotion and the related reports.
+   Safe to re-run: every object uses CREATE OR ALTER.
+   ========================================================================= */
+SET NOCOUNT ON;
+GO
+
+/* ---------- calendar helpers ---------- */
+/* 1 when the date is a Friday or Saturday (independent of SET DATEFIRST / language; 1900-01-05 was a Friday). */
+CREATE OR ALTER FUNCTION dbo.fn_IsWeekend (@d DATE) RETURNS BIT AS
+BEGIN
+    RETURN CASE WHEN DATEDIFF(DAY, '19000105', @d) % 7 IN (0, 1) THEN 1 ELSE 0 END;
+END
+GO
+/* Why a date is not a school day ('' = school day). */
+CREATE OR ALTER FUNCTION dbo.fn_OffReason (@d DATE) RETURNS NVARCHAR(120) AS
+BEGIN
+    DECLARE @t NVARCHAR(100) = (SELECT Title FROM dbo.Holiday WHERE HolidayDate = @d);
+    RETURN CASE WHEN @t IS NOT NULL THEN @t WHEN dbo.fn_IsWeekend(@d) = 1 THEN N'Weekend (Friday / Saturday)' ELSE N'' END;
+END
+GO
+/* School days (not weekend, not holiday) between two dates, never past today. */
+CREATE OR ALTER FUNCTION dbo.fn_SchoolDays (@From DATE, @To DATE) RETURNS TABLE AS RETURN
+    WITH n AS (SELECT TOP (DATEDIFF(DAY, @From, CASE WHEN @To > CAST(GETDATE() AS DATE) THEN CAST(GETDATE() AS DATE) ELSE @To END) + 1)
+                      DATEADD(DAY, ROW_NUMBER() OVER (ORDER BY (SELECT 1)) - 1, @From) AS D
+               FROM sys.all_objects a CROSS JOIN sys.all_objects b)
+    SELECT n.D FROM n WHERE dbo.fn_IsWeekend(n.D) = 0 AND NOT EXISTS (SELECT 1 FROM dbo.Holiday h WHERE h.HolidayDate = n.D);
+GO
+
+/* ---------- salary revisions ---------- */
+/* Basic salary in effect on a date: the revision with the latest effective date on or before it. */
+CREATE OR ALTER FUNCTION dbo.fn_SalaryOn (@StaffId VARCHAR(10), @d DATE) RETURNS DECIMAL(12,2) AS
+BEGIN
+    RETURN (SELECT TOP 1 Amount FROM dbo.StaffSalary WHERE StaffId = @StaffId AND EffectiveDate <= @d ORDER BY EffectiveDate DESC);
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_StaffSalary_List @StaffId VARCHAR(10) AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT StaffSalaryId, StaffId, Amount, EffectiveDate, Note, CreatedBy, CreatedAt FROM dbo.StaffSalary WHERE StaffId = @StaffId ORDER BY EffectiveDate DESC;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_StaffSalary_Sync @StaffId VARCHAR(10) AS
+BEGIN
+    SET NOCOUNT ON;
+    UPDATE dbo.Staff SET Salary = ISNULL(dbo.fn_SalaryOn(@StaffId, CAST(GETDATE() AS DATE)),
+                                         (SELECT TOP 1 Amount FROM dbo.StaffSalary WHERE StaffId = @StaffId ORDER BY EffectiveDate)) WHERE StaffId = @StaffId;
+END
+GO
+/* Add a salary revision (e.g. annual increment from 1 July). Months already paid keep what was paid. */
+CREATE OR ALTER PROCEDURE dbo.usp_StaffSalary_Add @StaffId VARCHAR(10), @Amount DECIMAL(12,2), @EffectiveDate DATE, @Note NVARCHAR(150) = NULL, @By NVARCHAR(100) = NULL AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @Amount <= 0 THROW 50100, 'Salary must be more than zero.', 1;
+    IF @EffectiveDate IS NULL THROW 50101, 'Choose the date the salary takes effect.', 1;
+    IF EXISTS (SELECT 1 FROM dbo.StaffSalary WHERE StaffId = @StaffId AND EffectiveDate = @EffectiveDate)
+        UPDATE dbo.StaffSalary SET Amount = @Amount, Note = @Note, CreatedBy = @By, CreatedAt = SYSDATETIME() WHERE StaffId = @StaffId AND EffectiveDate = @EffectiveDate;
+    ELSE
+        INSERT dbo.StaffSalary (StaffId, Amount, EffectiveDate, Note, CreatedBy) VALUES (@StaffId, @Amount, @EffectiveDate, @Note, @By);
+    EXEC dbo.usp_StaffSalary_Sync @StaffId;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_StaffSalary_Delete @StaffSalaryId INT AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @sid VARCHAR(10) = (SELECT StaffId FROM dbo.StaffSalary WHERE StaffSalaryId = @StaffSalaryId);
+    IF (SELECT COUNT(*) FROM dbo.StaffSalary WHERE StaffId = @sid) <= 1 THROW 50102, 'The only salary of a staff member cannot be removed.', 1;
+    DELETE dbo.StaffSalary WHERE StaffSalaryId = @StaffSalaryId;
+    EXEC dbo.usp_StaffSalary_Sync @sid;
+END
+GO
+
+/* ---------- expenditure ---------- */
+CREATE OR ALTER PROCEDURE dbo.usp_ExpenseCategory_List AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT CategoryId, Name, IsSystem, SortOrder FROM dbo.ExpenseCategory ORDER BY SortOrder, Name;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_ExpenseCategory_Save @Name NVARCHAR(50) AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @Name = LTRIM(RTRIM(@Name));
+    IF ISNULL(@Name, '') = '' THROW 50110, 'Enter a category name.', 1;
+    IF EXISTS (SELECT 1 FROM dbo.ExpenseCategory WHERE Name = @Name) THROW 50111, 'This category already exists.', 1;
+    INSERT dbo.ExpenseCategory (Name, SortOrder) VALUES (@Name, 100);
+    SELECT SCOPE_IDENTITY() AS CategoryId;
+END
+GO
+/* Next expense number for a year, e.g. EXP-2026-0042. Call inside a transaction. */
+CREATE OR ALTER PROCEDURE dbo.usp_Expense_NextId @Year INT, @ExpenseId VARCHAR(20) OUTPUT AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @p VARCHAR(9) = 'EXP-' + CAST(@Year AS VARCHAR(4)) + '-';
+    DECLARE @n INT = ISNULL((SELECT MAX(CAST(SUBSTRING(ExpenseId, 10, 10) AS INT)) FROM dbo.Expense WITH (UPDLOCK, HOLDLOCK) WHERE ExpenseId LIKE @p + '%'), 0) + 1;
+    SET @ExpenseId = @p + RIGHT('000' + CAST(@n AS VARCHAR(10)), CASE WHEN @n > 9999 THEN LEN(@n) ELSE 4 END);
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Expense_List @From DATE, @To DATE, @CategoryId INT = NULL, @Type VARCHAR(10) = NULL, @IncludeVoid BIT = 0 AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT e.ExpenseId, e.ExpenseDate, e.CategoryId, c.Name AS Category, e.Amount, e.Remarks, e.Channel, e.Voucher, e.IsAuto, e.CreatedBy, e.CreatedAt, e.EditedAt,
+           e.IsVoid, e.VoidReason, e.VoidBy, e.VoidAt, sp.SalaryPaymentId, sp.PayYear, sp.PayMonth
+    FROM dbo.Expense e JOIN dbo.ExpenseCategory c ON c.CategoryId = e.CategoryId
+    LEFT JOIN dbo.SalaryPayment sp ON sp.ExpenseId = e.ExpenseId
+    WHERE e.ExpenseDate BETWEEN @From AND @To AND (@CategoryId IS NULL OR e.CategoryId = @CategoryId)
+      AND (@Type IS NULL OR (@Type = 'auto' AND e.IsAuto = 1) OR (@Type = 'manual' AND e.IsAuto = 0))
+      AND (@IncludeVoid = 1 OR e.IsVoid = 0)
+    ORDER BY e.ExpenseDate DESC, e.ExpenseId DESC;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Expense_Summary AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @t DATE = CAST(GETDATE() AS DATE), @y INT = (SELECT CurrentYear FROM dbo.School WHERE SchoolId = 1);
+    SELECT ISNULL(SUM(CASE WHEN e.ExpenseDate = @t THEN e.Amount END), 0) AS Today,
+           COUNT(CASE WHEN e.ExpenseDate = @t THEN 1 END) AS TodayCount,
+           ISNULL(SUM(CASE WHEN YEAR(e.ExpenseDate) = YEAR(@t) AND MONTH(e.ExpenseDate) = MONTH(@t) THEN e.Amount END), 0) AS Month,
+           ISNULL(SUM(CASE WHEN YEAR(e.ExpenseDate) = @y AND c.IsSystem = 1 THEN e.Amount END), 0) AS SalaryYear,
+           ISNULL(SUM(CASE WHEN YEAR(e.ExpenseDate) = @y THEN e.Amount END), 0) AS Year,
+           COUNT(CASE WHEN YEAR(e.ExpenseDate) = @y THEN 1 END) AS YearCount
+    FROM dbo.Expense e JOIN dbo.ExpenseCategory c ON c.CategoryId = e.CategoryId WHERE e.IsVoid = 0;
+    SELECT TOP 40 Remarks FROM dbo.Expense WHERE IsAuto = 0 AND IsVoid = 0 GROUP BY Remarks ORDER BY MAX(ExpenseDate) DESC;
+END
+GO
+/* Add or edit a manual expense (salary expenses are posted only by Salary Payment). */
+CREATE OR ALTER PROCEDURE dbo.usp_Expense_Save
+    @ExpenseId VARCHAR(20) = NULL, @ExpenseDate DATE, @CategoryId INT, @Amount DECIMAL(12,2), @Remarks NVARCHAR(250),
+    @Channel NVARCHAR(20) = 'Cash', @Voucher NVARCHAR(50) = NULL, @By NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    IF @Amount IS NULL OR @Amount < 1 OR @Amount <> ROUND(@Amount, 0) THROW 50120, 'Amount must be a whole number of at least 1.', 1;
+    IF ISNULL(LTRIM(@Remarks), '') = '' THROW 50121, 'Write what the money was spent on.', 1;
+    IF @ExpenseDate > CAST(GETDATE() AS DATE) THROW 50122, 'The date cannot be in the future.', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.ExpenseCategory WHERE CategoryId = @CategoryId) THROW 50128, 'Choose an expense category.', 1;
+    IF EXISTS (SELECT 1 FROM dbo.ExpenseCategory WHERE CategoryId = @CategoryId AND IsSystem = 1) THROW 50123, 'Pay salary from Salary Payment.', 1;
+    IF @ExpenseId IS NULL
+    BEGIN
+        BEGIN TRAN;
+        DECLARE @y INT = YEAR(@ExpenseDate);
+        EXEC dbo.usp_Expense_NextId @y, @ExpenseId OUTPUT;
+        INSERT dbo.Expense (ExpenseId, ExpenseDate, CategoryId, Amount, Remarks, Channel, Voucher, CreatedBy)
+        VALUES (@ExpenseId, @ExpenseDate, @CategoryId, @Amount, LTRIM(RTRIM(@Remarks)), @Channel, NULLIF(@Voucher, ''), @By);
+        COMMIT;
+    END
+    ELSE
+    BEGIN
+        IF EXISTS (SELECT 1 FROM dbo.Expense WHERE ExpenseId = @ExpenseId AND (IsAuto = 1 OR IsVoid = 1)) THROW 50124, 'A salary or void expense cannot be edited.', 1;
+        UPDATE dbo.Expense SET ExpenseDate = @ExpenseDate, CategoryId = @CategoryId, Amount = @Amount, Remarks = LTRIM(RTRIM(@Remarks)), Channel = @Channel,
+               Voucher = NULLIF(@Voucher, ''), EditedAt = SYSDATETIME() WHERE ExpenseId = @ExpenseId;
+    END
+    SELECT @ExpenseId AS ExpenseId;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Expense_Void @ExpenseId VARCHAR(20), @Reason NVARCHAR(200), @By NVARCHAR(100) AS
+BEGIN
+    SET NOCOUNT ON;
+    IF ISNULL(@Reason, '') = '' THROW 50125, 'Give a reason for voiding.', 1;
+    IF EXISTS (SELECT 1 FROM dbo.Expense WHERE ExpenseId = @ExpenseId AND IsAuto = 1) THROW 50126, 'A salary expense is reversed with Unpay in Salary Payment.', 1;
+    UPDATE dbo.Expense SET IsVoid = 1, VoidReason = @Reason, VoidBy = @By, VoidAt = SYSDATETIME() WHERE ExpenseId = @ExpenseId AND IsVoid = 0;
+    IF @@ROWCOUNT = 0 THROW 50127, 'Expense not found or already void.', 1;
+END
+GO
+
+/* ---------- salary payment ---------- */
+/* Staff for one month with the salary in effect at month end, and the payment if already paid. */
+CREATE OR ALTER PROCEDURE dbo.usp_Salary_Month @Year INT, @Month INT, @Designation NVARCHAR(40) = NULL AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @end DATE = EOMONTH(DATEFROMPARTS(@Year, @Month, 1));
+    SELECT st.StaffId, st.Name, st.Designation, st.Subject, st.Status,
+           dbo.fn_SalaryOn(st.StaffId, @end) AS Basic,
+           (SELECT TOP 1 EffectiveDate FROM dbo.StaffSalary x WHERE x.StaffId = st.StaffId AND x.EffectiveDate <= @end ORDER BY x.EffectiveDate DESC) AS EffectiveDate,
+           p.SalaryPaymentId, p.Basic AS PaidBasic, p.Bonus, p.Deduction, p.Net, p.Note, p.PayDate, p.Channel, p.Voucher, p.ExpenseId, p.PaidBy
+    FROM dbo.Staff st
+    LEFT JOIN dbo.SalaryPayment p ON p.StaffId = st.StaffId AND p.PayYear = @Year AND p.PayMonth = @Month AND p.IsVoid = 0
+    WHERE (@Designation IS NULL OR st.Designation = @Designation)
+      AND ISNULL(st.JoinDate, '19000101') <= @end
+      AND (p.SalaryPaymentId IS NOT NULL OR (st.Status = 'Active' AND dbo.fn_SalaryOn(st.StaffId, @end) IS NOT NULL))
+    ORDER BY st.StaffId;
+END
+GO
+/* Pay salary of one month for several staff. Each payment also posts an expense (category Salary). */
+CREATE OR ALTER PROCEDURE dbo.usp_Salary_Pay
+    @Year INT, @Month INT, @PayDate DATE, @Channel NVARCHAR(20), @Voucher NVARCHAR(50) = NULL, @By NVARCHAR(100), @Rows dbo.SalaryList READONLY
+AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    DECLARE @end DATE = EOMONTH(DATEFROMPARTS(@Year, @Month, 1));
+    IF NOT EXISTS (SELECT 1 FROM @Rows) THROW 50130, 'Select staff to pay.', 1;
+    IF @PayDate IS NULL OR @PayDate > CAST(GETDATE() AS DATE) THROW 50131, 'Choose a valid payment date (not in the future).', 1;
+    IF EXISTS (SELECT 1 FROM @Rows WHERE Bonus < 0 OR Deduction < 0) THROW 50132, 'Bonus and deduction cannot be negative.', 1;
+    DECLARE @bad NVARCHAR(100) = (SELECT TOP 1 st.Name FROM @Rows r JOIN dbo.Staff st ON st.StaffId = r.StaffId
+                                   WHERE ISNULL(dbo.fn_SalaryOn(r.StaffId, @end), 0) + r.Bonus - r.Deduction <= 0);
+    IF @bad IS NOT NULL BEGIN DECLARE @m NVARCHAR(200) = N'Net pay of ' + @bad + N' must be above 0.'; THROW 50133, @m, 1; END
+    DECLARE @cat INT = (SELECT TOP 1 CategoryId FROM dbo.ExpenseCategory WHERE IsSystem = 1 ORDER BY SortOrder);
+    DECLARE @label NVARCHAR(20) = LEFT(DATENAME(MONTH, DATEFROMPARTS(@Year, @Month, 1)), 3) + N' ' + CAST(@Year AS NVARCHAR(4));
+    DECLARE @done TABLE (SalaryPaymentId INT, ExpenseId VARCHAR(20), Net DECIMAL(12,2));
+    BEGIN TRAN;
+    DECLARE @sid VARCHAR(10), @bonus DECIMAL(12,2), @ded DECIMAL(12,2), @note NVARCHAR(150), @basic DECIMAL(12,2), @eid VARCHAR(20), @y INT = YEAR(@PayDate);
+    DECLARE cur CURSOR LOCAL FAST_FORWARD FOR
+        SELECT r.StaffId, r.Bonus, r.Deduction, NULLIF(LTRIM(r.Note), '') FROM @Rows r
+        WHERE NOT EXISTS (SELECT 1 FROM dbo.SalaryPayment p WHERE p.StaffId = r.StaffId AND p.PayYear = @Year AND p.PayMonth = @Month AND p.IsVoid = 0);
+    OPEN cur; FETCH NEXT FROM cur INTO @sid, @bonus, @ded, @note;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        SET @basic = dbo.fn_SalaryOn(@sid, @end);
+        EXEC dbo.usp_Expense_NextId @y, @eid OUTPUT;
+        INSERT dbo.Expense (ExpenseId, ExpenseDate, CategoryId, Amount, Remarks, Channel, Voucher, IsAuto, CreatedBy)
+        SELECT @eid, @PayDate, @cat, @basic + @bonus - @ded,
+               N'Salary ' + @label + N' – ' + st.Name + N' (' + st.Designation + N')' + ISNULL(N' · ' + @note, N''), @Channel, NULLIF(@Voucher, ''), 1, @By
+        FROM dbo.Staff st WHERE st.StaffId = @sid;
+        INSERT dbo.SalaryPayment (StaffId, PayYear, PayMonth, Basic, Bonus, Deduction, Note, PayDate, Channel, Voucher, ExpenseId, PaidBy)
+        OUTPUT inserted.SalaryPaymentId, inserted.ExpenseId, inserted.Net INTO @done
+        VALUES (@sid, @Year, @Month, @basic, @bonus, @ded, @note, @PayDate, @Channel, NULLIF(@Voucher, ''), @eid, @By);
+        FETCH NEXT FROM cur INTO @sid, @bonus, @ded, @note;
+    END
+    CLOSE cur; DEALLOCATE cur;
+    COMMIT;
+    SELECT COUNT(*) AS Paid, ISNULL(SUM(Net), 0) AS Total, MIN(ExpenseId) AS FirstExpense, MAX(ExpenseId) AS LastExpense FROM @done;
+END
+GO
+/* Unpay a salary paid by mistake: the payment and its expense are voided; the month shows unpaid again. */
+CREATE OR ALTER PROCEDURE dbo.usp_Salary_Unpay @SalaryPaymentId INT, @Reason NVARCHAR(200), @By NVARCHAR(100) AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    IF ISNULL(@Reason, '') = '' THROW 50135, 'Give a reason.', 1;
+    BEGIN TRAN;
+    UPDATE dbo.SalaryPayment SET IsVoid = 1, VoidReason = @Reason, VoidBy = @By, VoidAt = SYSDATETIME() WHERE SalaryPaymentId = @SalaryPaymentId AND IsVoid = 0;
+    IF @@ROWCOUNT = 0 BEGIN ROLLBACK; THROW 50136, 'Payment not found or already reversed.', 1; END
+    UPDATE e SET IsVoid = 1, VoidReason = @Reason, VoidBy = @By, VoidAt = SYSDATETIME()
+    FROM dbo.Expense e JOIN dbo.SalaryPayment p ON p.ExpenseId = e.ExpenseId WHERE p.SalaryPaymentId = @SalaryPaymentId;
+    COMMIT;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Salary_Get @SalaryPaymentId INT AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT p.SalaryPaymentId, p.StaffId, st.Name, st.Designation, st.Subject, st.Phone, p.PayYear, p.PayMonth, p.Basic, p.Bonus, p.Deduction, p.Net, p.Note,
+           p.PayDate, p.Channel, p.Voucher, p.ExpenseId, p.PaidBy, p.IsVoid, p.VoidReason, p.VoidBy, p.VoidAt
+    FROM dbo.SalaryPayment p JOIN dbo.Staff st ON st.StaffId = p.StaffId WHERE p.SalaryPaymentId = @SalaryPaymentId;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Salary_ListByStaff @StaffId VARCHAR(10), @Year INT = NULL AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT p.SalaryPaymentId, p.StaffId, st.Name, st.Designation, st.Subject, st.Phone, p.PayYear, p.PayMonth, p.Basic, p.Bonus, p.Deduction, p.Net, p.Note,
+           p.PayDate, p.Channel, p.Voucher, p.ExpenseId, p.PaidBy, p.IsVoid, p.VoidReason, p.VoidBy, p.VoidAt
+    FROM dbo.SalaryPayment p JOIN dbo.Staff st ON st.StaffId = p.StaffId
+    WHERE p.StaffId = @StaffId AND (@Year IS NULL OR p.PayYear = @Year)
+    ORDER BY p.PayYear DESC, p.PayMonth DESC, p.IsVoid;
+END
+GO
+
+/* ---------- holidays ---------- */
+CREATE OR ALTER PROCEDURE dbo.usp_Holiday_List @Year INT AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT HolidayDate, Title, HolidayType, CreatedBy FROM dbo.Holiday WHERE YEAR(HolidayDate) = @Year ORDER BY HolidayDate;
+END
+GO
+/* Add a holiday for a date or a range (weekends inside a range are skipped). @OldDate moves an edited holiday. */
+CREATE OR ALTER PROCEDURE dbo.usp_Holiday_Save @From DATE, @To DATE = NULL, @Title NVARCHAR(100), @HolidayType NVARCHAR(30), @OldDate DATE = NULL, @By NVARCHAR(100) = NULL AS
+BEGIN
+    SET NOCOUNT ON;
+    IF ISNULL(LTRIM(@Title), '') = '' THROW 50140, 'Enter the holiday name.', 1;
+    IF @From IS NULL THROW 50141, 'Choose a date.', 1;
+    IF @To IS NOT NULL AND @To < @From THROW 50142, '"To" is before "From".', 1;
+    IF @To IS NULL OR @To = @From SET @To = NULL;
+    IF @To IS NOT NULL AND DATEDIFF(DAY, @From, @To) > 120 THROW 50143, 'A holiday range can be at most 120 days.', 1;
+    BEGIN TRAN;
+    IF @OldDate IS NOT NULL AND @OldDate <> @From DELETE dbo.Holiday WHERE HolidayDate = @OldDate;
+    ;WITH n AS (SELECT TOP (DATEDIFF(DAY, @From, ISNULL(@To, @From)) + 1) DATEADD(DAY, ROW_NUMBER() OVER (ORDER BY (SELECT 1)) - 1, @From) AS D FROM sys.all_objects)
+    MERGE dbo.Holiday AS t
+    USING (SELECT D FROM n WHERE @To IS NULL OR dbo.fn_IsWeekend(D) = 0) AS s ON t.HolidayDate = s.D
+    WHEN MATCHED THEN UPDATE SET Title = LTRIM(RTRIM(@Title)), HolidayType = @HolidayType, CreatedBy = @By
+    WHEN NOT MATCHED THEN INSERT (HolidayDate, Title, HolidayType, CreatedBy) VALUES (s.D, LTRIM(RTRIM(@Title)), @HolidayType, @By);
+    SELECT @@ROWCOUNT AS Days;
+    COMMIT;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Holiday_Delete @From DATE, @To DATE = NULL, @Title NVARCHAR(100) = NULL AS
+BEGIN
+    SET NOCOUNT ON;
+    DELETE dbo.Holiday WHERE HolidayDate BETWEEN @From AND ISNULL(@To, @From) AND (@Title IS NULL OR Title = @Title);
+END
+GO
+
+/* ---------- student attendance ---------- */
+CREATE OR ALTER PROCEDURE dbo.usp_StudentAtt_Sheet @AttDate DATE, @ClassId INT, @Section CHAR(1) AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @y INT = (SELECT CurrentYear FROM dbo.School WHERE SchoolId = 1);
+    SELECT dbo.fn_OffReason(@AttDate) AS OffReason, MAX(a.MarkedBy) AS TakenBy, MAX(a.MarkedAt) AS TakenAt, COUNT(a.StudentId) AS Marked,
+           (SELECT Name FROM dbo.Staff WHERE ClassTeacherClassId = @ClassId AND ClassTeacherSection = @Section) AS ClassTeacher
+    FROM dbo.StudentAttendance a WHERE a.AttDate = @AttDate AND a.ClassId = @ClassId AND a.Section = @Section;
+    SELECT s.StudentId, s.Name, s.Roll, s.Gender, a.Status,
+           (SELECT COUNT(*) FROM dbo.StudentAttendance x WHERE x.StudentId = s.StudentId AND x.Status = 'A' AND x.AttDate BETWEEN DATEADD(DAY, -30, @AttDate) AND @AttDate) AS Absent30
+    FROM dbo.Student s LEFT JOIN dbo.StudentAttendance a ON a.AttDate = @AttDate AND a.StudentId = s.StudentId
+    WHERE s.ClassId = @ClassId AND s.Section = @Section AND s.Status = 'Active' AND s.SessionYear = @y AND s.AdmissionDate <= @AttDate
+    ORDER BY s.Roll;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_StudentAtt_Save @AttDate DATE, @ClassId INT, @Section CHAR(1), @Rows dbo.AttList READONLY, @By NVARCHAR(100) AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    IF @AttDate > CAST(GETDATE() AS DATE) THROW 50150, 'Attendance cannot be taken for a future date.', 1;
+    DECLARE @off NVARCHAR(120) = dbo.fn_OffReason(@AttDate);
+    IF @off <> N'' BEGIN DECLARE @m NVARCHAR(200) = N'No attendance on an off day: ' + @off + N'.'; THROW 50151, @m, 1; END
+    IF EXISTS (SELECT 1 FROM @Rows WHERE Status NOT IN ('P','A','L','V')) THROW 50152, 'Unknown attendance status.', 1;
+    BEGIN TRAN;
+    DELETE dbo.StudentAttendance WHERE AttDate = @AttDate AND ClassId = @ClassId AND Section = @Section;
+    INSERT dbo.StudentAttendance (AttDate, StudentId, ClassId, Section, Status, MarkedBy)
+    SELECT @AttDate, r.Id, @ClassId, @Section, r.Status, @By FROM @Rows r
+    JOIN dbo.Student s ON s.StudentId = r.Id AND s.ClassId = @ClassId AND s.Section = @Section;
+    COMMIT;
+    SELECT SUM(CASE WHEN Status = 'P' THEN 1 ELSE 0 END) AS P, SUM(CASE WHEN Status = 'A' THEN 1 ELSE 0 END) AS A,
+           SUM(CASE WHEN Status = 'L' THEN 1 ELSE 0 END) AS L, SUM(CASE WHEN Status = 'V' THEN 1 ELSE 0 END) AS V
+    FROM dbo.StudentAttendance WHERE AttDate = @AttDate AND ClassId = @ClassId AND Section = @Section;
+END
+GO
+/* One student's attendance in a month (student portal calendar). */
+CREATE OR ALTER PROCEDURE dbo.usp_StudentAtt_Month @StudentId VARCHAR(10), @Year INT, @Month INT AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT AttDate, Status FROM dbo.StudentAttendance
+    WHERE StudentId = @StudentId AND AttDate BETWEEN DATEFROMPARTS(@Year, @Month, 1) AND EOMONTH(DATEFROMPARTS(@Year, @Month, 1)) ORDER BY AttDate;
+    SELECT HolidayDate, Title, HolidayType FROM dbo.Holiday WHERE YEAR(HolidayDate) = @Year AND MONTH(HolidayDate) = @Month;
+END
+GO
+/* Attendance summary per student for a class-section and a date range. */
+CREATE OR ALTER PROCEDURE dbo.usp_Report_StudentAtt @ClassId INT = NULL, @Section CHAR(1) = NULL, @From DATE, @To DATE, @StudentId VARCHAR(10) = NULL AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @y INT = (SELECT CurrentYear FROM dbo.School WHERE SchoolId = 1);
+    DECLARE @days INT = (SELECT COUNT(*) FROM dbo.fn_SchoolDays(@From, @To));
+    SELECT s.StudentId, s.Name, c.Name AS ClassName, s.Section, s.Roll, @days AS SchoolDays,
+           COUNT(a.StudentId) AS Taken,
+           SUM(CASE WHEN a.Status = 'P' THEN 1 ELSE 0 END) AS P, SUM(CASE WHEN a.Status = 'A' THEN 1 ELSE 0 END) AS A,
+           SUM(CASE WHEN a.Status = 'L' THEN 1 ELSE 0 END) AS L, SUM(CASE WHEN a.Status = 'V' THEN 1 ELSE 0 END) AS V
+    FROM dbo.Student s JOIN dbo.Class c ON c.ClassId = s.ClassId
+    LEFT JOIN dbo.StudentAttendance a ON a.StudentId = s.StudentId AND a.AttDate BETWEEN @From AND @To
+    WHERE s.Status = 'Active' AND s.SessionYear = @y AND (@ClassId IS NULL OR s.ClassId = @ClassId) AND (@Section IS NULL OR s.Section = @Section)
+      AND (@StudentId IS NULL OR s.StudentId = @StudentId)
+    GROUP BY s.StudentId, s.Name, c.Name, c.SortOrder, s.Section, s.Roll
+    ORDER BY c.SortOrder, s.Section, s.Roll;
+END
+GO
+/* Today's attendance per class-section (dashboard and attendance page overview). */
+CREATE OR ALTER PROCEDURE dbo.usp_StudentAtt_Overview @AttDate DATE AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @y INT = (SELECT CurrentYear FROM dbo.School WHERE SchoolId = 1);
+    SELECT c.ClassId, c.Name AS ClassName, c.SortOrder, s.Section, COUNT(*) AS Students, COUNT(a.StudentId) AS Marked,
+           SUM(CASE WHEN a.Status IN ('P','L') THEN 1 ELSE 0 END) AS Present, SUM(CASE WHEN a.Status = 'A' THEN 1 ELSE 0 END) AS Absent,
+           MAX(ct.Name) AS ClassTeacher
+    FROM dbo.Student s JOIN dbo.Class c ON c.ClassId = s.ClassId
+    LEFT JOIN dbo.StudentAttendance a ON a.AttDate = @AttDate AND a.StudentId = s.StudentId
+    LEFT JOIN dbo.Staff ct ON ct.ClassTeacherClassId = s.ClassId AND ct.ClassTeacherSection = s.Section
+    WHERE s.Status = 'Active' AND s.SessionYear = @y
+    GROUP BY c.ClassId, c.Name, c.SortOrder, s.Section ORDER BY c.SortOrder, s.Section;
+END
+GO
+
+/* ---------- staff attendance ---------- */
+CREATE OR ALTER PROCEDURE dbo.usp_StaffAtt_Sheet @AttDate DATE AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT dbo.fn_OffReason(@AttDate) AS OffReason, MAX(MarkedBy) AS TakenBy, MAX(MarkedAt) AS TakenAt, COUNT(*) AS Marked
+    FROM dbo.StaffAttendance WHERE AttDate = @AttDate;
+    SELECT st.StaffId, st.Name, st.Designation, a.Status, a.InTime, ISNULL(a.IsSelf, 0) AS IsSelf
+    FROM dbo.Staff st LEFT JOIN dbo.StaffAttendance a ON a.AttDate = @AttDate AND a.StaffId = st.StaffId
+    WHERE st.Status = 'Active' AND ISNULL(st.JoinDate, '19000101') <= @AttDate
+    ORDER BY st.StaffId;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_StaffAtt_Save @AttDate DATE, @Rows dbo.AttList READONLY, @By NVARCHAR(100) AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    IF @AttDate > CAST(GETDATE() AS DATE) THROW 50155, 'Attendance cannot be taken for a future date.', 1;
+    DECLARE @off NVARCHAR(120) = dbo.fn_OffReason(@AttDate);
+    IF @off <> N'' BEGIN DECLARE @m NVARCHAR(200) = N'No attendance on an off day: ' + @off + N'.'; THROW 50156, @m, 1; END
+    BEGIN TRAN;
+    /* a self check-in stays marked as such only while nothing about it changed */
+    MERGE dbo.StaffAttendance AS t
+    USING (SELECT r.Id, r.Status, CASE WHEN r.Status IN ('P','L') THEN r.InTime END AS InTime FROM @Rows r JOIN dbo.Staff st ON st.StaffId = r.Id) AS s
+      ON t.AttDate = @AttDate AND t.StaffId = s.Id
+    WHEN MATCHED AND (t.Status <> s.Status OR ISNULL(t.InTime, '00:00') <> ISNULL(s.InTime, '00:00')) THEN
+        UPDATE SET Status = s.Status, InTime = s.InTime, IsSelf = 0, MarkedBy = @By, MarkedAt = SYSDATETIME()
+    WHEN NOT MATCHED THEN INSERT (AttDate, StaffId, Status, InTime, MarkedBy) VALUES (@AttDate, s.Id, s.Status, s.InTime, @By);
+    COMMIT;
+END
+GO
+/* Teacher's own check-in for today: Present, or Late after 08:00. */
+CREATE OR ALTER PROCEDURE dbo.usp_StaffAtt_CheckIn @StaffId VARCHAR(10), @By NVARCHAR(100) AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @d DATE = CAST(GETDATE() AS DATE), @t TIME(0) = CAST(GETDATE() AS TIME(0));
+    DECLARE @off NVARCHAR(120) = dbo.fn_OffReason(@d);
+    IF @off <> N'' BEGIN DECLARE @m NVARCHAR(200) = N'Today is not a school day: ' + @off + N'.'; THROW 50157, @m, 1; END
+    IF EXISTS (SELECT 1 FROM dbo.StaffAttendance WHERE AttDate = @d AND StaffId = @StaffId) THROW 50158, 'Your attendance for today is already recorded.', 1;
+    INSERT dbo.StaffAttendance (AttDate, StaffId, Status, InTime, IsSelf, MarkedBy)
+    VALUES (@d, @StaffId, CASE WHEN @t > '08:00' THEN 'L' ELSE 'P' END, @t, 1, @By);
+    SELECT Status, InTime FROM dbo.StaffAttendance WHERE AttDate = @d AND StaffId = @StaffId;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_StaffAtt_Month @StaffId VARCHAR(10), @Year INT, @Month INT AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT AttDate, Status, InTime, IsSelf FROM dbo.StaffAttendance
+    WHERE StaffId = @StaffId AND AttDate BETWEEN DATEFROMPARTS(@Year, @Month, 1) AND EOMONTH(DATEFROMPARTS(@Year, @Month, 1)) ORDER BY AttDate;
+    SELECT HolidayDate, Title, HolidayType FROM dbo.Holiday WHERE YEAR(HolidayDate) = @Year AND MONTH(HolidayDate) = @Month;
+    SELECT dbo.fn_OffReason(CAST(GETDATE() AS DATE)) AS TodayOff,
+           (SELECT Status FROM dbo.StaffAttendance WHERE StaffId = @StaffId AND AttDate = CAST(GETDATE() AS DATE)) AS TodayStatus,
+           (SELECT InTime FROM dbo.StaffAttendance WHERE StaffId = @StaffId AND AttDate = CAST(GETDATE() AS DATE)) AS TodayIn;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Report_StaffAtt @From DATE, @To DATE AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @days INT = (SELECT COUNT(*) FROM dbo.fn_SchoolDays(@From, @To));
+    SELECT st.StaffId, st.Name, st.Designation, @days AS SchoolDays, COUNT(a.StaffId) AS Taken,
+           SUM(CASE WHEN a.Status = 'P' THEN 1 ELSE 0 END) AS P, SUM(CASE WHEN a.Status = 'A' THEN 1 ELSE 0 END) AS A,
+           SUM(CASE WHEN a.Status = 'L' THEN 1 ELSE 0 END) AS L, SUM(CASE WHEN a.Status = 'V' THEN 1 ELSE 0 END) AS V,
+           SUM(CASE WHEN a.IsSelf = 1 THEN 1 ELSE 0 END) AS SelfCheckIns
+    FROM dbo.Staff st LEFT JOIN dbo.StaffAttendance a ON a.StaffId = st.StaffId AND a.AttDate BETWEEN @From AND @To
+    WHERE st.Status = 'Active'
+    GROUP BY st.StaffId, st.Name, st.Designation ORDER BY st.StaffId;
+END
+GO
+
+/* ---------- payable months ---------- */
+CREATE OR ALTER PROCEDURE dbo.usp_PayableMonth_List AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT ClassId, FeeMonth FROM dbo.ClassPayableMonth ORDER BY ClassId, FeeMonth;
+    SELECT s.StudentId, s.Name, s.ClassId, s.Section, s.Roll, STUFF((SELECT ',' + CAST(FeeMonth AS VARCHAR(2)) FROM dbo.StudentPayableMonth p WHERE p.StudentId = s.StudentId ORDER BY FeeMonth FOR XML PATH('')), 1, 1, '') AS Months
+    FROM dbo.Student s WHERE s.CustomMonths = 1 AND s.Status = 'Active' ORDER BY s.ClassId, s.Section, s.Roll;
+END
+GO
+/* Set the payable months of a class (or of every class) and re-sync the monthly charges of its students. */
+CREATE OR ALTER PROCEDURE dbo.usp_PayableMonth_Save @ClassId INT = NULL, @Months dbo.MonthList READONLY AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    IF NOT EXISTS (SELECT 1 FROM @Months) THROW 50160, 'Choose at least one payable month.', 1;
+    BEGIN TRAN;
+    DELETE dbo.ClassPayableMonth WHERE @ClassId IS NULL OR ClassId = @ClassId;
+    INSERT dbo.ClassPayableMonth (ClassId, FeeMonth) SELECT c.ClassId, m.Mo FROM dbo.Class c CROSS JOIN @Months m WHERE @ClassId IS NULL OR c.ClassId = @ClassId;
+    DECLARE @id VARCHAR(10);
+    DECLARE cur CURSOR LOCAL FAST_FORWARD FOR SELECT StudentId FROM dbo.Student WHERE Status = 'Active' AND CustomMonths = 0 AND (@ClassId IS NULL OR ClassId = @ClassId);
+    OPEN cur; FETCH NEXT FROM cur INTO @id;
+    WHILE @@FETCH_STATUS = 0 BEGIN EXEC dbo.usp_Fee_EnsureStudentFees @id; FETCH NEXT FROM cur INTO @id; END
+    CLOSE cur; DEALLOCATE cur;
+    COMMIT;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Student_PayableMonths @StudentId VARCHAR(10) AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT s.CustomMonths, STUFF((SELECT ',' + CAST(m.FeeMonth AS VARCHAR(2)) FROM (
+               SELECT FeeMonth FROM dbo.StudentPayableMonth WHERE StudentId = s.StudentId AND s.CustomMonths = 1
+               UNION ALL SELECT FeeMonth FROM dbo.ClassPayableMonth WHERE ClassId = s.ClassId AND s.CustomMonths = 0) m ORDER BY m.FeeMonth FOR XML PATH('')), 1, 1, '') AS Months
+    FROM dbo.Student s WHERE s.StudentId = @StudentId;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Student_SetPayableMonths @StudentId VARCHAR(10), @Custom BIT, @Months dbo.MonthList READONLY AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    IF @Custom = 1 AND NOT EXISTS (SELECT 1 FROM @Months) THROW 50161, 'Choose at least one payable month.', 1;
+    BEGIN TRAN;
+    DELETE dbo.StudentPayableMonth WHERE StudentId = @StudentId;
+    IF @Custom = 1 INSERT dbo.StudentPayableMonth (StudentId, FeeMonth) SELECT @StudentId, Mo FROM @Months;
+    UPDATE dbo.Student SET CustomMonths = @Custom WHERE StudentId = @StudentId;
+    EXEC dbo.usp_Fee_EnsureStudentFees @StudentId;
+    COMMIT;
+END
+GO
+
+/* ---------- promotion ---------- */
+/* Students who were in a class in the running session: still there, already promoted, or inactive. */
+CREATE OR ALTER PROCEDURE dbo.usp_Promotion_List @ClassId INT, @Section CHAR(1) = NULL AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @y INT = (SELECT CurrentYear FROM dbo.School WHERE SchoolId = 1);
+    SELECT s.StudentId, s.Name, s.Gender, ISNULL(h.Section, s.Section) AS Section, ISNULL(h.Roll, s.Roll) AS Roll, s.Status, s.InactiveReason, s.SessionYear,
+           h.Outcome, h.ToClassId, tc.Name AS ToClassName, h.CreatedAt AS PromotedAt, h.OverrideReason,
+           ISNULL((SELECT SUM(v.Amount - v.Paid) FROM dbo.vw_StudentFee v WHERE v.StudentId = s.StudentId AND v.IsDue = 1 AND v.FeeYear <= @y), 0) AS Due
+    FROM dbo.Student s
+    LEFT JOIN dbo.StudentHistory h ON h.StudentId = s.StudentId AND h.SessionYear = @y
+    LEFT JOIN dbo.Class tc ON tc.ClassId = h.ToClassId
+    WHERE ((h.StudentId IS NOT NULL AND h.ClassId = @ClassId) OR (h.StudentId IS NULL AND s.ClassId = @ClassId AND s.SessionYear <= @y))
+      AND (@Section IS NULL OR ISNULL(h.Section, s.Section) = @Section)
+    ORDER BY ISNULL(h.Section, s.Section), ISNULL(h.Roll, s.Roll);
+END
+GO
+/* Promote one student to the next session (or mark Class 10 completed). Dues block promotion unless overridden. */
+CREATE OR ALTER PROCEDURE dbo.usp_Student_Promote @StudentId VARCHAR(10), @ToClassId INT = NULL, @OverrideReason NVARCHAR(200) = NULL, @By NVARCHAR(100) AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    DECLARE @y INT = (SELECT CurrentYear FROM dbo.School WHERE SchoolId = 1);
+    DECLARE @cls INT, @sec CHAR(1), @roll INT, @sess INT, @status NVARCHAR(10);
+    SELECT @cls = ClassId, @sec = Section, @roll = Roll, @sess = SessionYear, @status = Status FROM dbo.Student WHERE StudentId = @StudentId;
+    IF @cls IS NULL THROW 50170, 'Student not found.', 1;
+    IF @status <> 'Active' THROW 50171, 'Only active students can be promoted.', 1;
+    IF @sess > @y OR EXISTS (SELECT 1 FROM dbo.StudentHistory WHERE StudentId = @StudentId AND SessionYear = @sess) THROW 50172, 'This student is already promoted.', 1;
+    DECLARE @due DECIMAL(12,2) = ISNULL((SELECT SUM(Amount - Paid) FROM dbo.vw_StudentFee WHERE StudentId = @StudentId AND IsDue = 1), 0);
+    IF @due > 0 AND ISNULL(LTRIM(@OverrideReason), '') = ''
+    BEGIN DECLARE @m NVARCHAR(200) = N'Due pending (' + FORMAT(@due, 'N0') + N' Tk). Collect it or give an override reason.'; THROW 50173, @m, 1; END
+    IF @ToClassId IS NOT NULL AND (SELECT SortOrder FROM dbo.Class WHERE ClassId = @ToClassId) <= (SELECT SortOrder FROM dbo.Class WHERE ClassId = @cls)
+        THROW 50174, 'Promote to a higher class.', 1;
+    BEGIN TRAN;
+    INSERT dbo.StudentHistory (StudentId, SessionYear, ClassId, Section, Roll, Outcome, ToClassId, DueAtPromotion, OverrideReason, CreatedBy)
+    VALUES (@StudentId, @sess, @cls, @sec, @roll, CASE WHEN @ToClassId IS NULL THEN 'Completed' ELSE 'Promoted' END, @ToClassId, @due, NULLIF(@OverrideReason, ''), @By);
+    IF @ToClassId IS NULL
+        UPDATE dbo.Student SET Status = 'Inactive', InactiveReason = N'Completed ' + (SELECT Name FROM dbo.Class WHERE ClassId = @cls) + N' · ' + CAST(@sess AS NVARCHAR(4))
+        WHERE StudentId = @StudentId;
+    ELSE
+    BEGIN
+        /* same section; next free roll if the old roll is taken in the new class */
+        DECLARE @newRoll INT = CASE WHEN EXISTS (SELECT 1 FROM dbo.Student WHERE ClassId = @ToClassId AND Section = @sec AND SessionYear = @sess + 1 AND Roll = @roll AND Status = 'Active')
+                                    THEN (SELECT ISNULL(MAX(Roll), 0) + 1 FROM dbo.Student WHERE ClassId = @ToClassId AND Section = @sec AND SessionYear = @sess + 1) ELSE @roll END;
+        UPDATE dbo.Student SET ClassId = @ToClassId, Roll = @newRoll, SessionYear = @sess + 1, CustomMonths = 0 WHERE StudentId = @StudentId;
+        DELETE dbo.StudentPayableMonth WHERE StudentId = @StudentId;
+        EXEC dbo.usp_Fee_EnsureStudentFees @StudentId;          -- next session's charges (shown as advance until then)
+    END
+    COMMIT;
+END
+GO
+/* Undo a promotion made by mistake (only while nothing was collected for the new session). */
+CREATE OR ALTER PROCEDURE dbo.usp_Student_UndoPromotion @StudentId VARCHAR(10) AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    DECLARE @y INT = (SELECT CurrentYear FROM dbo.School WHERE SchoolId = 1);
+    DECLARE @cls INT, @sec CHAR(1), @roll INT, @out NVARCHAR(20);
+    SELECT @cls = ClassId, @sec = Section, @roll = Roll, @out = Outcome FROM dbo.StudentHistory WHERE StudentId = @StudentId AND SessionYear = @y;
+    IF @cls IS NULL THROW 50175, 'No promotion to undo for this session.', 1;
+    IF EXISTS (SELECT 1 FROM dbo.StudentFee sf JOIN dbo.ReceiptItem ri ON ri.StudentFeeId = sf.StudentFeeId WHERE sf.StudentId = @StudentId AND sf.FeeYear > @y)
+        THROW 50176, 'Fees of the new session were already collected; void those receipts first.', 1;
+    BEGIN TRAN;
+    DELETE dbo.StudentFee WHERE StudentId = @StudentId AND FeeYear > @y;
+    UPDATE dbo.Student SET ClassId = @cls, Section = @sec, Roll = @roll, SessionYear = @y, Status = 'Active', InactiveReason = NULL WHERE StudentId = @StudentId;
+    DELETE dbo.StudentHistory WHERE StudentId = @StudentId AND SessionYear = @y;
+    COMMIT;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Report_Promotion @Year INT AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT h.StudentId, s.Name, fc.Name AS FromClass, fc.SortOrder, h.Section, h.Roll, h.Outcome, tc.Name AS ToClass, h.DueAtPromotion, h.OverrideReason, h.CreatedBy, h.CreatedAt
+    FROM dbo.StudentHistory h JOIN dbo.Student s ON s.StudentId = h.StudentId JOIN dbo.Class fc ON fc.ClassId = h.ClassId LEFT JOIN dbo.Class tc ON tc.ClassId = h.ToClassId
+    WHERE h.SessionYear = @Year ORDER BY fc.SortOrder, h.Section, h.Roll;
+END
+GO
+/* Sessions a student has a class for (latest first) – used for past result cards. */
+CREATE OR ALTER PROCEDURE dbo.usp_Student_Years @StudentId VARCHAR(10) AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT y.SessionYear, y.ClassId, c.Name AS ClassName, y.Section, y.Roll, y.IsCurrent, y.Outcome, y.OverrideReason, y.PromotedAt, y.DueAtPromotion
+    FROM (SELECT SessionYear, ClassId, Section, Roll, CAST(1 AS BIT) AS IsCurrent, CAST(NULL AS NVARCHAR(20)) AS Outcome, CAST(NULL AS NVARCHAR(200)) AS OverrideReason,
+                 CAST(NULL AS DATETIME2(0)) AS PromotedAt, CAST(0 AS DECIMAL(12,2)) AS DueAtPromotion
+          FROM dbo.Student s WHERE StudentId = @StudentId AND NOT EXISTS (SELECT 1 FROM dbo.StudentHistory h WHERE h.StudentId = s.StudentId AND h.SessionYear = s.SessionYear)
+          UNION ALL SELECT SessionYear, ClassId, Section, Roll, 0, Outcome, OverrideReason, CreatedAt, DueAtPromotion FROM dbo.StudentHistory WHERE StudentId = @StudentId) y
+    JOIN dbo.Class c ON c.ClassId = y.ClassId ORDER BY y.SessionYear DESC, y.IsCurrent;
+END
+GO
+
+/* ---------- finance reports ---------- */
+CREATE OR ALTER PROCEDURE dbo.usp_Report_IncomeExpense @Year INT AS
+BEGIN
+    SET NOCOUNT ON;
+    ;WITH m AS (SELECT TOP 12 ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS Mo FROM sys.objects)
+    SELECT m.Mo AS [Month],
+           ISNULL((SELECT SUM(Total) FROM dbo.Receipt WHERE IsVoid = 0 AND YEAR(ReceiptDate) = @Year AND MONTH(ReceiptDate) = m.Mo), 0) AS Income,
+           ISNULL((SELECT SUM(e.Amount) FROM dbo.Expense e JOIN dbo.ExpenseCategory c ON c.CategoryId = e.CategoryId AND c.IsSystem = 1
+                   WHERE e.IsVoid = 0 AND YEAR(e.ExpenseDate) = @Year AND MONTH(e.ExpenseDate) = m.Mo), 0) AS Salary,
+           ISNULL((SELECT SUM(e.Amount) FROM dbo.Expense e JOIN dbo.ExpenseCategory c ON c.CategoryId = e.CategoryId AND c.IsSystem = 0
+                   WHERE e.IsVoid = 0 AND YEAR(e.ExpenseDate) = @Year AND MONTH(e.ExpenseDate) = m.Mo), 0) AS OtherExpense
+    FROM m ORDER BY m.Mo;
+    SELECT c.Name AS Category, SUM(e.Amount) AS Amount, COUNT(*) AS Entries
+    FROM dbo.Expense e JOIN dbo.ExpenseCategory c ON c.CategoryId = e.CategoryId
+    WHERE e.IsVoid = 0 AND YEAR(e.ExpenseDate) = @Year GROUP BY c.Name ORDER BY Amount DESC;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Report_Salary @Year INT AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT st.StaffId, st.Name, st.Designation, st.Status, st.Salary, p.PayMonth, p.Net, p.SalaryPaymentId
+    FROM dbo.Staff st LEFT JOIN dbo.SalaryPayment p ON p.StaffId = st.StaffId AND p.PayYear = @Year AND p.IsVoid = 0
+    WHERE st.Status = 'Active' OR p.SalaryPaymentId IS NOT NULL
+    ORDER BY st.StaffId, p.PayMonth;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Report_Waiver @From DATE, @To DATE AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT r.ReceiptNo, r.ReceiptDate, r.StudentId, s.Name AS StudentName, c.Name AS ClassName, s.Section, r.SubTotal, r.Waiver, r.WaiverReason, r.Total, r.CreatedBy
+    FROM dbo.Receipt r JOIN dbo.Student s ON s.StudentId = r.StudentId JOIN dbo.Class c ON c.ClassId = s.ClassId
+    WHERE r.IsVoid = 0 AND r.Waiver > 0 AND CAST(r.ReceiptDate AS DATE) BETWEEN @From AND @To
+    ORDER BY r.ReceiptDate DESC;
+END
+GO
+/* Everything reversed: void receipts, unpaid salaries and void expenses. */
+CREATE OR ALTER PROCEDURE dbo.usp_Report_Void @From DATE, @To DATE AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT * FROM (
+        SELECT 'Receipt' AS Kind, r.ReceiptNo AS Ref, s.Name + ' (' + r.StudentId + ')' AS Party, r.Total AS Amount, CAST(r.ReceiptDate AS DATE) AS EntryDate,
+               r.VoidReason AS Reason, r.VoidBy, r.VoidAt, '/Receipt/' + r.ReceiptNo AS Link, CAST(NULL AS NVARCHAR(250)) AS Detail
+        FROM dbo.Receipt r JOIN dbo.Student s ON s.StudentId = r.StudentId WHERE r.IsVoid = 1
+        UNION ALL
+        SELECT 'Salary', ISNULL(p.ExpenseId, CAST(p.SalaryPaymentId AS VARCHAR(20))), st.Name + ' (' + p.StaffId + ')', p.Net, p.PayDate,
+               p.VoidReason, p.VoidBy, p.VoidAt, '/Admin/Salary/Payslip?id=' + CAST(p.SalaryPaymentId AS VARCHAR(10)),
+               'Salary ' + LEFT(DATENAME(MONTH, DATEFROMPARTS(p.PayYear, p.PayMonth, 1)), 3) + ' ' + CAST(p.PayYear AS VARCHAR(4))
+        FROM dbo.SalaryPayment p JOIN dbo.Staff st ON st.StaffId = p.StaffId WHERE p.IsVoid = 1
+        UNION ALL
+        SELECT 'Expense', e.ExpenseId, c.Name, e.Amount, e.ExpenseDate, e.VoidReason, e.VoidBy, e.VoidAt, NULL, e.Remarks
+        FROM dbo.Expense e JOIN dbo.ExpenseCategory c ON c.CategoryId = e.CategoryId WHERE e.IsVoid = 1 AND e.IsAuto = 0
+    ) x WHERE CAST(x.VoidAt AS DATE) BETWEEN @From AND @To
+    ORDER BY x.VoidAt DESC;
+END
+GO
+/* Extra dashboard figures: spending, salary status and today's attendance. */
+CREATE OR ALTER PROCEDURE dbo.usp_Dashboard_Accounts AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @t DATE = CAST(GETDATE() AS DATE), @y INT = (SELECT CurrentYear FROM dbo.School WHERE SchoolId = 1);
+    DECLARE @pm DATE = DATEADD(MONTH, -1, DATEFROMPARTS(YEAR(@t), MONTH(@t), 1));      -- salary of last month is paid in this month
+    SELECT ISNULL((SELECT SUM(Amount) FROM dbo.Expense WHERE IsVoid = 0 AND YEAR(ExpenseDate) = YEAR(@t) AND MONTH(ExpenseDate) = MONTH(@t)), 0) AS MonthExpense,
+           ISNULL((SELECT SUM(Amount) FROM dbo.Expense WHERE IsVoid = 0 AND YEAR(ExpenseDate) = @y), 0) AS YearExpense,
+           YEAR(@pm) AS SalaryYear, MONTH(@pm) AS SalaryMonth,
+           (SELECT COUNT(*) FROM dbo.Staff st WHERE st.Status = 'Active' AND ISNULL(st.JoinDate, '19000101') <= EOMONTH(@pm)
+              AND NOT EXISTS (SELECT 1 FROM dbo.SalaryPayment p WHERE p.StaffId = st.StaffId AND p.PayYear = YEAR(@pm) AND p.PayMonth = MONTH(@pm) AND p.IsVoid = 0)) AS SalaryUnpaid,
+           dbo.fn_OffReason(@t) AS TodayOff,
+           (SELECT COUNT(*) FROM dbo.StudentAttendance WHERE AttDate = @t AND Status IN ('P','L')) AS StudentsPresent,
+           (SELECT COUNT(*) FROM dbo.StudentAttendance WHERE AttDate = @t) AS StudentsMarked,
+           (SELECT COUNT(*) FROM dbo.StaffAttendance WHERE AttDate = @t AND Status IN ('P','L')) AS StaffPresent,
+           (SELECT TOP 1 Title FROM dbo.Holiday WHERE HolidayDate > @t ORDER BY HolidayDate) AS NextHoliday,
+           (SELECT TOP 1 HolidayDate FROM dbo.Holiday WHERE HolidayDate > @t ORDER BY HolidayDate) AS NextHolidayDate;
+END
+GO
+
+/* ---------- fee configuration (template: Class-wise Default / Class + Category / By Category) ---------- */
+CREATE OR ALTER PROCEDURE dbo.usp_StudentCategory_List AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT c.CategoryId, c.Name, c.SortOrder, (SELECT COUNT(*) FROM dbo.Student s WHERE s.CategoryId = c.CategoryId AND s.Status = 'Active') AS Students
+    FROM dbo.StudentCategory c ORDER BY c.SortOrder, c.CategoryId;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_StudentCategory_Save @CategoryId INT = NULL, @Name NVARCHAR(40) AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @Name = LTRIM(RTRIM(@Name));
+    IF ISNULL(@Name, '') = '' THROW 50060, 'Enter a category name.', 1;
+    IF EXISTS (SELECT 1 FROM dbo.StudentCategory WHERE Name = @Name AND CategoryId <> ISNULL(@CategoryId, 0)) THROW 50061, 'This category already exists.', 1;
+    IF @CategoryId IS NULL INSERT dbo.StudentCategory (Name, SortOrder) VALUES (@Name, (SELECT ISNULL(MAX(SortOrder), 0) + 1 FROM dbo.StudentCategory));
+    ELSE UPDATE dbo.StudentCategory SET Name = @Name WHERE CategoryId = @CategoryId;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_StudentCategory_Delete @CategoryId INT AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (SELECT 1 FROM dbo.Student WHERE CategoryId = @CategoryId) THROW 50062, 'Students are in this category. Move them to another category first.', 1;
+    IF (SELECT MIN(SortOrder) FROM dbo.StudentCategory) = (SELECT SortOrder FROM dbo.StudentCategory WHERE CategoryId = @CategoryId)
+        THROW 50063, 'The first (default) category cannot be removed.', 1;
+    DELETE dbo.CategoryFee WHERE CategoryId = @CategoryId;
+    DELETE dbo.StudentCategory WHERE CategoryId = @CategoryId;
+END
+GO
+/* All rules in one list: Scope class / category / classcat */
+CREATE OR ALTER PROCEDURE dbo.usp_FeeRule_List AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT 'class' AS Scope, FeeHeadId, ClassId, CAST(NULL AS INT) AS CategoryId, FeeMonth, Amount FROM dbo.ClassFee
+    UNION ALL
+    SELECT CASE WHEN ClassId IS NULL THEN 'category' ELSE 'classcat' END, FeeHeadId, ClassId, CategoryId, FeeMonth, Amount FROM dbo.CategoryFee;
+END
+GO
+/* Replaces every rule with @Rules (Amount NULL = no rule), then re-prices unpaid charges of all active students. */
+CREATE OR ALTER PROCEDURE dbo.usp_FeeRule_SaveAll @Rules dbo.FeeRuleList READONLY AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    IF EXISTS (SELECT 1 FROM @Rules WHERE Amount < 0) THROW 50064, 'Amounts cannot be negative.', 1;
+    BEGIN TRAN;
+    DELETE dbo.ClassFee;
+    INSERT dbo.ClassFee (ClassId, FeeHeadId, FeeMonth, Amount)
+    SELECT r.ClassId, r.FeeHeadId, r.FeeMonth, r.Amount FROM @Rules r JOIN dbo.Class c ON c.ClassId = r.ClassId JOIN dbo.FeeHead h ON h.FeeHeadId = r.FeeHeadId
+    WHERE r.Scope = 'class' AND r.Amount > 0;
+    DELETE dbo.CategoryFee;
+    INSERT dbo.CategoryFee (FeeHeadId, CategoryId, ClassId, FeeMonth, Amount)
+    SELECT r.FeeHeadId, r.CategoryId, CASE WHEN r.Scope = 'classcat' THEN r.ClassId END, r.FeeMonth, r.Amount
+    FROM @Rules r JOIN dbo.StudentCategory c ON c.CategoryId = r.CategoryId JOIN dbo.FeeHead h ON h.FeeHeadId = r.FeeHeadId
+    WHERE r.Scope IN ('category', 'classcat') AND r.Amount IS NOT NULL AND (r.Scope = 'category' OR r.ClassId IS NOT NULL);
+    COMMIT;
+    EXEC dbo.usp_Fee_EnsureAll;
+END
+GO
+/* Effective fee structure of one student: every non-adhoc head (periodic: per charge month) with amount and source */
+CREATE OR ALTER PROCEDURE dbo.usp_Student_FeeStructure @StudentId VARCHAR(10) AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @classId INT, @catId INT;
+    SELECT @classId = ClassId, @catId = CategoryId FROM dbo.Student WHERE StudentId = @StudentId;
+    SELECT h.FeeHeadId, h.Code, h.Name, h.FeeType, m.FeeMonth, ISNULL(r.Amount, 0) AS Amount, ISNULL(r.Source, 'Not set') AS Source,
+           ISNULL(b.Amount, 0) AS BaseAmount, ISNULL(b.Source, 'Not set') AS BaseSource,
+           o.Amount AS Override
+    FROM dbo.FeeHead h
+    CROSS APPLY (SELECT CAST(NULL AS TINYINT) AS FeeMonth WHERE h.FeeType <> 'Periodic'
+                 UNION ALL SELECT FeeMonth FROM dbo.FeeHeadMonth WHERE FeeHeadId = h.FeeHeadId AND h.FeeType = 'Periodic') m
+    OUTER APPLY dbo.fn_FeeResolve(h.FeeHeadId, @StudentId, @classId, @catId, m.FeeMonth) r
+    OUTER APPLY dbo.fn_FeeResolve(h.FeeHeadId, NULL, @classId, @catId, m.FeeMonth) b
+    LEFT JOIN dbo.StudentFeeOverride o ON o.StudentId = @StudentId AND o.FeeHeadId = h.FeeHeadId
+    WHERE h.FeeType <> 'Adhoc' AND h.IsActive = 1
+    ORDER BY h.SortOrder, h.FeeHeadId, m.FeeMonth;
+END
+GO
+/* Next free Student ID of every class for the current and next session (year + 2-digit class order + serial) */
+CREATE OR ALTER PROCEDURE dbo.usp_Student_NextIds AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @y INT = (SELECT CurrentYear FROM dbo.School WHERE SchoolId = 1);
+    SELECT c.ClassId, y.Yr AS SessionYear,
+           p.Prefix + RIGHT('0' + CAST(ISNULL((SELECT MAX(CAST(RIGHT(s.StudentId, LEN(s.StudentId) - 6) AS INT)) FROM dbo.Student s WHERE s.StudentId LIKE p.Prefix + '%' AND LEN(s.StudentId) > 6), 0) + 1 AS VARCHAR(4)), 2) AS NextId
+    FROM dbo.Class c CROSS JOIN (VALUES (@y), (@y + 1)) y(Yr)
+    CROSS APPLY (SELECT CAST(y.Yr AS VARCHAR(4)) + RIGHT('0' + CAST(c.SortOrder AS VARCHAR(2)), 2) AS Prefix) p;
+    /* next free roll of every class-section and session */
+    SELECT c.ClassId, sec.Section, y.Yr AS SessionYear,
+           ISNULL((SELECT MAX(s.Roll) FROM dbo.Student s WHERE s.ClassId = c.ClassId AND s.Section = sec.Section AND s.SessionYear = y.Yr AND s.Status = 'Active'), 0) + 1 AS NextRoll
+    FROM dbo.Class c CROSS JOIN (VALUES ('A'), ('B')) sec(Section) CROSS JOIN (VALUES (@y), (@y + 1)) y(Yr);
+END
+GO
+/* Light student list for search pickers */
+CREATE OR ALTER PROCEDURE dbo.usp_Student_Pick AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT s.StudentId, s.Name, c.Name AS ClassName, s.Section, s.Roll, s.Phone, s.Status, s.PhotoPath, s.SessionYear
+    FROM dbo.Student s JOIN dbo.Class c ON c.ClassId = s.ClassId ORDER BY c.SortOrder, s.Section, s.Roll;
+END
+GO

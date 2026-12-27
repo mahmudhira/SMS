@@ -1,0 +1,40 @@
+@page
+@model SmsWeb.Pages.Student.ResultsModel
+@{ ViewData["Title"] = "My Results"; ViewData["Page"] = "results"; var sel = Model.Published.FirstOrDefault(x => x.T.TermId.ToString() == Model.TermId); }
+<div class="page-head mt-2">
+  <div><h2>My Results</h2><p>Your exam results and result cards. A result appears here once the school publishes it.</p></div>
+  <button class="btn btn-primary no-print" data-print @(sel.R == null && Model.TermId != "all" ? "disabled" : "")><i class="bi bi-printer me-1"></i>Print / Save PDF</button>
+</div>
+<div class="row g-3 mb-3 no-print">
+  @foreach (var t in Model.AllTerms)
+  {
+    var p = Model.Published.FirstOrDefault(x => x.T.TermId == t.TermId);
+    if (p.R == null)
+    {
+      <div class="col-sm-6 col-xl-3"><div class="card h-100 opacity-75"><div class="card-body">
+        <div class="d-flex align-items-center mb-1"><span class="fw-semi">@t.Name</span><span class="ms-auto">@Ui.Badge("Not published", "secondary")</span></div>
+        <div class="small text-muted"><i class="bi bi-hourglass-split me-1"></i>@(t.ExamDate > DateTime.Today ? "Exam on " + Fmt.Date(t.ExamDate) : "Result will be published soon")</div></div></div></div>
+      continue;
+    }
+    var r = p.R;
+    <div class="col-sm-6 col-xl-3"><a href="?termId=@t.TermId" class="card h-100 text-decoration-none text-body term-tile @(Model.TermId == t.TermId.ToString() ? "border-primary shadow-sm" : "")"><div class="card-body">
+      <div class="d-flex align-items-center mb-2"><span class="fw-semi">@t.Name</span><span class="ms-auto">@Ui.Status(r.Status)</span></div>
+      <div class="d-flex align-items-end gap-3"><div><div class="small text-muted">GPA</div><div class="fs-3 fw-bold lh-1">@(r.Gpa?.ToString("0.00") ?? "—")</div></div>
+        <div><div class="small text-muted">Grade</div><div class="fs-5 fw-bold">@r.Grade</div></div>
+        <div class="ms-auto text-end"><div class="small text-muted">Position</div><div class="fw-semi">@(r.ClassPos?.ToString() ?? "—") <span class="small text-muted">of @Model.ClassSize</span></div></div></div>
+      <div class="small text-muted mt-2">@r.Total.ToString("0.##") / @r.Full.ToString("0") marks · @r.Pct.ToString("0.0")%</div>
+    </div></a></div>
+  }
+  @if (Model.Published.Count > 1)
+  {
+    <div class="col-sm-6 col-xl-3"><a href="?termId=all" class="card h-100 text-decoration-none text-body term-tile @(Model.TermId == "all" ? "border-primary shadow-sm" : "")"><div class="card-body">
+      <div class="fw-semi mb-2"><i class="bi bi-graph-up-arrow me-1"></i>Progress Report</div><div class="small text-muted">All published exams side by side</div>
+      <div class="d-flex gap-1 mt-2 flex-wrap">@foreach (var x in Model.Published) { <span class="badge bs-info fw-normal">@x.T.Name.Split(" (")[0]: @(x.R.Gpa?.ToString("0.00") ?? "—")</span> }</div>
+    </div></a></div>
+  }
+</div>
+<div style="overflow-x:auto">
+@if (Model.TermId == "all" && Model.Published.Count > 0) { <partial name="_ProgressCard" model="(Model.Published, Model.School)" /> }
+else if (sel.R != null) { <partial name="_ResultCard" model="(sel.R, sel.T, Model.School)" /> }
+else { <div class="card"><div class="card-body text-center text-muted py-5"><i class="bi bi-hourglass-split fs-2 d-block mb-2"></i>No result has been published yet.</div></div> }
+</div>

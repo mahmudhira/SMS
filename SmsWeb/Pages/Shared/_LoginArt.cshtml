@@ -1,0 +1,23 @@
+@{ var school = ViewData["School"] as School ?? new School(); var student = ViewData["Kind"] as string == "student"; }
+<div class="login-art">
+  <div class="d-flex align-items-center gap-2">@Ui.Logo(Url.Content("~/"), 52)<div><div class="fw-bold">Olympious</div><small class="opacity-75">High School</small></div></div>
+  <div>
+    @if (student)
+    {
+      <h1 class="mb-3">Your fees &amp; results,<br>in one place.</h1>
+      <p class="opacity-75 mb-4" style="max-width:420px">See what is due, download receipts and check your exam results and result cards.</p>
+      <div class="login-feature"><i class="bi bi-journal-text"></i><div><div class="fw-semi">My fees</div><small class="opacity-75">Month-wise dues, paid fees and advance.</small></div></div>
+      <div class="login-feature"><i class="bi bi-receipt"></i><div><div class="fw-semi">Payment history</div><small class="opacity-75">Every receipt, ready to print.</small></div></div>
+      <div class="login-feature"><i class="bi bi-award"></i><div><div class="fw-semi">My results</div><small class="opacity-75">Published result cards with GPA and position.</small></div></div>
+    }
+    else
+    {
+      <h1 class="mb-3">School management,<br>simplified.</h1>
+      <p class="opacity-75 mb-4" style="max-width:420px">Collect fees at the counter, manage students and staff, enter marks and print result cards.</p>
+      <div class="login-feature"><i class="bi bi-cash-coin"></i><div><div class="fw-semi">Fast cash counter</div><small class="opacity-75">Search by ID, see dues and print a receipt in seconds.</small></div></div>
+      <div class="login-feature"><i class="bi bi-pencil-square"></i><div><div class="fw-semi">Exams &amp; results</div><small class="opacity-75">Subject teachers enter marks; GPA and positions are automatic.</small></div></div>
+      <div class="login-feature"><i class="bi bi-graph-up"></i><div><div class="fw-semi">Live reports</div><small class="opacity-75">Collection, due list and class-wise summaries.</small></div></div>
+    }
+  </div>
+  <small class="opacity-50">© @school.CurrentYear @school.Name</small>
+</div>

@@ -1,0 +1,213 @@
+@page
+@model SmsWeb.Pages.Admin.Fees.ClassFeesModel
+@{ ViewData["Title"] = "Fee Configuration"; ViewData["Crumb"] = "Fees Setup"; }
+<div class="page-head">
+  <div><h2>Fee Configuration</h2><p>Class-wise default amounts, with Category and Class + Category overrides. Periodic fees can differ by month.</p></div>
+  <form method="post" id="saveForm" class="d-flex gap-2"><input type="hidden" name="rulesJson" id="rulesJson"><input type="hidden" name="tab" id="tabName">
+    <button class="btn btn-light" type="button" id="btnDiscard"><i class="bi bi-arrow-counterclockwise me-1"></i>Discard</button><button class="btn btn-primary" type="submit" id="btnSave"><i class="bi bi-save me-1"></i>Save All Changes</button></form>
+</div>
+
+<div class="alert d-flex flex-wrap align-items-center gap-3 border-0" style="background:#EEF2FF">
+  <i class="bi bi-diagram-3 fs-4 text-primary"></i>
+  <div><div class="fw-semi text-primary">How the amount is resolved</div><div class="small text-muted">The most specific rule wins. A blank override cell inherits from the next level.</div></div>
+  <div class="priority-chain ms-lg-auto">
+    <span class="pc bs-violet">Student</span><i class="bi bi-chevron-right"></i>
+    <span class="pc bs-info">Class + Category</span><i class="bi bi-chevron-right"></i>
+    <span class="pc bs-primary">Category</span><i class="bi bi-chevron-right"></i>
+    <span class="pc bs-teal">Class Default</span>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header p-0 px-2">
+    <ul class="nav nav-tabs-line">
+      <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tDef" type="button"><i class="bi bi-grid-3x3 me-1"></i>Class-wise Default</button></li>
+      <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tCC" type="button"><i class="bi bi-intersect me-1"></i>Class + Category <span class="badge bs-info ms-1" id="ccCount"></span></button></li>
+      <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tCat" type="button"><i class="bi bi-tags me-1"></i>By Category</button></li>
+      <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tPrev" type="button"><i class="bi bi-eye me-1"></i>Effective Preview</button></li>
+    </ul>
+  </div>
+  <div class="tab-content">
+    <div class="tab-pane fade show active" id="tDef">
+      <div class="p-3 border-bottom d-flex flex-wrap gap-2 align-items-center">
+        <span class="small fw-semi">Copy amounts from</span>
+        <select class="form-select form-select-sm w-auto" id="cpFrom"></select>
+        <span class="small">to</span>
+        <select class="form-select form-select-sm w-auto" id="cpTo"></select>
+        <button class="btn btn-sm btn-soft" id="btnCopy" type="button"><i class="bi bi-copy me-1"></i>Copy</button>
+        <span class="small text-muted ms-auto"><i class="bi bi-info-circle"></i> Blank = not charged for that class · <span class="badge bs-violet">Jan</span> rows are periodic month-wise amounts</span>
+      </div>
+      <div class="table-responsive"><table class="table table-sm matrix table-sticky-first mb-0" id="defMatrix"></table></div>
+    </div>
+    <div class="tab-pane fade" id="tCC">
+      <div class="p-3 border-bottom"><div class="d-flex flex-wrap gap-2 align-items-center">
+        <span class="small fw-semi me-1">Category:</span><div class="d-flex flex-wrap gap-1" id="ccCats"></div>
+        <span class="small text-muted ms-auto"><i class="bi bi-info-circle"></i> Grey value = inherited (Category or Class Default). Type to override for this class only.</span>
+      </div></div>
+      <div class="table-responsive"><table class="table table-sm matrix table-sticky-first mb-0" id="ccMatrix"></table></div>
+      <div class="p-3 border-top">
+        <div class="small-caps mb-2">All Class + Category rules</div>
+        <div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>Class</th><th>Category</th><th>Component</th><th>Month</th><th class="amt">Amount</th><th class="amt">Class Default</th><th></th></tr></thead><tbody id="ccList"></tbody></table></div>
+      </div>
+    </div>
+    <div class="tab-pane fade" id="tCat">
+      <div class="p-3 border-bottom small text-muted"><i class="bi bi-info-circle"></i> A category amount applies to <b>every class</b> (e.g. Staff Child tuition ৳500). Leave blank to use each class's default.</div>
+      <div class="table-responsive"><table class="table table-sm matrix table-sticky-first mb-0" id="catMatrix"></table></div>
+    </div>
+    <div class="tab-pane fade" id="tPrev">
+      <div class="p-3 border-bottom"><div class="row g-2">
+        <div class="col-md-3"><label class="form-label">Class</label><select class="form-select" id="pvClass"></select></div>
+        <div class="col-md-3"><label class="form-label">Category</label><select class="form-select" id="pvCat"></select></div>
+        <div class="col-md-6 d-flex align-items-end"><span class="small text-muted">Amount a student of this class &amp; category will be charged (unsaved edits included).</span></div>
+      </div></div>
+      <div class="table-responsive"><table class="table mb-0"><thead><tr><th>Component</th><th>Type</th><th>Charge Month</th><th class="amt">Effective Amount</th><th>Applied Rule</th></tr></thead><tbody id="pvBody"></tbody><tfoot id="pvFoot"></tfoot></table></div>
+    </div>
+  </div>
+</div>
+
+@section Scripts {
+<script>
+$(function () {
+  const D = {
+    classes: @Json.Serialize(Model.Classes.Select(c => new { id = c.ClassId, name = c.Name })),
+    cats: @Json.Serialize(Model.Categories.Select(c => new { id = c.CategoryId, name = c.Name })),
+    heads: @Json.Serialize(Model.Heads.Select(h => new { id = h.FeeHeadId, name = h.Name, type = h.TypeKey, months = h.Months })),
+    rules: @Json.Serialize(Model.Rules),
+    classMonths: @Json.Serialize(Model.ClassMonths)
+  };
+  const mShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const mLong = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const typeMeta = { onetime: ['One-time', 'primary'], monthly: ['Monthly', 'teal'], periodic: ['Periodic', 'violet'], adhoc: ['Adhoc', 'warning'] };
+  const badge = (t, tone) => `<span class="badge bs-${tone}">${App.esc(t)}</span>`;
+  const typeBadge = t => badge(typeMeta[t][0], typeMeta[t][1]);
+  const srcTone = { 'Class + Category': 'info', Category: 'primary', 'Class Default': 'teal', 'Not set': 'danger' };
+  const clsName = id => (D.classes.find(c => c.id === id) || {}).name || '';
+  const catName = id => (D.cats.find(c => c.id === id) || {}).name || '';
+  const general = D.cats[0];                                        // first category = default (no category rules column)
+  const clone = a => JSON.parse(JSON.stringify(a));
+  // key: class → classId, category → categoryId, classcat → "classId|categoryId"
+  const toRule = r => ({ scope: r.scope, head: r.feeHeadId, key: r.scope === 'class' ? String(r.classId) : r.scope === 'category' ? String(r.categoryId) : r.classId + '|' + r.categoryId, month: r.feeMonth, amount: r.amount });
+  let saved = D.rules.map(toRule), rules = clone(saved), dirty = false;
+  let ccCat = (D.cats.find(c => c.id !== general.id) || general).id;
+
+  const rowDefs = () => D.heads.flatMap(c => c.type === 'periodic' ? (c.months || []).map((m, i) => ({ c, month: m, first: i === 0 })) : [{ c, month: null, first: true }]);
+  const find = (head, scope, key, month) => rules.find(r => r.head === head && r.scope === scope && r.key === key && r.month === month);
+  const setRule = (head, scope, key, month, val) => {
+    const r = find(head, scope, key, month);
+    if (val === '' || val === null || val === undefined) { if (r) rules.splice(rules.indexOf(r), 1); }
+    else if (r) r.amount = +val; else rules.push({ scope, head, key, month, amount: +val });
+    dirty = true;
+  };
+  const amountOf = (head, scope, key, month) => { const r = find(head, scope, key, month); return r ? r.amount : undefined; };
+  const lookup = (head, scope, key, month) => month !== null ? (amountOf(head, scope, key, month) ?? amountOf(head, scope, key, null)) : amountOf(head, scope, key, null);
+  const inherited = (head, month, cls, cat) => {
+    const a = lookup(head, 'category', String(cat), month); if (a !== undefined) return { amount: a, src: 'Category' };
+    const b = lookup(head, 'class', String(cls), month); return { amount: b === undefined ? 0 : b, src: 'Class' };
+  };
+  const resolve = (head, cls, cat, month) => {
+    let a;
+    if ((a = lookup(head, 'classcat', cls + '|' + cat, month)) !== undefined) return { amount: a, source: 'Class + Category' };
+    if ((a = lookup(head, 'category', String(cat), month)) !== undefined) return { amount: a, source: 'Category' };
+    if ((a = lookup(head, 'class', String(cls), month)) !== undefined) return { amount: a, source: 'Class Default' };
+    return { amount: 0, source: 'Not set' };
+  };
+  const input = (rd, scope, key, val, ph) => `<input type="number" min="0" class="form-control form-control-sm d-inline-block cell ${val === undefined ? 'inherit' : ''}" data-head="${rd.c.id}" data-scope="${scope}" data-key="${key}" data-month="${rd.month === null ? '' : rd.month}" value="${val === undefined ? '' : val}" placeholder="${ph === undefined ? '' : ph}">`;
+  const rowLabel = rd => `<td class="text-nowrap">${rd.first ? `<div class="fw-semi">${App.esc(rd.c.name)}</div>` : ''}<div class="d-flex align-items-center gap-1 ${rd.first ? '' : 'ps-2'}">${rd.month !== null ? `<span class="badge bs-violet">${mShort[rd.month - 1]}</span>` : ''}${rd.first ? typeBadge(rd.c.type) : ''}</div></td>`;
+  const rowBtns = (rd, scope) => `<td class="text-end text-nowrap"><button type="button" class="btn btn-light btn-xs fill" data-head="${rd.c.id}" data-month="${rd.month === null ? '' : rd.month}" data-scope="${scope}" title="Fill whole row"><i class="bi bi-arrow-right-square"></i></button> <button type="button" class="btn btn-light btn-xs clr" data-head="${rd.c.id}" data-month="${rd.month === null ? '' : rd.month}" data-scope="${scope}" title="Clear row"><i class="bi bi-eraser"></i></button></td>`;
+  const sep = (rd, i) => rd.first && i ? 'border-top border-2' : '';
+
+  function renderDef() {
+    const head = `<thead><tr><th>Component</th>${D.classes.map(k => `<th class="amt">${App.esc(k.name)}</th>`).join('')}<th class="text-end">Row</th></tr></thead>`;
+    const body = rowDefs().map((rd, i) => `<tr class="${sep(rd, i)}">${rowLabel(rd)}${D.classes.map(k => `<td class="amt">${input(rd, 'class', String(k.id), amountOf(rd.c.id, 'class', String(k.id), rd.month), '—')}</td>`).join('')}${rowBtns(rd, 'class')}</tr>`).join('');
+    $('#defMatrix').html(head + '<tbody>' + body + '</tbody>');
+  }
+  function renderCat() {
+    const cats = D.cats.filter(c => c.id !== general.id);
+    const head = `<thead><tr><th>Component</th>${cats.map(k => `<th class="amt">${App.esc(k.name)}</th>`).join('')}<th class="text-end">Row</th></tr></thead>`;
+    const body = rowDefs().map((rd, i) => `<tr class="${sep(rd, i)}">${rowLabel(rd)}${cats.map(k => `<td class="amt">${input(rd, 'category', String(k.id), amountOf(rd.c.id, 'category', String(k.id), rd.month), 'class')}</td>`).join('')}${rowBtns(rd, 'category')}</tr>`).join('');
+    $('#catMatrix').html(head + '<tbody>' + body + '</tbody>');
+  }
+  function renderCC() {
+    const cc = rules.filter(r => r.scope === 'classcat');
+    $('#ccCats').html(D.cats.map(c => { const n = cc.filter(r => +r.key.split('|')[1] === c.id).length; return `<button type="button" class="btn btn-sm ${c.id === ccCat ? 'btn-primary' : 'btn-light'} ccCat" data-cat="${c.id}">${App.esc(c.name)}${n ? ` <span class="badge ${c.id === ccCat ? 'bg-white text-primary' : 'bs-info'}">${n}</span>` : ''}</button>`; }).join(''));
+    const head = `<thead><tr><th>Component <span class="fw-normal text-lowercase">· ${App.esc(catName(ccCat))}</span></th>${D.classes.map(k => `<th class="amt">${App.esc(k.name)}</th>`).join('')}<th class="text-end">Row</th></tr></thead>`;
+    const body = rowDefs().map((rd, i) => `<tr class="${sep(rd, i)}">${rowLabel(rd)}${D.classes.map(k => {
+      const key = k.id + '|' + ccCat, inh = inherited(rd.c.id, rd.month, k.id, ccCat);
+      return `<td class="amt">${input(rd, 'classcat', key, amountOf(rd.c.id, 'classcat', key, rd.month), inh.amount)}</td>`;
+    }).join('')}${rowBtns(rd, 'classcat')}</tr>`).join('');
+    $('#ccMatrix').html(head + '<tbody>' + body + '</tbody>');
+    renderCCList();
+  }
+  function renderCCList() {
+    const cc = rules.filter(r => r.scope === 'classcat');
+    $('#ccCount').text(cc.length || '');
+    const order = id => D.classes.findIndex(c => c.id === id);
+    $('#ccList').html(cc.slice().sort((x, y) => order(+x.key.split('|')[0]) - order(+y.key.split('|')[0])).map(r => {
+      const [cl, ca] = r.key.split('|').map(Number), c = D.heads.find(h => h.id === r.head), def = lookup(r.head, 'class', String(cl), r.month);
+      return c ? `<tr><td>${App.esc(clsName(cl))}</td><td>${badge(catName(ca), 'info')}</td><td>${App.esc(c.name)}</td><td>${r.month === null ? '<span class="text-muted">All</span>' : `<span class="badge bs-violet">${mShort[r.month - 1]}</span>`}</td><td class="amt fw-semi">${App.money(r.amount)}</td><td class="amt text-muted">${def === undefined ? '—' : App.money(def)}</td>
+        <td class="text-end"><button type="button" class="btn btn-light btn-xs text-danger ccDel" data-head="${r.head}" data-key="${r.key}" data-month="${r.month === null ? '' : r.month}"><i class="bi bi-trash"></i></button></td></tr>` : '';
+    }).join('') || '<tr><td colspan="7" class="text-center text-muted py-3">No Class + Category rules yet. Pick a category above and type an amount in any class column.</td></tr>');
+  }
+  function renderPreview() {
+    const cls = +$('#pvClass').val(), cat = +$('#pvCat').val();
+    let pm = D.classMonths.filter(x => x.classId === cls).length || 12, total = 0;
+    $('#pvBody').html(rowDefs().map(rd => {
+      const r = resolve(rd.c.id, cls, cat, rd.month), times = rd.c.type === 'monthly' ? pm : 1;
+      total += r.amount * times;
+      return `<tr><td class="fw-semi">${rd.first ? App.esc(rd.c.name) : ''}</td><td>${rd.first ? typeBadge(rd.c.type) : ''}</td>
+        <td>${rd.month !== null ? `<span class="badge bs-violet">${mLong[rd.month - 1]}</span>` : rd.c.type === 'monthly' ? `<span class="small text-muted">× ${times} payable months</span>` : '<span class="small text-muted">On admission</span>'}</td>
+        <td class="amt fw-bold">${App.money(r.amount)}</td><td>${badge(r.source, srcTone[r.source] || 'secondary')}</td></tr>`;
+    }).join(''));
+    $('#pvFoot').html(`<tr><th colspan="3">Estimated yearly total (excluding adhoc)</th><th class="amt">${App.money(total)}</th><th></th></tr>`);
+  }
+  const renderAll = () => { renderDef(); renderCat(); renderCC(); renderPreview(); };
+
+  const opts = list => list.map(x => `<option value="${x.id}">${App.esc(x.name)}</option>`).join('');
+  $('#cpFrom,#pvClass,#cpTo').html(opts(D.classes));
+  if (D.classes.length > 1) $('#cpTo').val(D.classes[1].id);
+  $('#pvCat').html(opts(D.cats));
+  renderAll();
+
+  $(document).on('input', '.cell', function () {
+    const $t = $(this), m = $t.data('month');
+    setRule(+$t.data('head'), $t.data('scope'), String($t.data('key')), m === '' ? null : +m, this.value);
+    $t.addClass('changed').toggleClass('inherit', this.value === '');
+    renderPreview();
+  });
+  $(document).on('change', '.cell', function () { if ($(this).data('scope') === 'classcat') renderCCList(); else renderCC(); });
+  const keysFor = scope => scope === 'class' ? D.classes.map(k => String(k.id)) : scope === 'category' ? D.cats.filter(c => c.id !== general.id).map(c => String(c.id)) : D.classes.map(k => k.id + '|' + ccCat);
+  $(document).on('click', '.fill', function () {
+    const head = +$(this).data('head'), m = $(this).data('month'), month = m === '' ? null : +m, scope = $(this).data('scope'), h = D.heads.find(x => x.id === head);
+    Swal.fire({ title: 'Fill row', text: `${h.name}${month !== null ? ' – ' + mLong[month - 1] : ''}: same amount for every column`, input: 'number', inputAttributes: { min: 0 }, showCancelButton: true, confirmButtonColor: '#1E3A8A' }).then(r => {
+      if (!r.isConfirmed || r.value === '') return;
+      keysFor(scope).forEach(k => setRule(head, scope, k, month, r.value));
+      renderAll(); App.toast('Row filled');
+    });
+  });
+  $(document).on('click', '.clr', function () { const m = $(this).data('month'); keysFor($(this).data('scope')).forEach(k => setRule(+$(this).data('head'), $(this).data('scope'), k, m === '' ? null : +m, '')); renderAll(); });
+  $(document).on('click', '.ccCat', function () { ccCat = +$(this).data('cat'); renderCC(); });
+  $(document).on('click', '.ccDel', function () { const m = $(this).data('month'); setRule(+$(this).data('head'), 'classcat', String($(this).data('key')), m === '' ? null : +m, ''); renderAll(); });
+  $('#btnCopy').on('click', () => {
+    const f = $('#cpFrom').val(), t = $('#cpTo').val();
+    if (f === t) return App.toast('Choose two different classes', 'warning');
+    rowDefs().forEach(rd => { const v = amountOf(rd.c.id, 'class', f, rd.month); setRule(rd.c.id, 'class', t, rd.month, v === undefined ? '' : v); });
+    renderAll(); App.toast(`Copied ${clsName(+f)} → ${clsName(+t)}`);
+  });
+  $('#pvClass,#pvCat').on('change', renderPreview);
+  $('#btnDiscard').on('click', () => { rules = clone(saved); dirty = false; renderAll(); App.toast('Changes discarded', 'info'); });
+  $('#saveForm').on('submit', function () {
+    const out = rules.map(r => {
+      const o = { scope: r.scope, feeHeadId: r.head, classId: null, categoryId: null, feeMonth: r.month, amount: r.amount };
+      if (r.scope === 'class') o.classId = +r.key; else if (r.scope === 'category') o.categoryId = +r.key; else { const [a, b] = r.key.split('|'); o.classId = +a; o.categoryId = +b; }
+      return o;
+    });
+    $('#rulesJson').val(JSON.stringify(out));
+    $('#tabName').val(($('.nav-tabs-line .nav-link.active').data('bs-target') || '').replace('#', ''));
+    dirty = false;
+    $('#btnSave').prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Saving…');
+  });
+  if (location.hash) { const b = document.querySelector(`[data-bs-target="${location.hash}"]`); if (b) bootstrap.Tab.getOrCreateInstance(b).show(); }
+  window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+});
+</script>
+}

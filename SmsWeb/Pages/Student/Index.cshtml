@@ -1,0 +1,38 @@
+@page
+@model SmsWeb.Pages.Student.IndexModel
+@{ ViewData["Title"] = "Dashboard"; ViewData["Page"] = "home"; var s = Model.Me; }
+<div class="page-head mt-2">
+  <div class="d-flex align-items-center gap-3">@Ui.Avatar(s.Name, 56)<div><h2 class="mb-0">Hello, @s.Name.Split(' ')[0]!</h2><p class="mb-0"><span class="mono">@s.StudentId</span> · @s.ClassName – @s.Section · Roll @s.Roll · Session @s.SessionYear</p></div></div>
+</div>
+<div class="row g-3 mb-3">
+  @Ui.Kpi("bi-journal-text", "blue", "Total Payable", Fmt.Money(Model.Sum.Payable), "up to this month")
+  @Ui.Kpi("bi-check2-circle", "green", "Total Paid", Fmt.Money(Model.Sum.Paid))
+  @Ui.Kpi("bi-exclamation-circle", "red", "Due", Fmt.Money(Model.Sum.Due))
+  @Ui.Kpi("bi-receipt", "teal", "Receipts", Model.Recent.Count(r => !r.IsVoid).ToString())
+</div>
+@if (Model.Latest is { } lr)
+{
+  <a href="/Student/Results?termId=@lr.T.TermId" class="card mb-3 text-decoration-none term-tile"><div class="card-body d-flex flex-wrap align-items-center gap-3">
+    <div class="kpi-icon ic-violet"><i class="bi bi-award"></i></div>
+    <div><div class="small text-muted">Latest result · @lr.T.Name</div><div class="fw-bold fs-5 text-body">GPA @(lr.R.Gpa?.ToString("0.00") ?? "—") · @lr.R.Grade @Ui.Status(lr.R.Status)</div></div>
+    <div class="text-body"><div class="small text-muted">Position</div><div class="fw-semi">@(lr.R.ClassPos?.ToString() ?? "—")</div></div>
+    <span class="ms-auto btn btn-outline-primary btn-sm"><i class="bi bi-postcard me-1"></i>View result card</span>
+  </div></a>
+}
+<div class="row g-3">
+  <div class="col-lg-6"><div class="card h-100">
+    <div class="card-header"><h5><i class="bi bi-hourglass-split me-1 text-danger"></i>Pending dues</h5><a href="/Student/Fees" class="ms-auto small">All fees</a></div>
+    <ul class="list-group list-group-flush">
+      @foreach (var d in Model.Dues.Take(6)) { <li class="list-group-item d-flex align-items-center"><div><div class="fw-semi">@d.FeeHead</div><small class="text-muted">@d.Period</small></div><span class="ms-auto fw-semi text-danger">@Fmt.Money(d.Balance)</span></li> }
+      @if (Model.Dues.Count > 6) { <li class="list-group-item text-center small"><a href="/Student/Fees">+@(Model.Dues.Count - 6) more</a></li> }
+      @if (!Model.Dues.Any()) { <li class="list-group-item empty-state"><i class="bi bi-emoji-smile text-success"></i>No pending dues</li> }
+    </ul>
+  </div></div>
+  <div class="col-lg-6"><div class="card h-100">
+    <div class="card-header"><h5><i class="bi bi-clock-history me-1 text-success"></i>Recent payments</h5><a href="/Student/Payments" class="ms-auto small">History</a></div>
+    <ul class="list-group list-group-flush">
+      @foreach (var r in Model.Recent) { <li class="list-group-item d-flex align-items-center gap-2 @(r.IsVoid ? "text-muted" : "")"><div><div class="fw-semi">@(r.IsVoid ? new Microsoft.AspNetCore.Html.HtmlString("<s>" + Fmt.Money(r.Total) + "</s>") : new Microsoft.AspNetCore.Html.HtmlString(Fmt.Money(r.Total)))</div><small class="text-muted">@Fmt.Date(r.ReceiptDate) · @r.Channel</small></div>@if (r.IsVoid) { @Ui.Badge("Void", "danger") }<a class="ms-auto btn btn-light btn-sm" href="/Receipt/@r.ReceiptNo"><i class="bi bi-receipt"></i></a></li> }
+      @if (!Model.Recent.Any()) { <li class="list-group-item empty-state"><i class="bi bi-receipt"></i>No payments yet</li> }
+    </ul>
+  </div></div>
+</div>

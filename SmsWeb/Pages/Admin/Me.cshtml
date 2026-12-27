@@ -1,0 +1,46 @@
+@page
+@model SmsWeb.Pages.Admin.MeModel
+@{
+    ViewData["Title"] = "My Profile"; var me = Model.Me;
+    int y = Model.Y ?? DateTime.Today.Year, m = Model.M ?? DateTime.Today.Month;
+}
+@if (me == null)
+{
+  <div class="card"><div class="card-body empty-state">This login is not linked to a staff record. Ask the admin to link it in Users &amp; Access.</div></div>
+  return;
+}
+@{
+    var cal = Ui.AttCalendar(y, m, Model.Days, Model.Holidays, true);
+    int C(string s) => Model.Days.Count(d => d.Status == s);
+}
+<div class="page-head"><div><h2>My Profile</h2><p>@me.Name · @me.Designation · @me.StaffId</p></div>
+  <div class="d-flex gap-2"><a class="btn btn-outline-primary" href="/Account/ChangePassword"><i class="bi bi-key me-1"></i>Change password</a></div></div>
+<div class="row g-3 mb-3">
+  <div class="col-lg-5"><partial name="_CheckIn" model="Model.Today" /></div>
+  @Ui.Kpi("bi-check-circle", "green", "Present this month", (C("P") + C("L")).ToString(), $"{C("L")} late", "col-6 col-lg")
+  @Ui.Kpi("bi-x-circle", "red", "Absent / Leave", $"{C("A")} / {C("V")}", Fmt.Month(m) + " " + y, "col-6 col-lg")
+</div>
+<div class="row g-3">
+  <div class="col-xl-7"><div class="card"><div class="card-header d-flex align-items-center gap-2">
+      <a class="btn btn-light btn-sm" href="?y=@y&m=@(m - 1)" aria-label="Previous month"><i class="bi bi-chevron-left"></i></a><h5 class="mb-0 mx-2">@Fmt.Month(m) @y</h5>
+      <a class="btn btn-light btn-sm" href="?y=@y&m=@(m + 1)" aria-label="Next month"><i class="bi bi-chevron-right"></i></a>
+      <span class="ms-auto small"><span class="cal-att P position-static">P</span> Present <span class="cal-att L position-static">L</span> Late <span class="cal-att A position-static">A</span> Absent <span class="cal-att V position-static">V</span> Leave</span></div>
+    <div class="card-body">@cal</div></div></div>
+  <div class="col-xl-5">
+    <div class="card mb-3"><div class="card-body">
+      <div class="d-flex align-items-center gap-3 mb-3">@Ui.Avatar(me.Name, 56)<div><h5 class="mb-0">@me.Name</h5><div class="text-muted small">@me.Designation@(string.IsNullOrEmpty(me.Subject) ? "" : " · " + me.Subject)</div></div></div>
+      <table class="table table-sm small mb-0">
+        <tr><th>Staff ID</th><td class="mono">@me.StaffId</td></tr><tr><th>Phone</th><td>@me.Phone</td></tr><tr><th>Email</th><td>@me.Email</td></tr>
+        <tr><th>Joined</th><td>@Fmt.Date(me.JoinDate)</td></tr>
+        <tr><th>Class teacher</th><td>@(me.ClassTeacherClass != null ? $"{me.ClassTeacherClass}-{me.ClassTeacherSection}" : "—")</td></tr>
+        <tr><th>Subjects</th><td>@(Model.Subjects.Count > 0 ? string.Join(", ", Model.Subjects.Select(s => $"{s.Name} ({s.ClassName})")) : "—")</td></tr>
+        <tr><th>Current salary</th><td>@Fmt.Money(me.Salary)@if (Model.Revisions.Count > 1) { <span class="text-muted"> · since @Fmt.Date(Model.Revisions[0].EffectiveDate)</span> }</td></tr>
+      </table></div></div>
+    <div class="card"><div class="card-header"><h5>My payslips</h5></div><div class="table-responsive" style="max-height:360px"><table class="table table-sm align-middle mb-0">
+      <thead><tr><th>Month</th><th>Paid on</th><th class="amt">Net</th><th></th></tr></thead><tbody>
+      @foreach (var p in Model.Payslips)
+      { <tr class="@(p.IsVoid ? "row-voided" : "")"><td>@p.Period</td><td class="small">@Fmt.Date(p.PayDate) · @p.Channel</td><td class="amt fw-semi">@if (p.IsVoid) { <s>@Fmt.Money(p.Net)</s> } else { @Fmt.Money(p.Net) }</td><td class="text-end"><a class="btn btn-light btn-xs" href="/Admin/Salary/Payslip?id=@p.SalaryPaymentId"><i class="bi bi-receipt"></i> Payslip</a></td></tr> }
+      @if (Model.Payslips.Count == 0) { <tr><td colspan="4" class="empty-state">No salary paid yet</td></tr> }
+      </tbody></table></div></div>
+  </div>
+</div>

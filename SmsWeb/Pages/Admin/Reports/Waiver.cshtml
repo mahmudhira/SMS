@@ -1,0 +1,24 @@
+@page
+@model SmsWeb.Pages.Admin.Reports.WaiverModel
+@{ ViewData["Title"] = "Waiver Report"; ViewData["Crumb"] = "Reports"; }
+<div class="page-head">
+  <div><h2>Waiver Report</h2><p>Discounts given at fee collection, @Fmt.Date(Model.From) – @Fmt.Date(Model.To). Void receipts are not counted.</p></div>
+  <div class="d-flex gap-2"><button class="btn btn-outline-primary" data-export="#tbl" data-file="waiver.xlsx" data-title="Waiver @Fmt.Date(Model.From) – @Fmt.Date(Model.To)"><i class="bi bi-download me-1"></i>Export</button><button class="btn btn-outline-primary" data-print><i class="bi bi-printer me-1"></i>Print</button></div>
+</div>
+<form class="card mb-3 no-print" method="get"><div class="card-body"><div class="row g-2 align-items-end">
+  <div class="col-sm-4 col-lg-3"><label class="form-label">From</label><input type="date" class="form-control" name="from" value="@Model.From?.ToString("yyyy-MM-dd")"></div>
+  <div class="col-sm-4 col-lg-3"><label class="form-label">To</label><input type="date" class="form-control" name="to" value="@Model.To?.ToString("yyyy-MM-dd")"></div>
+  <div class="col-sm-4 col-lg-2"><button class="btn btn-primary w-100"><i class="bi bi-funnel me-1"></i>Show</button></div>
+</div></div></form>
+<div class="row g-3 mb-3">
+  @Ui.Kpi("bi-dash-circle", "teal", "Total waiver", Fmt.Money(Model.Rows.Sum(r => r.Waiver)), $"{Model.Rows.Count} receipts")
+  @Ui.Kpi("bi-people", "blue", "Students", Model.Rows.Select(r => r.StudentId).Distinct().Count().ToString())
+  @foreach (var g in Model.Rows.GroupBy(r => r.WaiverReason ?? "—").OrderByDescending(g => g.Sum(r => r.Waiver)).Take(2)) { @Ui.Kpi("bi-tag", "violet", g.Key, Fmt.Money(g.Sum(r => r.Waiver)), $"{g.Count()} receipts") }
+</div>
+<div class="card"><div class="table-responsive"><table class="table table-hover align-middle js-dt" id="tbl" data-order="[[0,'desc']]">
+  <thead><tr><th>Date</th><th>Receipt</th><th>Student</th><th>Class</th><th>Reason</th><th class="amt">Fees</th><th class="amt">Waiver</th><th class="amt">Paid</th><th>By</th></tr></thead>
+  <tbody>@foreach (var r in Model.Rows)
+  { <tr><td data-order="@r.ReceiptDate.ToString("s")">@Fmt.Date(r.ReceiptDate)</td><td><a class="mono" href="/Receipt/@r.ReceiptNo">@r.ReceiptNo</a></td><td>@Ui.Person(r.StudentName, r.StudentId)</td><td>@r.ClassName-@r.Section</td><td>@r.WaiverReason</td>
+      <td class="amt">@Fmt.Money(r.SubTotal)</td><td class="amt fw-semi text-success">@Fmt.Money(r.Waiver)</td><td class="amt">@Fmt.Money(r.Total)</td><td class="small">@r.CreatedBy</td></tr> }</tbody>
+  <tfoot><tr class="fw-bold"><td colspan="6" class="text-end">Total</td><td class="amt">@Fmt.Money(Model.Rows.Sum(r => r.Waiver))</td><td colspan="2"></td></tr></tfoot>
+</table></div></div>

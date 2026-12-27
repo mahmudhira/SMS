@@ -1,0 +1,21 @@
+/* Additions for the ASP.NET Core version */
+.tb-search { position: relative; }
+.mk.is-invalid { background-image: none; padding-right: .5rem; }
+.term-tile { cursor: pointer; transition: transform .15s ease, box-shadow .15s ease; }
+.term-tile:hover { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(15, 23, 42, .08); }
+.month-row.paid td { color: #94A3B8; }
+.due-table td, .due-table th { vertical-align: middle; }
+.due-table tr.month-head td { background: #F8FAFC; font-weight: 600; }
+.sticky-pay { position: sticky; top: 84px; }
+.login-switch { font-size: .9rem; }
+
+/* ---------- salary, expenditure, attendance ---------- */
+.void-stamp { position: absolute; right: 2.5rem; top: 45%; border: 3px solid #DC2626; color: #DC2626; font-weight: 800; font-size: 1.8rem; padding: .2rem 1rem; border-radius: 8px; transform: rotate(-12deg); opacity: .7; letter-spacing: .1em; pointer-events: none; }
+#tbl tr.row-paid td { background: #F6FEF9; }
+.att-group .btn { min-width: 2.4rem; font-weight: 600; }
+.att-row-A td { background: #FEF2F2; }
+.off-banner { background: #FEF2F2; border: 1px solid #FECACA; color: #991B1B; border-radius: 12px; padding: .8rem 1rem; }
+.upload-drop { border: 2px dashed #CBD5E1; border-radius: 14px; padding: 2rem; text-align: center; background: #F8FAFC; cursor: pointer; }
+.upload-drop.drag { border-color: var(--primary, #1E3A8A); background: #EEF2FF; }
+tr.row-err td { background: #FEF2F2; }
+tr.row-warn td { background: #FFFBEB; }

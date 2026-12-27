@@ -1,0 +1,20 @@
+@page
+@model SmsWeb.Pages.Student.FeesModel
+@{ ViewData["Title"] = "My Fees"; ViewData["Page"] = "fees"; }
+<div class="page-head mt-2"><div><h2>My Fees</h2><p>All charges of session @Model.Me.SessionYear. Pay at the school counter or by bKash / Nagad.</p></div></div>
+<div class="row g-3 mb-3">
+  @Ui.Kpi("bi-journal-text", "blue", "Payable (till now)", Fmt.Money(Model.Sum.Payable))
+  @Ui.Kpi("bi-check2-circle", "green", "Paid", Fmt.Money(Model.Sum.Paid))
+  @Ui.Kpi("bi-exclamation-circle", "red", "Due", Fmt.Money(Model.Sum.Due))
+  @Ui.Kpi("bi-calendar-plus", "teal", "Upcoming", Fmt.Money(Model.Sum.Advance), "later months")
+</div>
+<div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
+  <thead><tr><th>Period</th><th>Fee head</th><th class="amt">Amount</th><th>Status</th><th>Receipt</th></tr></thead>
+  <tbody>
+  @foreach (var l in Model.Lines)
+  {
+    <tr class="@(l.IsPaid ? "month-row paid" : "")"><td>@l.Period</td><td>@l.FeeHead@(l.Particulars != null ? " – " + l.Particulars : "")</td><td class="amt">@Fmt.Money(l.Amount)</td>
+      <td>@(l.IsPaid ? Ui.Badge("Paid", "success") : l.IsDue ? Ui.Badge("Due", "danger") : Ui.Badge("Upcoming", "secondary"))</td>
+      <td>@if (l.IsPaid && l.ReceiptNo != null) { <a class="mono small" href="/Receipt/@l.ReceiptNo">@l.ReceiptNo</a> }</td></tr>
+  }
+  </tbody></table></div></div>

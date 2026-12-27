@@ -1,0 +1,35 @@
+@page
+@model SmsWeb.Pages.Admin.Reports.AttendanceModel
+@{
+    ViewData["Title"] = "Attendance Report"; ViewData["Crumb"] = "Reports";
+    var days = Model.Rows.FirstOrDefault()?.SchoolDays ?? 0; var taken = Model.Rows.Where(r => r.Taken > 0).ToList();
+    var avg = taken.Count > 0 ? Math.Round(taken.Average(r => r.Pct), 1) : 0;
+}
+<div class="page-head">
+  <div><h2>@(Model.Staff ? "Staff" : "Student") Attendance Report</h2><p>@Fmt.Date(Model.From) – @Fmt.Date(Model.To) · <b>@days</b> school days (weekends and holidays excluded). Below 75% is highlighted.</p></div>
+  <div class="d-flex gap-2"><button class="btn btn-outline-primary" data-export="#tbl" data-file="attendance_@(Model.Kind).xlsx" data-title="@(Model.Staff ? "Staff" : "Student") attendance @Fmt.Date(Model.From) – @Fmt.Date(Model.To)"><i class="bi bi-download me-1"></i>Export</button><button class="btn btn-outline-primary" data-print><i class="bi bi-printer me-1"></i>Print</button></div>
+</div>
+<ul class="nav nav-pills mb-3 no-print"><li class="nav-item"><a class="nav-link @(Model.Staff ? "" : "active")" href="?kind=student"><i class="bi bi-person-check me-1"></i>Students</a></li><li class="nav-item"><a class="nav-link @(Model.Staff ? "active" : "")" href="?kind=staff"><i class="bi bi-clipboard-check me-1"></i>Staff</a></li></ul>
+<form class="card mb-3 no-print" method="get"><input type="hidden" name="kind" value="@Model.Kind"><div class="card-body"><div class="row g-2 align-items-end">
+  <div class="col-sm-6 col-lg-2"><label class="form-label">From</label><input type="date" class="form-control" name="from" value="@Model.From?.ToString("yyyy-MM-dd")"></div>
+  <div class="col-sm-6 col-lg-2"><label class="form-label">To</label><input type="date" class="form-control" name="to" value="@Model.To?.ToString("yyyy-MM-dd")"></div>
+  @if (!Model.Staff)
+  {
+    <div class="col-sm-6 col-lg-2"><label class="form-label">Class</label><select class="form-select" name="classId"><option value="">All</option>@foreach (var c in Model.Classes) { <option value="@c.ClassId" selected="@(c.ClassId == Model.ClassId)">@c.Name</option> }</select></div>
+    <div class="col-sm-6 col-lg-2"><label class="form-label">Section</label><select class="form-select" name="section"><option value="">All</option>@foreach (var s in new[] { "A", "B" }) { <option selected="@(s == Model.Section)">@s</option> }</select></div>
+  }
+  <div class="col-lg-2"><button class="btn btn-primary w-100"><i class="bi bi-funnel me-1"></i>Show</button></div>
+</div></div></form>
+<div class="row g-3 mb-3">
+  @Ui.Kpi("bi-calendar-week", "blue", "School days", days.ToString())
+  @Ui.Kpi("bi-percent", "green", "Average attendance", $"{avg}%", $"{taken.Count} {(Model.Staff ? "staff" : "students")}")
+  @Ui.Kpi("bi-x-circle", "red", "Absences", Model.Rows.Sum(r => r.A).ToString(), "total days")
+  @Ui.Kpi("bi-exclamation-triangle", "amber", "Below 75%", taken.Count(r => r.Pct < 75).ToString())
+</div>
+<div class="card"><div class="table-responsive"><table class="table table-hover align-middle js-dt" id="tbl">
+  <thead><tr><th>@(Model.Staff ? "Staff" : "Student")</th><th>@(Model.Staff ? "Designation" : "Class")</th><th class="amt">Taken</th><th class="amt">Present</th><th class="amt">Late</th><th class="amt">Absent</th><th class="amt">Leave</th>@if (Model.Staff) { <th class="amt">Self check-in</th> }<th class="amt">Attendance</th></tr></thead>
+  <tbody>@foreach (var r in Model.Rows)
+  { <tr class="@(r.Taken > 0 && r.Pct < 75 ? "row-warn" : "")"><td>@Ui.Person(r.Name, Model.Staff ? r.StaffId : r.StudentId)</td><td>@(Model.Staff ? r.Designation : $"{r.ClassName}-{r.Section} · Roll {r.Roll}")</td>
+      <td class="amt">@r.Taken</td><td class="amt">@r.P</td><td class="amt">@r.L</td><td class="amt @(r.A > 0 ? "text-danger fw-semi" : "")">@r.A</td><td class="amt">@r.V</td>@if (Model.Staff) { <td class="amt">@r.SelfCheckIns</td> }
+      <td class="amt" data-order="@r.Pct">@if (r.Taken > 0) { <span class="badge @(r.Pct >= 90 ? "bs-success" : r.Pct >= 75 ? "bs-warning" : "bs-danger")">@r.Pct%</span> } else { <span class="text-muted">—</span> }</td></tr> }</tbody>
+</table></div></div>

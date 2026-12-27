@@ -1,0 +1,63 @@
+@page
+@model SmsWeb.Pages.Admin.StaffModel
+@{ ViewData["Title"] = "Staff"; ViewData["Crumb"] = "System"; }
+<div class="page-head">
+  <div><h2>Staff</h2><p>@Model.Rows.Count(r => r.Status == "Active") active staff. Teachers can be tagged to subjects and made class teacher of one class-section.</p></div>
+  <div class="d-flex gap-2"><button class="btn btn-outline-primary" data-export="#tbl" data-file="staff.xlsx"><i class="bi bi-download me-1"></i>Export</button>
+    <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#staffModal" data-s="{}"><i class="bi bi-person-plus me-1"></i>Add staff</button></div>
+</div>
+<div class="card"><div class="table-responsive"><table class="table table-hover align-middle js-dt" id="tbl">
+  <thead><tr><th>Staff</th><th>Designation</th><th>Subject</th><th>Class teacher</th><th class="amt">Subjects tagged</th><th>Phone</th><th class="amt">Salary</th><th>Status</th><th class="no-sort no-export"></th></tr></thead>
+  <tbody>
+  @foreach (var s in Model.Rows)
+  {
+    <tr class="@(s.Status == "Active" ? "" : "row-inactive")"><td data-order="@s.StaffId">@Ui.Person(s.Name, s.StaffId)</td><td>@s.Designation</td><td>@s.Subject</td>
+      <td>@(s.ClassTeacherClass != null ? $"{s.ClassTeacherClass}-{s.ClassTeacherSection}" : "—")</td><td class="amt">@(s.Designation == "Teacher" ? s.SubjectCount.ToString() : "—")</td>
+      <td class="mono">@s.Phone</td><td class="amt" data-order="@s.Salary">@Fmt.Money(s.Salary)<div><button type="button" class="btn btn-link btn-sm p-0 small" data-bs-toggle="modal" data-bs-target="#salModal" data-id="@s.StaffId" data-name="@s.Name" data-cur="@s.Salary"><i class="bi bi-clock-history me-1"></i>History (@(Model.Revisions.GetValueOrDefault(s.StaffId)?.Count ?? 0))</button></div></td><td>@Ui.Status(s.Status)</td>
+      <td class="text-end"><button class="btn btn-light btn-xs" data-bs-toggle="modal" data-bs-target="#staffModal" data-s='@Json.Serialize(new { s.StaffId, s.Name, s.Designation, s.Gender, s.Phone, s.Email, s.Subject, JoinDate = s.JoinDate?.ToString("yyyy-MM-dd"), s.Salary, ct = s.ClassTeacherClassId != null ? $"{s.ClassTeacherClassId}|{s.ClassTeacherSection}" : "", s.Status })'><i class="bi bi-pencil"></i></button></td></tr>
+  }
+  </tbody></table></div></div>
+<div class="modal fade" id="staffModal" tabindex="-1"><div class="modal-dialog modal-lg"><form class="modal-content" method="post">
+  <div class="modal-header"><h5 class="modal-title" id="smTitle">Staff</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body"><div class="row g-2">
+    <input type="hidden" name="s.StaffId" id="fId">
+    <div class="col-md-6"><label class="form-label">Name</label><input class="form-control" name="s.Name" id="fName" required></div>
+    <div class="col-md-3"><label class="form-label">Designation</label><select class="form-select" name="s.Designation" id="fDes">@foreach (var d in new[] { "Teacher", "Accountant", "Manager", "Peon", "Guard", "Other" }) { <option>@d</option> }</select></div>
+    <div class="col-md-3"><label class="form-label">Gender</label><select class="form-select" name="s.Gender" id="fGen"><option>Male</option><option>Female</option></select></div>
+    <div class="col-md-4"><label class="form-label">Phone</label><input class="form-control" name="s.Phone" id="fPhone"></div>
+    <div class="col-md-4"><label class="form-label">Email</label><input type="email" class="form-control" name="s.Email" id="fEmail"></div>
+    <div class="col-md-4"><label class="form-label">Main subject</label><input class="form-control" name="s.Subject" id="fSub"></div>
+    <div class="col-md-4"><label class="form-label">Join date</label><input type="date" class="form-control" name="s.JoinDate" id="fJoin"></div>
+    <div class="col-md-4"><label class="form-label">Monthly salary (৳)</label><input type="number" min="0" step="500" class="form-control" name="s.Salary" id="fSal"><div class="form-text d-none" id="salHint">Change salary from <b>History</b> (with an effective date).</div></div>
+    <div class="col-md-4"><label class="form-label">Status</label><select class="form-select" name="s.Status" id="fStatus"><option>Active</option><option>Inactive</option></select></div>
+    <div class="col-md-6"><label class="form-label">Class teacher of</label><select class="form-select" name="classTeacher" id="fCt"><option value="">— none —</option>@foreach (var c in Model.Classes) { foreach (var sec in new[] { "A", "B" }) { <option value="@c.ClassId|@sec">@c.Name-@sec</option> } }</select>
+      <div class="form-text">One class teacher per class-section; choosing a taken class moves it to this teacher.</div></div>
+  </div></div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary">Save</button></div>
+</form></div></div>
+<div class="modal fade" id="salModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title">Salary history · <span id="slName"></span></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <table class="table table-sm align-middle"><thead><tr><th>Effective from</th><th class="amt">Basic</th><th>Note</th><th></th></tr></thead><tbody id="slBody"></tbody></table>
+    <form method="post" asp-page-handler="Revision" class="border rounded p-2 bg-light"><input type="hidden" name="staffId" id="slId">
+      <div class="fw-semi mb-2"><i class="bi bi-graph-up-arrow me-1 text-success"></i>New salary (increment / change)</div>
+      <div class="row g-2"><div class="col-6"><label class="form-label small">Basic (৳)</label><input type="number" min="1" step="1" class="form-control" name="amount" id="slAmt" required></div>
+        <div class="col-6"><label class="form-label small">Effective from</label><input type="date" class="form-control" name="effectiveDate" value="@(new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1).AddMonths(1).ToString("yyyy-MM-dd"))" required></div>
+        <div class="col-12"><input class="form-control" name="note" placeholder="Note, e.g. Annual increment" maxlength="150"></div></div>
+      <div class="form-text">Salary for a month is the one in effect on the last day of that month. Months already paid keep what was paid.</div>
+      <button class="btn btn-primary btn-sm mt-2"><i class="bi bi-check2 me-1"></i>Save revision</button></form>
+  </div></div></div></div>
+<form method="post" asp-page-handler="DeleteRevision" id="delRevForm" data-confirm="Remove this salary revision?"><input type="hidden" name="id" id="delRevId"></form>
+@section Scripts {
+<script>
+const REV = @Json.Serialize(Model.Revisions.ToDictionary(k => k.Key, v => v.Value.Select(r => new { r.StaffSalaryId, d = Fmt.Date(r.EffectiveDate), amt = Fmt.Money(r.Amount), r.Note })));
+$('#salModal').on('show.bs.modal', e => { const b = $(e.relatedTarget), id = b.data('id'), list = REV[id] || [];
+  $('#slName').text(b.data('name')); $('#slId').val(id); $('#slAmt').val(b.data('cur'));
+  $('#slBody').html(list.map((r, i) => `<tr><td>${r.d}${i === 0 ? ' <span class="badge bs-success">current / latest</span>' : ''}</td><td class="amt fw-semi">${r.amt}</td><td class="small">${App.esc(r.note || '')}</td><td class="text-end">${list.length > 1 ? `<button type="button" class="btn btn-light btn-xs del-rev" data-id="${r.staffSalaryId}" title="Remove"><i class="bi bi-trash text-danger"></i></button>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="text-muted">No salary set</td></tr>'); });
+$(document).on('click', '.del-rev', function () { $('#delRevId').val($(this).data('id')); $('#delRevForm').trigger('submit'); });
+$('#staffModal').on('show.bs.modal', e => { const s = $(e.relatedTarget).data('s') || {};
+  $('#smTitle').text(s.staffId ? 'Edit ' + s.staffId : 'Add staff'); $('#fId').val(s.staffId || ''); $('#fName').val(s.name || ''); $('#fDes').val(s.designation || 'Teacher');
+  $('#fGen').val(s.gender || 'Male'); $('#fPhone').val(s.phone || ''); $('#fEmail').val(s.email || ''); $('#fSub').val(s.subject || ''); $('#fJoin').val(s.joinDate || '');
+  $('#fSal').val(s.salary || '').prop('readonly', !!s.staffId); $('#salHint').toggleClass('d-none', !s.staffId); $('#fStatus').val(s.status || 'Active'); $('#fCt').val(s.ct || ''); });
+</script>
+}

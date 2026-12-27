@@ -1,0 +1,103 @@
+# Olympious SMS – ASP.NET Core (Razor Pages) + SQL Server
+
+This is the dynamic version of the Olympious High School management system. Every database read and write goes through a stored procedure, called with Dapper.
+
+## Requirements
+- .NET 9 SDK
+- SQL Server LocalDB (`(localdb)\MSSQLLocalDB`). LocalDB comes with Visual Studio or SQL Server Express.
+
+## Run
+```bash
+cd SmsWeb
+dotnet run
+```
+Then open http://localhost:5054.
+
+- The first run creates the database **OlympiousSMS** on LocalDB, then runs the scripts in `Database/`: tables, stored procedures, then demo data.
+- Every later run re-applies the procedures and adds any missing newer tables (`04_Modules.sql`), so an existing database is upgraded in place. Demo data for the newer modules (`06_ModuleSeed.sql`) is added only while those tables are empty.
+- When you run a script by hand with `sqlcmd`, add `-I -f 65001` (quoted identifiers on, UTF-8 file), otherwise filtered indexes fail and characters such as – are stored wrongly.
+- To start fresh, drop the database and run the app again:
+  ```bash
+  sqlcmd -S "(localdb)\MSSQLLocalDB" -E -Q "DROP DATABASE OlympiousSMS"
+  ```
+- `Database/backup/OlympiousSMS.bak` is a full backup of the current data (27 Dec 2026). To use that data instead of the demo seed, restore it before the first run (change the path to your copy):
+  ```bash
+  sqlcmd -S "(localdb)\MSSQLLocalDB" -E -Q "RESTORE DATABASE OlympiousSMS FROM DISK = N'D:\path\to\SmsWeb\Database\backup\OlympiousSMS.bak' WITH REPLACE, MOVE 'OlympiousSMS' TO N'%USERPROFILE%\OlympiousSMS.mdf', MOVE 'OlympiousSMS_log' TO N'%USERPROFILE%\OlympiousSMS_log.ldf'"
+  ```
+- The connection string is in `appsettings.json` under `ConnectionStrings:Sms`.
+
+## Logins
+There are two separate login pages, each with its own cookie.
+
+| Page | URL | Who | Demo |
+|---|---|---|---|
+| Admin / Staff Login (default) | `/` → `/Account/Login` | Admin, Manager, Accountant, Teacher | `admin`, `selina`, `karim`, `rahima`, `kamrul` · password `1` |
+| Student Login | `/Student/Login` | Students | Student ID such as `20260803`, password `1` |
+
+Each login page has a link to the other one.
+
+Role access:
+- **Admin:** everything.
+- **Manager:** everything except Users and Settings.
+- **Accountant:** fee collection, students, salary, expenditure and finance reports.
+- **Teacher:** a dashboard with self check-in and their subjects; marks entry for the subjects tagged to them while the term is open; attendance of the class they are class teacher of; the holiday calendar; and My Profile (own attendance and payslips).
+
+## Features
+- **Dashboard:** KPIs, monthly collection chart, collection by channel, recent receipts, class-wise due, this month's expense, net for the year, last month's unpaid salaries and today's attendance.
+- **Students:**
+  - List with Class / Section / Category / Fee Status / Student Status filters and export.
+  - **Add / Update Student** works like the template form: find a student by ID or name/phone, see the current details with a live list of unsaved changes, confirm the changes before saving. Fields: photo, Student ID (auto-generated, editable), name, date of birth, gender, blood group, class, section, roll, **category**, session, admission date, status with inactive reason/note, **father's name, mother's name**, guardian, relation, phone, email, address, payable months, student-specific fee amounts and the portal password (default 1).
+  - Student photos are saved under `wwwroot/uploads/students/`.
+  - The profile (template layout) shows the details with father's and mother's name, the effective fee structure with its source, payable months, and tabs for the fee ledger, payment history and promotion history per session. It also shows payment history, result cards, attendance, payable months and class history. It can mark the student Active/Inactive, reset the password or give the student own payable months.
+  - **Bulk add** from an Excel / CSV template (read in the browser, every row checked again on the server; rows with problems are listed and skipped).
+  - **Promotion** to the next class and session. A student with dues is blocked unless an override reason is given; Class 10 is marked completed. The old class is kept, so past results and result cards still work. A promotion can be undone while nothing was collected for the new session.
+- **Fee setup:**
+  - **Fee Components** have a code, type (Monthly, One-time, Periodic with its charge months, or Adhoc), due day, late fine and description. They can be switched on/off or deleted (only while nothing was collected).
+  - **Fee Configuration** has tabs for Class-wise Default, Class + Category, By Category and an Effective Preview. Priority: Student > Class + Category > Category > Class Default. Saving re-prices every unpaid charge.
+  - Charges start from the admission month; a one-time fee is charged in the admission month of the admission session.
+  - **Payable months** per class (e.g. Jan–Oct for SSC candidates) or per student. Unpaid monthly charges of removed months are dropped.
+  - **Adhoc fee upload:** charge many students at once from a sheet.
+- **Fee collection:**
+  - Month-wise due breakdown. Months are selected in order, so ticking a later month ticks the earlier ones.
+  - Whole-taka waiver (needs a reason) and late fine (the **auto** link adds the late fine of the selected overdue fees). Cash is the default channel.
+  - You can add a one-off charge. Saving opens the printable receipt with the school logo.
+- **Void (Admin):** a receipt can be voided with a reason. Its fees become due again, and the receipt shows **VOID** in reports and the student portal.
+- **Staff & accounts:**
+  - Salary revisions with an effective date (the salary of a month is the one in effect on its last day).
+  - **Salary payment** per month with bonus, deduction and note; each payment posts an expense in category Salary. Printable payslip. Admin can **unpay** a salary paid by mistake.
+  - **Expenditure:** daily expenses with categories, quick buttons, edit, and void (Admin).
+- **Attendance:**
+  - **Holiday calendar** (Friday and Saturday are weekends); no attendance is taken on off days.
+  - **Student attendance** per class-section and day (Present / Absent / Late / Leave), with an overview of all classes.
+  - **Staff attendance** with arrival time; teachers can check in themselves (after 08:00 counts as late).
+- **Reports:**
+  - Collection report: date, class, channel and status filters. Voided receipts show status Void and are not counted.
+  - Due list, waiver report, salary report (staff × month), income vs expense (with chart), student and staff attendance, promotion report.
+  - **Void / reversal log:** void receipts, unpaid salaries and void expenses with who and why.
+- **Exam & Result:**
+  - Class-wise subjects, each tagged to a teacher.
+  - Exam terms with Open/Closed (marks entry) and Published (visible to students).
+  - Full and pass marks per term and class.
+  - Marks entry with live grades.
+  - Tabulation with GPA-5, grade, and class and section positions.
+  - Printable result cards for one student or a whole class, plus a combined progress report.
+- **Student portal:** dashboard, my fees, payment history (receipts), my results (published terms only), my attendance (month calendar), my profile, and change password.
+- **Staff, Users & Access, Settings** (school profile).
+
+## Structure
+```
+Database/01_Schema.sql      tables and table types
+Database/02_Procedures.sql  all stored procedures (usp_*) and the vw_StudentFee view
+Database/03_Seed.sql        demo data: 13 classes, 130 students, staff, users, fees, receipts, exams and marks
+Database/04_Modules.sql     tables for salary, expenditure, holidays, attendance, payable months and promotion (idempotent)
+Database/05_ModuleProcedures.sql  their stored procedures and reports
+Database/06_ModuleSeed.sql  demo salaries and expenses (Jan–Nov), holidays and attendance (Nov–Dec)
+Data/Db.cs                  Dapper wrapper; every call is CommandType.StoredProcedure
+Data/DbInitializer.cs       creates the database and applies the scripts
+Services/ResultService.cs   GPA, grade and merit positions
+Services/Menu.cs            sidebar menu and role access
+Pages/Account/*             admin/staff login
+Pages/Student/*             student login and portal
+Pages/Admin/*               admin panel
+Pages/Receipt.cshtml        printable receipt (staff, or the student who owns it)
+```

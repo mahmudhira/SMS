@@ -1,0 +1,29 @@
+@page
+@model SmsWeb.Pages.Admin.Reports.DueModel
+@{ ViewData["Title"] = "Due List"; ViewData["Crumb"] = "Reports"; }
+<div class="page-head">
+  <div><h2>Due List</h2><p>Active students with unpaid fees up to @Fmt.Month(DateTime.Today.Month) @DateTime.Today.Year.</p></div>
+  <div class="d-flex gap-2"><button class="btn btn-outline-primary" data-export="#tbl" data-file="due-list.xlsx" data-title="Due List"><i class="bi bi-download me-1"></i>Export</button><button class="btn btn-outline-primary" data-print><i class="bi bi-printer me-1"></i>Print</button></div>
+</div>
+<form class="card mb-3 no-print" method="get"><div class="card-body"><div class="row g-2 align-items-end">
+  <div class="col-sm-6 col-lg-3"><label class="form-label">Class</label><select class="form-select" name="classId" data-autosubmit><option value="">All classes</option>@foreach (var c in Model.Classes) { <option value="@c.ClassId" selected="@(Model.ClassId == c.ClassId)">@c.Name</option> }</select></div>
+  <div class="col-sm-6 col-lg-2"><label class="form-label">Section</label><select class="form-select" name="section" data-autosubmit><option value="">All</option><option selected="@(Model.Section == "A")">A</option><option selected="@(Model.Section == "B")">B</option></select></div>
+</div></div></form>
+<div class="row g-3 mb-3">
+  @Ui.Kpi("bi-people", "red", "Students with due", Model.Rows.Count.ToString())
+  @Ui.Kpi("bi-exclamation-circle", "red", "Total due", Fmt.Money(Model.Rows.Sum(r => r.Due)))
+  @Ui.Kpi("bi-calculator", "amber", "Average due", Fmt.Money(Model.Rows.Count > 0 ? Model.Rows.Average(r => r.Due) : 0))
+  @Ui.Kpi("bi-calendar-x", "violet", "3+ months due", Model.Rows.Count(r => r.DueMonths >= 3).ToString())
+</div>
+<div class="card"><div class="table-responsive"><table class="table table-hover align-middle js-dt" id="tbl">
+  <thead><tr><th>Student</th><th>Class</th><th>Roll</th><th>Guardian</th><th>Phone</th><th>Due since</th><th class="amt">Periods</th><th class="amt">Due</th><th class="no-sort no-export"></th></tr></thead>
+  <tbody>
+  @foreach (var r in Model.Rows)
+  {
+    <tr><td data-order="@r.StudentId">@Ui.Person(r.Name, r.StudentId)</td><td>@r.ClassName – @r.Section</td><td>@r.Roll</td><td>@r.Guardian</td><td class="mono">@r.Phone</td>
+      <td data-order="@r.DueFrom.ToString("s")">@r.DueFrom.ToString("MMM yyyy")</td><td class="amt">@r.DueMonths</td><td class="amt fw-semi text-danger" data-order="@r.Due">@Fmt.Money(r.Due)</td>
+      <td class="text-end"><a class="btn btn-light btn-xs" href="/Admin/Collection?id=@r.StudentId"><i class="bi bi-cash-coin text-success"></i> Collect</a></td></tr>
+  }
+  </tbody>
+  <tfoot><tr class="fw-bold"><td colspan="7" class="text-end">Total</td><td class="amt text-danger">@Fmt.Money(Model.Rows.Sum(r => r.Due))</td><td></td></tr></tfoot>
+</table></div></div>

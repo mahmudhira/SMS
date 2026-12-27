@@ -1,0 +1,42 @@
+@page
+@model SmsWeb.Pages.Admin.Exams.FullMarksModel
+@{ ViewData["Title"] = "Full Marks"; ViewData["Crumb"] = "Exam & Result"; }
+<div class="page-head"><div><h2>Full Marks</h2><p>Full and pass mark of every subject, per exam term and class. Full mark 0 = not examined in this term.</p></div></div>
+<form class="card mb-3" method="get"><div class="card-body"><div class="row g-2 align-items-end">
+  <div class="col-sm-6 col-lg-3"><label class="form-label">Exam term</label><select class="form-select" name="termId" data-autosubmit>@foreach (var t in Model.Terms) { <option value="@t.TermId" selected="@(t.TermId == Model.TermId)">@t.Name</option> }</select></div>
+  <div class="col-sm-6 col-lg-3"><label class="form-label">Class</label><select class="form-select" name="classId" data-autosubmit>@foreach (var c in Model.Classes) { <option value="@c.ClassId" selected="@(c.ClassId == Model.ClassId)">@c.Name</option> }</select></div>
+  <div class="col-lg-6"><div class="input-group w-auto"><span class="input-group-text">Set all full marks</span><input type="number" class="form-control" id="allFull" style="max-width:100px" min="0" placeholder="100"><button type="button" class="btn btn-outline-primary" id="btnAll">Apply</button></div></div>
+</div></div></form>
+<form method="post" asp-route-termId="@Model.TermId" asp-route-classId="@Model.ClassId">
+  <div class="card">
+    <div class="table-responsive"><table class="table align-middle mb-0">
+      <thead><tr><th>Subject</th><th>Teacher</th><th style="width:150px">Full mark</th><th style="width:150px">Pass mark</th><th>Marks entered</th></tr></thead>
+      <tbody>
+      @foreach (var r in Model.Rows)
+      {
+        <tr><td class="fw-semi">@r.Name <span class="badge bs-secondary ms-1">@r.Code</span><input type="hidden" name="subjectId" value="@r.SubjectId"></td>
+          <td class="small">@(r.TeacherName ?? "—")</td>
+          <td><input type="number" class="form-control form-control-sm fm" name="full" min="0" max="1000" step="0.5" value="@r.FullMarks.ToString("0.##")" aria-label="Full mark"></td>
+          <td><input type="number" class="form-control form-control-sm pm" name="pass" min="0" step="0.5" value="@r.PassMarks.ToString("0.##")" aria-label="Pass mark"></td>
+          <td class="small">@(r.Entered >= r.Students && r.Students > 0 ? Ui.Badge("All entered", "success") : r.Entered > 0 ? Ui.Badge($"{r.Entered}/{r.Students}", "warning") : new Microsoft.AspNetCore.Html.HtmlString("<span class='text-muted'>None yet</span>"))</td></tr>
+      }
+      @if (!Model.Rows.Any()) { <tr><td colspan="5" class="text-center text-muted py-4">No subjects for this class. Add them in Subjects &amp; Teachers.</td></tr> }
+      </tbody>
+      <tfoot><tr class="fw-bold"><td colspan="2">Total</td><td id="tot"></td><td colspan="2"></td></tr></tfoot>
+    </table></div>
+    <div class="card-footer bg-white">
+      <div class="small text-muted mb-2">Also copy to these classes (same subjects):</div>
+      <div class="d-flex flex-wrap gap-2 mb-3">@foreach (var c in Model.Classes.Where(c => c.ClassId != Model.ClassId)) { <label class="form-check small"><input type="checkbox" class="form-check-input" name="copyTo" value="@c.ClassId"> @c.Name</label> }</div>
+      <button class="btn btn-primary"><i class="bi bi-check2 me-1"></i>Save full marks</button>
+      <span class="small text-muted ms-2">Changing the full mark sets the pass mark to 33%.</span>
+    </div>
+  </div>
+</form>
+@section Scripts {
+<script>
+const tot = () => $('#tot').text($('.fm').get().reduce((a, e) => a + (+e.value || 0), 0));
+$(document).on('input', '.fm', function () { $(this).closest('tr').find('.pm').val(Math.round((+this.value || 0) * 0.33)); tot(); });
+$('#btnAll').on('click', () => { const v = $('#allFull').val(); if (v !== '') $('.fm').val(+v).trigger('input'); });
+tot();
+</script>
+}

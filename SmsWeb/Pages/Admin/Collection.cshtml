@@ -1,0 +1,270 @@
+@page
+@model SmsWeb.Pages.Admin.CollectionModel
+@using SmsWeb.Pages.Admin
+@{
+    ViewData["Title"] = "Fee Collection"; ViewData["Crumb"] = "Cash Counter";
+    var s = Model.S;
+    var mShort = Fmt.Months;
+}
+<div class="search-hero">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <i class="bi bi-cash-coin fs-4"></i><h5 class="text-white mb-0">Cash Counter</h5>
+    <span class="small ms-auto opacity-75">Tip: scan or type the Student ID and press Enter</span>
+  </div>
+  <form method="get" class="row g-2" id="findForm">
+    <div class="col-md-4"><input class="form-control mono" id="sidInput" name="id" value="@(s?.StudentId)" placeholder="Student ID e.g. 20260904" autocomplete="off" autofocus></div>
+    <div class="col-md-6"><select id="stuPick"></select></div>
+    <div class="col-md-2 d-grid"><button class="btn btn-accent" id="btnFind"><i class="bi bi-search me-1"></i>Find</button></div>
+  </form>
+</div>
+
+@if (s == null)
+{
+  <div class="card"><div class="empty-state"><i class="bi bi-person-badge"></i><div class="fw-semi text-dark">Search a student to start collecting</div><div class="small">Due breakdown and payment panel will appear here.</div></div></div>
+}
+<div class="row g-3 @(s == null ? "mt-0" : "")">
+@if (s != null)
+{
+  var last = Model.History.Where(r => !r.IsVoid && r.Total > 0).OrderByDescending(r => r.ReceiptDate).FirstOrDefault();
+  var pending = Model.Rows.Where(r => !r.Upcoming).SelectMany(r => r.Items).Count(i => !i.IsPaid);
+  <div class="col-xl-8">
+    <!-- Student summary -->
+    <div class="card mb-3"><div class="card-body">
+      <div class="d-flex flex-wrap gap-3 align-items-center">
+        <div>@Ui.Avatar(s.Name, 64, s.PhotoPath)</div>
+        <div class="flex-grow-1">
+          <div class="d-flex align-items-center gap-2"><h4 class="mb-0">@s.Name</h4>@Ui.Badge(s.Category, "info")@if (s.Status != "Active") { @Ui.Status(s.Status) }</div>
+          <div class="small text-muted mt-1"><span class="mono fw-semi text-dark">ID @s.StudentId</span> · @s.ClassName – @s.Section · Roll @s.Roll · <span class="badge bs-primary">Session @s.SessionYear</span>@if (Model.Arrear > 0) { <span class="badge bs-danger ms-1">Prev. session due @Fmt.Money(Model.Arrear)</span> }</div>
+          <div class="small mt-1">@if (!string.IsNullOrEmpty(s.FatherName)) { <i class="bi bi-person me-1 text-muted"></i>@s.FatherName<span class="text-muted"> (Father)</span> }<i class="bi bi-telephone ms-2 me-1 text-muted"></i>@s.Phone</div>
+        </div>
+        <div class="text-end">
+          <div class="small-caps">Total Due</div>
+          <div class="due-big">@Fmt.Money(Model.Sum.Due)</div>
+          <div class="small text-muted">@pending pending items · Paid @Fmt.Money(Model.Sum.Paid) in session @s.SessionYear</div>
+        </div>
+      </div>
+      <div class="d-flex gap-2 mt-3 flex-wrap">
+        <a class="btn btn-light btn-sm" href="/Admin/Students/Profile?id=@s.StudentId"><i class="bi bi-person me-1"></i>Profile</a>
+        <a class="btn btn-light btn-sm" href="/Admin/Students/Profile?id=@s.StudentId#history"><i class="bi bi-clock-history me-1"></i>Payment history</a>
+        <span class="ms-auto small text-muted align-self-center">@if (last != null) { <text>Last payment: <b>@Fmt.Money(last.Total)</b> on @Fmt.Date(last.ReceiptDate) via @last.Channel</text> } else { <text>No payment yet</text> }</span>
+      </div>
+    </div></div>
+
+    <!-- Due breakdown: months (rows) x fee heads (columns) -->
+    <div class="card">
+      <div class="card-header flex-wrap gap-2"><h5>Due Breakdown</h5>
+        <span class="small text-muted d-none d-md-inline"><i class="bi bi-sort-numeric-down me-1"></i>Months are collected in order · old sessions' paid months are in <a href="/Admin/Students/Profile?id=@s.StudentId#history">payment history</a></span>
+        <div class="ms-auto d-flex gap-2">
+          <button class="btn btn-light btn-sm" type="button" id="selDue">All due</button>
+          <button class="btn btn-light btn-sm" type="button" id="selOverdue">Overdue</button>
+          <button class="btn btn-light btn-sm" type="button" id="selNone">Clear</button>
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-hover due-matrix mb-0" id="dueTbl">
+          <thead><tr><th style="width:36px"><input type="checkbox" class="form-check-input" id="chkAll" title="Select all unpaid months"></th><th>Period</th>
+            @foreach (var c in Model.Cols) { <th class="amt">@c.Name<div class="fw-normal text-muted" style="font-size:.65rem;text-transform:none">@Ui.FeeTypeKey(c.FeeType)</div></th> }
+            <th class="amt">Total Due</th><th>Status</th></tr></thead>
+          <tbody>
+          @for (var n = 0; n < Model.Rows.Count; n++)
+          {
+            var r = Model.Rows[n];
+            var unpaid = r.Items.Where(i => !i.IsPaid).ToList();
+            <tr class="@(r.Paid ? "row-paid" : "")@(r.Upcoming ? " row-upcoming" : "")@(r.Arrear ? " row-arrear" : "")" data-n="@n">
+              <td>@if (r.Paid) { <i class="bi bi-check-circle-fill text-success fs-5" title="Paid"></i> }
+                  else { <input type="checkbox" class="form-check-input row-chk" data-n="@n" checked="@(!r.Upcoming)" data-up="@(r.Upcoming ? 1 : 0)" data-od="@(r.Overdue ? 1 : 0)" data-ids="@string.Join(",", unpaid.Select(i => i.StudentFeeId))" data-label="@mShort[r.Month - 1] @(r.Year % 100)"> }</td>
+              <td class="fw-semi">@mShort[r.Month - 1] @r.Year@if (r.Arrear) { <span class="badge bs-danger-outline ms-1">Prev. session</span> } else if (r.Upcoming) { <span class="badge bs-info ms-1">Advance</span> }</td>
+              @foreach (var c in Model.Cols)
+              {
+                var its = r.Items.Where(i => i.FeeHeadId == c.FeeHeadId).ToList();
+                if (!its.Any()) { <td class="amt text-muted">—</td> continue; }
+                var amt = its.Sum(i => i.Amount); var due = its.Sum(i => i.Balance); var paid = its.Sum(i => i.Paid);
+                var tip = string.Join("\n", its.Select(i => $"{i.FeeHead}{(i.Particulars != null ? " – " + i.Particulars : "")}: {Fmt.Money(i.Amount)}{(i.Paid > 0 ? " · paid " + Fmt.Money(i.Paid) : "")}"));
+                if (due <= 0) { <td class="amt cell-paid" title="@tip"><span class="text-muted">@Fmt.Money(amt)</span> <i class="bi bi-check-circle-fill text-success"></i></td> }
+                else
+                {
+                  <td class="amt" title="@tip"><span class="cell-due">@Fmt.Money(due)</span>@if (paid > 0) { <div class="cell-sub"><span class="part-dot"></span>paid @Fmt.Money(paid)</div> }
+                    @foreach (var i in its.Where(i => !i.IsPaid)) { <span class="d-none fee" data-n="@n" data-head="@c.FeeHeadId" data-due="@i.Balance" data-od="@(Model.IsOverdue(i) ? 1 : 0)" data-fine="@Model.LateFine(i)"></span> }</td>
+                }
+              }
+              <td class="amt fw-bold @(r.Paid ? "text-success" : "text-danger")">@if (r.Paid) { <i class="bi bi-check2-all"></i> <text>Paid</text> } else { @Fmt.Money(r.Due) }</td>
+              <td>@Ui.Status(r.Status)@if (r.Overdue) { <span class="badge bs-danger-outline ms-1" title="Past due date"><i class="bi bi-alarm"></i></span> }</td>
+            </tr>
+          }
+          @if (!Model.Rows.Any()) { <tr><td colspan="@(Model.Cols.Count + 4)"><div class="empty-state"><i class="bi bi-receipt"></i><div class="fw-semi">No charges this year</div></div></td></tr> }
+          else if (Model.Rows.All(r => r.Paid)) { <tr><td colspan="@(Model.Cols.Count + 4)" class="text-center text-success py-3 fw-semi"><i class="bi bi-patch-check me-1"></i>All dues are cleared – nothing to collect.</td></tr> }
+          </tbody>
+          <tfoot id="dueFoot"></tfoot>
+        </table>
+      </div>
+      <div class="card-footer bg-white small text-muted d-flex flex-wrap gap-3">
+        <span><span class="cell-due">৳</span> due</span>
+        <span><i class="bi bi-check-circle-fill text-success"></i> paid</span>
+        <span><span class="badge bs-info">Advance</span> next months – tick to collect in advance</span>
+        <span><span class="part-dot"></span> partly paid (paid amount shown below)</span>
+        <span>— not charged</span>
+        <a href="/Admin/Fees/AdhocUpload" class="ms-auto"><i class="bi bi-plus-lg me-1"></i>Add adhoc charge</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Payment panel -->
+  <div class="col-xl-4">
+    <div class="pay-panel">
+      <form method="post" id="payForm" class="card mb-3">
+        <input type="hidden" name="id" value="@s.StudentId">
+        <div id="feeIdBox"></div>
+        <div class="card-header"><h5><i class="bi bi-wallet2 me-1"></i>Payment</h5></div>
+        <div class="card-body">
+          <div class="pay-row"><span>Selected dues</span><span class="fw-semi" id="pSel">৳ 0</span></div>
+          <div class="pay-row"><span>Waiver <small class="text-muted">(whole taka)</small></span><div class="input-group input-group-sm" style="width:130px"><span class="input-group-text text-success">−৳</span><input type="number" min="0" step="1" inputmode="numeric" class="form-control text-end" id="pWaive" name="waiver" value="0"></div></div>
+          <div id="waiveReasonBox" class="waive-reason" style="display:none">
+            <label class="form-label mb-1">Waiver reason <span class="req">*</span></label>
+            <select class="form-select form-select-sm mb-1" id="wReason" name="waiverReason"><option value="">Select a reason…</option>@foreach (var w in CollectionModel.WaiveReasons) { <option>@w</option> }</select>
+            <textarea class="form-control form-control-sm" id="wNote" name="waiverNote" rows="2" placeholder="Details / approved by (required for 'Other')"></textarea>
+          </div>
+          <div class="pay-row"><span>Late fine <a href="#" class="small" id="autoFine">auto</a></span><div class="input-group input-group-sm" style="width:130px"><span class="input-group-text">+৳</span><input type="number" min="0" class="form-control text-end" id="pFine" name="fine" value="0"></div></div>
+          <hr class="my-2">
+          <div class="pay-row"><span class="fw-semi">Net Payable</span><span class="pay-total" id="pNet">৳ 0</span></div>
+          <div class="small text-muted text-end mb-1" id="pFormula"></div>
+          <label class="form-label mt-2">Amount Received</label>
+          <div class="input-group input-group-lg mb-1"><span class="input-group-text">৳</span><input type="number" min="0" class="form-control text-end fw-bold" id="pRecv" name="received"></div>
+          <div class="small mb-3" id="pBalance"></div>
+
+          <label class="form-label">Payment Channel</label>
+          <div class="row g-1 mb-2">
+            @foreach (var c in CollectionModel.Channels)
+            {
+              <div class="col"><input type="radio" class="btn-check" name="channel" id="ch-@c.Id" value="@c.Id" checked="@(c.Id == "Cash")"><label class="choice-card channel-opt" for="ch-@c.Id" style="color:@c.Color"><i class="bi @c.Icon"></i>@c.Id</label></div>
+            }
+          </div>
+          <div id="refBox" style="display:none" class="mb-2"><label class="form-label">Transaction / Reference No.</label><input class="form-control mono" id="pRef" name="reference" placeholder="e.g. TXN8K2L9..."></div>
+          <label class="form-label">Remarks</label>
+          <input class="form-control mb-3" id="pRemark" name="remarks" placeholder="Optional">
+          <div class="d-grid"><button class="btn btn-primary btn-lg" type="submit" id="btnCollect" disabled><i class="bi bi-printer me-1"></i>Collect &amp; Print</button></div>
+        </div>
+      </form>
+      <partial name="_TodayCollections" model="Model.Today" />
+    </div>
+  </div>
+}
+else
+{
+  <div class="col-xl-4 ms-auto"><partial name="_TodayCollections" model="Model.Today" /></div>
+}
+</div>
+
+@section Scripts {
+<script>
+$(function () {
+  const pick = @Json.Serialize(Model.Pick);
+  const ini = n => String(n || '?').split(' ').filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase();
+  $('#stuPick').select2({
+    theme: 'bootstrap-5', width: '100%', placeholder: 'Or search by name / phone…', allowClear: true,
+    data: pick.map(p => ({ id: p.studentId, text: `${p.studentId} – ${p.name} (${p.className}-${p.section})`, p })),
+    matcher: (q, d) => { if (!q.term || !d.p) return d; return (d.p.studentId + ' ' + d.p.name + ' ' + (d.p.phone || '')).toLowerCase().includes(q.term.toLowerCase()) ? d : null; },
+    templateResult: d => d.p ? $(`<div class="person">${d.p.photoPath ? `<img src="${d.p.photoPath}" class="avatar" style="width:28px;height:28px;object-fit:cover">` : `<span class="avatar" style="width:28px;height:28px;background:#1E3A8A;font-size:11px">${App.esc(ini(d.p.name))}</span>`}<div><div class="nm" style="font-size:.85rem">${App.esc(d.p.name)}</div><div class="sub">${d.p.studentId} · ${App.esc(d.p.className)}-${d.p.section} · ${App.esc(d.p.phone || '')}${d.p.status === 'Inactive' ? ' · <span class="text-danger">Inactive</span>' : ''}</div></div></div>`) : d.text
+  }).val(null).trigger('change');
+  $('#stuPick').on('select2:select', e => { location.href = '/Admin/Collection?id=' + encodeURIComponent(e.params.data.id); });
+  $('#findForm').on('submit', e => { const v = $('#sidInput').val().trim(); if (!v) { e.preventDefault(); App.toast('Enter a Student ID', 'warning'); } });
+
+  @if (Model.Saved != null)
+  {
+    <text>
+    Swal.fire({ icon: 'success', title: @Json.Serialize(Model.Saved.Total > 0 ? "Payment collected" : "Fees waived"),
+      html: `Receipt <b class="mono">${@Json.Serialize(Model.Saved.ReceiptNo)}</b><br>${@Json.Serialize(Model.Saved.Total > 0 ? Fmt.Money(Model.Saved.Total) + " via " + Model.Saved.Channel : "")}${@Json.Serialize(Model.Saved.Waiver > 0 ? $"<div class=\"text-success\">Waived {Fmt.Money(Model.Saved.Waiver)} · {System.Net.WebUtility.HtmlEncode(Model.Saved.WaiverReason)}</div>" : "")}`,
+      showDenyButton: true, confirmButtonText: '<i class="bi bi-printer"></i> Print Receipt', denyButtonText: 'New Collection', confirmButtonColor: '#1E3A8A', denyButtonColor: '#0D9488' })
+      .then(res => {
+        if (res.isConfirmed) window.open('/Receipt/' + @Json.Serialize(Model.Saved.ReceiptNo) + '?print=1', '_blank');
+        if (res.isDenied) location.href = '/Admin/Collection';
+        else history.replaceState(null, '', location.pathname + (@Json.Serialize(s?.StudentId) ? '?id=' + @Json.Serialize(s?.StudentId) : ''));
+      });
+    </text>
+  }
+
+  if (!$('#dueTbl').length) return;
+  const cols = @Json.Serialize(Model.Cols.Select(c => c.FeeHeadId));
+  let recvTouched = false;
+  const $rows = () => $('.row-chk');
+  const checked = () => $('.row-chk:checked');
+  const fees = () => checked().map((_, e) => $(`.fee[data-n="${$(e).data('n')}"]`).get()).get();
+  const sum = (a, f) => a.reduce((t, x) => t + f(x), 0);
+  const waiver = () => Math.max(0, Math.floor(+$('#pWaive').val() || 0));
+
+  // a month can only be collected together with every earlier unpaid month
+  $(document).on('change', '.row-chk', function () {
+    const n = +$(this).data('n');
+    if (this.checked) $rows().each((_, e) => { if (+$(e).data('n') < n) e.checked = true; });
+    else $rows().each((_, e) => { if (+$(e).data('n') > n) e.checked = false; });
+    calc();
+  });
+  $('#chkAll').on('change', function () { $rows().prop('checked', this.checked); calc(); });
+  $('#selNone').on('click', () => { $rows().prop('checked', false); calc(); });
+  $('#selOverdue').on('click', () => { $rows().each((_, e) => { e.checked = $(e).data('od') === 1; }); calc(); });
+  $('#selDue').on('click', () => { $rows().each((_, e) => { e.checked = $(e).data('up') !== 1; }); calc(); });
+  $('#pFine,#pWaive').on('input', calc);
+  $('#pWaive').on('keydown', e => { if (['.', ',', '-', 'e', 'E', '+'].includes(e.key)) e.preventDefault(); })
+    .on('paste', function () { setTimeout(() => { this.value = String(this.value).replace(/[^0-9]/g, ''); calc(); }); });
+  $('#pRecv').on('input', () => { recvTouched = true; calc(); });
+  $('#autoFine').on('click', e => {
+    e.preventDefault();
+    const f = sum(fees().filter(x => $(x).data('od') === 1), x => +$(x).data('fine') || 0);
+    $('#pFine').val(f); calc();
+    App.toast(f ? `Late fine ${App.money(f)} applied` : 'No late fine applicable', f ? 'success' : 'info');
+  });
+  $(document).on('change', 'input[name=channel]', function () { $('#refBox').toggle(this.value !== 'Cash'); });
+
+  function calc() {
+    const sel = fees(), chk = checked();
+    const total = sum(sel, x => +$(x).data('due')), disc = waiver(), fine = Math.max(0, +$('#pFine').val() || 0);
+    const net = Math.max(0, total - disc + fine);
+    $('#pWaive').toggleClass('is-invalid', disc > total);
+    $('#waiveReasonBox').toggle(disc > 0);
+    $('#pSel').text(App.money(total));
+    $('#pNet').text(App.money(net));
+    $('#pFormula').html(disc || fine ? `${App.money(total)}${disc ? ` <span class="text-success">− ${App.money(disc)} waiver</span>` : ''}${fine ? ` + ${App.money(fine)} fine` : ''}` : '');
+    $('#dueTbl tbody tr').removeClass('row-sel'); chk.each((_, e) => $(`#dueTbl tbody tr[data-n=${$(e).data('n')}]`).addClass('row-sel'));
+    $('#dueFoot').html($('#dueTbl tbody tr[data-n]').length ? `<tr><th></th><th>Selected <span class="fw-normal text-muted">(${chk.length} month${chk.length === 1 ? '' : 's'})</span></th>
+      ${cols.map(c => { const v = sum(sel.filter(x => +$(x).data('head') === c), x => +$(x).data('due')); return `<th class="amt">${v ? App.money(v) : '—'}</th>`; }).join('')}
+      <th class="amt text-primary">${App.money(total)}</th><th></th></tr>` : '');
+    if (!recvTouched) $('#pRecv').val(net);
+    const recv = +$('#pRecv').val() || 0;
+    $('#pBalance').html(!sel.length ? '' : recv > net ? `<span class="text-success"><i class="bi bi-arrow-return-left me-1"></i>Return change: <b>${App.money(recv - net)}</b></span>` :
+      recv < net ? `<span class="text-warning"><i class="bi bi-exclamation-triangle me-1"></i>Partial payment – remaining <b>${App.money(net - recv)}</b> stays due (oldest months settled first)</span>` :
+      '<span class="text-success"><i class="bi bi-check-circle me-1"></i>Full payment</span>');
+    const all = $rows().length;
+    $('#chkAll').prop('checked', all && chk.length === all).prop('indeterminate', chk.length > 0 && chk.length < all);
+    $('#btnCollect').prop('disabled', !sel.length);
+  }
+
+  let confirmed = false;
+  $('#payForm').on('submit', function (e) {
+    if (confirmed) return;
+    e.preventDefault();
+    const sel = fees(), total = sum(sel, x => +$(x).data('due')), disc = waiver(), fine = Math.max(0, +$('#pFine').val() || 0);
+    const net = total - disc + fine, recv = +$('#pRecv').val() || 0, chan = $('input[name=channel]:checked').val();
+    const reason = $('#wReason').val(), note = $('#wNote').val().trim();
+    if (!sel.length) return App.toast('Select at least one month', 'error');
+    if (disc > total) { $('#pWaive').trigger('focus'); return App.toast('Waiver cannot be more than the selected dues', 'error'); }
+    if (disc > 0 && !reason) { $('#wReason').trigger('focus'); return App.toast('Select a waiver reason', 'error'); }
+    if (disc > 0 && reason === 'Other' && !note) { $('#wNote').trigger('focus'); return App.toast('Write the waiver details', 'error'); }
+    if (recv <= 0 && !disc) return App.toast('Enter the amount received', 'error');
+    if (recv > 0 && chan !== 'Cash' && !$('#pRef').val().trim()) return App.toast('Reference number is required for ' + chan, 'error');
+    const kept = Math.min(recv, net);
+    const ids = checked().map((_, el) => String($(el).data('ids')).split(',')).get().filter(Boolean);
+    $('#feeIdBox').html(ids.map(i => `<input type="hidden" name="feeIds" value="${i}">`).join(''));
+    Swal.fire({ title: 'Confirm collection', icon: 'question', showCancelButton: true, confirmButtonText: kept > 0 ? 'Collect' : 'Waive', confirmButtonColor: '#1E3A8A',
+      html: `<div class="text-start"><div class="d-flex justify-content-between"><span>Student</span><b>${App.esc(@Json.Serialize(s?.Name))}</b></div>
+      <div class="d-flex justify-content-between"><span>Months</span><b>${checked().map((_, el) => $(el).data('label')).get().join(', ')}</b></div>
+      <div class="d-flex justify-content-between"><span>Selected dues</span><b>${App.money(total)}</b></div>
+      <div class="d-flex justify-content-between"><span>Channel</span><b>${kept > 0 ? chan : '—'}</b></div>
+      ${disc ? `<div class="d-flex justify-content-between text-success"><span>Waived (${App.esc(reason)})</span><b>${App.money(disc)}</b></div>` : ''}
+      <div class="d-flex justify-content-between"><span>Net payable</span><b>${App.money(net)}</b></div>
+      <div class="d-flex justify-content-between fs-5 mt-2"><span>Collect</span><b class="text-primary">${App.money(kept)}</b></div>
+      ${recv > net ? `<div class="text-success small text-end">Return change ${App.money(recv - net)}</div>` : ''}</div>` })
+      .then(r => { if (!r.isConfirmed) return; confirmed = true; $('#pRecv').val(kept); $('#btnCollect').prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Saving…'); this.submit(); });
+  });
+  calc();
+});
+</script>
+}

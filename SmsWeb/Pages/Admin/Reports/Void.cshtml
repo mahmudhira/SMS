@@ -1,0 +1,24 @@
+@page
+@model SmsWeb.Pages.Admin.Reports.VoidModel
+@{ ViewData["Title"] = "Void / Reversal Log"; ViewData["Crumb"] = "Reports"; }
+<div class="page-head">
+  <div><h2>Void / Reversal Log</h2><p>Everything cancelled after it was entered: void receipts, unpaid salaries and void expenses – with who did it and why.</p></div>
+  <div class="d-flex gap-2"><button class="btn btn-outline-primary" data-export="#tbl" data-file="void_log.xlsx"><i class="bi bi-download me-1"></i>Export</button><button class="btn btn-outline-primary" data-print><i class="bi bi-printer me-1"></i>Print</button></div>
+</div>
+<form class="card mb-3 no-print" method="get"><div class="card-body"><div class="row g-2 align-items-end">
+  <div class="col-sm-4 col-lg-2"><label class="form-label">Voided from</label><input type="date" class="form-control" name="from" value="@Model.From?.ToString("yyyy-MM-dd")"></div>
+  <div class="col-sm-4 col-lg-2"><label class="form-label">To</label><input type="date" class="form-control" name="to" value="@Model.To?.ToString("yyyy-MM-dd")"></div>
+  <div class="col-sm-4 col-lg-2"><label class="form-label">Type</label><select class="form-select" name="kind"><option value="">All</option>@foreach (var k in new[] { "Receipt", "Salary", "Expense" }) { <option selected="@(Model.Kind == k)">@k</option> }</select></div>
+  <div class="col-lg-2"><button class="btn btn-primary w-100"><i class="bi bi-funnel me-1"></i>Show</button></div>
+</div></div></form>
+<div class="row g-3 mb-3">
+  @foreach (var k in new[] { ("Receipt", "bi-receipt", "red"), ("Salary", "bi-wallet", "violet"), ("Expense", "bi-journal-minus", "amber") })
+  { var l = Model.Rows.Where(r => r.Kind == k.Item1).ToList(); @Ui.Kpi(k.Item2, k.Item3, k.Item1 + " reversals", Fmt.Money(l.Sum(r => r.Amount)), $"{l.Count} entries", "col-md-4") }
+</div>
+<div class="card"><div class="table-responsive"><table class="table table-hover align-middle js-dt" id="tbl" data-order="[[0,'desc']]">
+  <thead><tr><th>Voided</th><th>Type</th><th>Reference</th><th>Party</th><th>Detail</th><th class="amt">Amount</th><th>Reason</th><th>By</th></tr></thead>
+  <tbody>@foreach (var r in Model.Rows)
+  { <tr><td data-order="@r.VoidAt?.ToString("s")">@Fmt.DateTime(r.VoidAt)</td><td>@Ui.Badge(r.Kind, r.Kind == "Receipt" ? "danger" : r.Kind == "Salary" ? "violet" : "warning")</td>
+      <td class="mono">@if (r.Link != null) { <a href="@r.Link">@r.Ref</a> } else { @r.Ref }<div class="small text-muted">entry @Fmt.Date(r.EntryDate)</div></td><td>@r.Party</td><td class="small">@r.Detail</td>
+      <td class="amt fw-semi">@Fmt.Money(r.Amount)</td><td class="small">@r.Reason</td><td class="small">@r.VoidBy</td></tr> }</tbody>
+</table></div></div>

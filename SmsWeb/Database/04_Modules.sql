@@ -1,0 +1,232 @@
+/* =========================================================================
+   Olympious SMS – tables for staff salary, expenditure, attendance, holidays,
+   payable months and promotion. Safe to re-run: each object is created only
+   when it is missing, so an existing database is upgraded in place.
+   ========================================================================= */
+SET NOCOUNT ON;
+GO
+
+/* ---------- salary revisions (a staff member's basic salary over time) ---------- */
+IF OBJECT_ID('dbo.StaffSalary') IS NULL
+CREATE TABLE dbo.StaffSalary (
+    StaffSalaryId INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_StaffSalary PRIMARY KEY,
+    StaffId       VARCHAR(10)   NOT NULL CONSTRAINT FK_StaffSalary_Staff REFERENCES dbo.Staff(StaffId),
+    Amount        DECIMAL(12,2) NOT NULL,
+    EffectiveDate DATE          NOT NULL,
+    Note          NVARCHAR(150) NULL,
+    CreatedBy     NVARCHAR(100) NULL,
+    CreatedAt     DATETIME2(0)  NOT NULL CONSTRAINT DF_StaffSalary_CreatedAt DEFAULT SYSDATETIME(),
+    CONSTRAINT UQ_StaffSalary UNIQUE (StaffId, EffectiveDate)
+);
+GO
+
+/* ---------- expenditure ---------- */
+IF OBJECT_ID('dbo.ExpenseCategory') IS NULL
+CREATE TABLE dbo.ExpenseCategory (
+    CategoryId INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_ExpenseCategory PRIMARY KEY,
+    Name       NVARCHAR(50) NOT NULL CONSTRAINT UQ_ExpenseCategory_Name UNIQUE,
+    IsSystem   BIT          NOT NULL CONSTRAINT DF_ExpenseCategory_IsSystem DEFAULT 0,   -- Salary: posted only from Salary Payment
+    SortOrder  INT          NOT NULL CONSTRAINT DF_ExpenseCategory_Sort DEFAULT 100
+);
+GO
+IF OBJECT_ID('dbo.Expense') IS NULL
+CREATE TABLE dbo.Expense (
+    ExpenseId   VARCHAR(20)   NOT NULL CONSTRAINT PK_Expense PRIMARY KEY,          -- EXP-2026-0001
+    ExpenseDate DATE          NOT NULL,
+    CategoryId  INT           NOT NULL CONSTRAINT FK_Expense_Category REFERENCES dbo.ExpenseCategory(CategoryId),
+    Amount      DECIMAL(12,2) NOT NULL CONSTRAINT CK_Expense_Amount CHECK (Amount > 0),
+    Remarks     NVARCHAR(250) NOT NULL,
+    Channel     NVARCHAR(20)  NOT NULL CONSTRAINT DF_Expense_Channel DEFAULT 'Cash',
+    Voucher     NVARCHAR(50)  NULL,
+    IsAuto      BIT           NOT NULL CONSTRAINT DF_Expense_IsAuto DEFAULT 0,      -- created by Salary Payment
+    CreatedBy   NVARCHAR(100) NULL,
+    CreatedAt   DATETIME2(0)  NOT NULL CONSTRAINT DF_Expense_CreatedAt DEFAULT SYSDATETIME(),
+    EditedAt    DATETIME2(0)  NULL,
+    IsVoid      BIT           NOT NULL CONSTRAINT DF_Expense_IsVoid DEFAULT 0,
+    VoidReason  NVARCHAR(200) NULL,
+    VoidBy      NVARCHAR(100) NULL,
+    VoidAt      DATETIME2(0)  NULL
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Expense_Date')
+    CREATE INDEX IX_Expense_Date ON dbo.Expense(ExpenseDate) INCLUDE (CategoryId, Amount, IsVoid);
+GO
+
+/* ---------- salary payments (each one also posts an Expense in category Salary) ---------- */
+IF OBJECT_ID('dbo.SalaryPayment') IS NULL
+CREATE TABLE dbo.SalaryPayment (
+    SalaryPaymentId INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SalaryPayment PRIMARY KEY,
+    StaffId     VARCHAR(10)   NOT NULL CONSTRAINT FK_SalaryPayment_Staff REFERENCES dbo.Staff(StaffId),
+    PayYear     INT           NOT NULL,
+    PayMonth    TINYINT       NOT NULL CONSTRAINT CK_SalaryPayment_Month CHECK (PayMonth BETWEEN 1 AND 12),
+    Basic       DECIMAL(12,2) NOT NULL,
+    Bonus       DECIMAL(12,2) NOT NULL CONSTRAINT DF_SalaryPayment_Bonus DEFAULT 0,
+    Deduction   DECIMAL(12,2) NOT NULL CONSTRAINT DF_SalaryPayment_Ded DEFAULT 0,
+    Net         AS (Basic + Bonus - Deduction) PERSISTED,
+    Note        NVARCHAR(150) NULL,
+    PayDate     DATE          NOT NULL,
+    Channel     NVARCHAR(20)  NOT NULL,
+    Voucher     NVARCHAR(50)  NULL,
+    ExpenseId   VARCHAR(20)   NULL CONSTRAINT FK_SalaryPayment_Expense REFERENCES dbo.Expense(ExpenseId),
+    PaidBy      NVARCHAR(100) NULL,
+    CreatedAt   DATETIME2(0)  NOT NULL CONSTRAINT DF_SalaryPayment_CreatedAt DEFAULT SYSDATETIME(),
+    IsVoid      BIT           NOT NULL CONSTRAINT DF_SalaryPayment_IsVoid DEFAULT 0,
+    VoidReason  NVARCHAR(200) NULL,
+    VoidBy      NVARCHAR(100) NULL,
+    VoidAt      DATETIME2(0)  NULL
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_SalaryPayment_Month')
+    CREATE UNIQUE INDEX UX_SalaryPayment_Month ON dbo.SalaryPayment(StaffId, PayYear, PayMonth) WHERE IsVoid = 0;   -- one live payment per month
+GO
+
+/* ---------- holiday calendar (Friday and Saturday are weekends) ---------- */
+IF OBJECT_ID('dbo.Holiday') IS NULL
+CREATE TABLE dbo.Holiday (
+    HolidayDate DATE          NOT NULL CONSTRAINT PK_Holiday PRIMARY KEY,
+    Title       NVARCHAR(100) NOT NULL,
+    HolidayType NVARCHAR(30)  NOT NULL CONSTRAINT DF_Holiday_Type DEFAULT 'Other',
+    CreatedBy   NVARCHAR(100) NULL
+);
+GO
+
+/* ---------- attendance: P = Present, A = Absent, L = Late, V = Leave ---------- */
+IF OBJECT_ID('dbo.StudentAttendance') IS NULL
+CREATE TABLE dbo.StudentAttendance (
+    AttDate   DATE         NOT NULL,
+    StudentId VARCHAR(10)  NOT NULL CONSTRAINT FK_StudentAtt_Student REFERENCES dbo.Student(StudentId),
+    ClassId   INT          NOT NULL,
+    Section   CHAR(1)      NOT NULL,
+    Status    CHAR(1)      NOT NULL CONSTRAINT CK_StudentAtt_Status CHECK (Status IN ('P','A','L','V')),
+    MarkedBy  NVARCHAR(100) NULL,
+    MarkedAt  DATETIME2(0) NOT NULL CONSTRAINT DF_StudentAtt_MarkedAt DEFAULT SYSDATETIME(),
+    CONSTRAINT PK_StudentAttendance PRIMARY KEY (AttDate, StudentId)
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_StudentAtt_Class')
+    CREATE INDEX IX_StudentAtt_Class ON dbo.StudentAttendance(ClassId, Section, AttDate);
+GO
+IF OBJECT_ID('dbo.StaffAttendance') IS NULL
+CREATE TABLE dbo.StaffAttendance (
+    AttDate  DATE         NOT NULL,
+    StaffId  VARCHAR(10)  NOT NULL CONSTRAINT FK_StaffAtt_Staff REFERENCES dbo.Staff(StaffId),
+    Status   CHAR(1)      NOT NULL CONSTRAINT CK_StaffAtt_Status CHECK (Status IN ('P','A','L','V')),
+    InTime   TIME(0)      NULL,
+    IsSelf   BIT          NOT NULL CONSTRAINT DF_StaffAtt_IsSelf DEFAULT 0,     -- teacher checked in from their own login
+    MarkedBy NVARCHAR(100) NULL,
+    MarkedAt DATETIME2(0) NOT NULL CONSTRAINT DF_StaffAtt_MarkedAt DEFAULT SYSDATETIME(),
+    CONSTRAINT PK_StaffAttendance PRIMARY KEY (AttDate, StaffId)
+);
+GO
+
+/* ---------- payable months: which months a class (or one student) pays monthly fees ---------- */
+IF OBJECT_ID('dbo.ClassPayableMonth') IS NULL
+CREATE TABLE dbo.ClassPayableMonth (
+    ClassId  INT     NOT NULL CONSTRAINT FK_ClassPayableMonth_Class REFERENCES dbo.Class(ClassId),
+    FeeMonth TINYINT NOT NULL CONSTRAINT CK_ClassPayableMonth CHECK (FeeMonth BETWEEN 1 AND 12),
+    CONSTRAINT PK_ClassPayableMonth PRIMARY KEY (ClassId, FeeMonth)
+);
+GO
+IF OBJECT_ID('dbo.StudentPayableMonth') IS NULL
+CREATE TABLE dbo.StudentPayableMonth (
+    StudentId VARCHAR(10) NOT NULL CONSTRAINT FK_StudentPayableMonth_Student REFERENCES dbo.Student(StudentId),
+    FeeMonth  TINYINT     NOT NULL CONSTRAINT CK_StudentPayableMonth CHECK (FeeMonth BETWEEN 1 AND 12),
+    CONSTRAINT PK_StudentPayableMonth PRIMARY KEY (StudentId, FeeMonth)
+);
+GO
+IF COL_LENGTH('dbo.Student', 'CustomMonths') IS NULL
+    ALTER TABLE dbo.Student ADD CustomMonths BIT NOT NULL CONSTRAINT DF_Student_CustomMonths DEFAULT 0;
+GO
+
+/* ---------- promotion: the class a student had in each past session ---------- */
+IF OBJECT_ID('dbo.StudentHistory') IS NULL
+CREATE TABLE dbo.StudentHistory (
+    StudentId   VARCHAR(10)   NOT NULL CONSTRAINT FK_StudentHistory_Student REFERENCES dbo.Student(StudentId),
+    SessionYear INT           NOT NULL,
+    ClassId     INT           NOT NULL CONSTRAINT FK_StudentHistory_Class REFERENCES dbo.Class(ClassId),
+    Section     CHAR(1)       NOT NULL,
+    Roll        INT           NOT NULL,
+    Outcome     NVARCHAR(20)  NOT NULL,              -- Promoted / Completed
+    ToClassId   INT           NULL,
+    DueAtPromotion DECIMAL(12,2) NOT NULL CONSTRAINT DF_StudentHistory_Due DEFAULT 0,
+    OverrideReason NVARCHAR(200) NULL,
+    CreatedBy   NVARCHAR(100) NULL,
+    CreatedAt   DATETIME2(0)  NOT NULL CONSTRAINT DF_StudentHistory_CreatedAt DEFAULT SYSDATETIME(),
+    CONSTRAINT PK_StudentHistory PRIMARY KEY (StudentId, SessionYear)
+);
+GO
+
+/* ---------- table types for bulk saves ---------- */
+IF TYPE_ID('dbo.AttList') IS NULL
+    CREATE TYPE dbo.AttList AS TABLE (Id VARCHAR(10) NOT NULL PRIMARY KEY, Status CHAR(1) NOT NULL, InTime TIME(0) NULL);
+GO
+IF TYPE_ID('dbo.SalaryList') IS NULL
+    CREATE TYPE dbo.SalaryList AS TABLE (StaffId VARCHAR(10) NOT NULL PRIMARY KEY, Bonus DECIMAL(12,2) NOT NULL, Deduction DECIMAL(12,2) NOT NULL, Note NVARCHAR(150) NULL);
+GO
+IF TYPE_ID('dbo.MonthList') IS NULL
+    CREATE TYPE dbo.MonthList AS TABLE (Mo TINYINT NOT NULL PRIMARY KEY);
+GO
+
+/* =========================================================================
+   Template parity: student category, parents, photo, fee components and fee rules
+   ========================================================================= */
+IF OBJECT_ID('dbo.StudentCategory') IS NULL
+CREATE TABLE dbo.StudentCategory (
+    CategoryId INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_StudentCategory PRIMARY KEY,
+    Name       NVARCHAR(40) NOT NULL CONSTRAINT UQ_StudentCategory_Name UNIQUE,
+    SortOrder  INT          NOT NULL CONSTRAINT DF_StudentCategory_Sort DEFAULT 0
+);
+GO
+IF COL_LENGTH('dbo.Student', 'FatherName') IS NULL ALTER TABLE dbo.Student ADD FatherName NVARCHAR(100) NULL;
+IF COL_LENGTH('dbo.Student', 'MotherName') IS NULL ALTER TABLE dbo.Student ADD MotherName NVARCHAR(100) NULL;
+IF COL_LENGTH('dbo.Student', 'CategoryId') IS NULL ALTER TABLE dbo.Student ADD CategoryId INT NULL CONSTRAINT FK_Student_Category REFERENCES dbo.StudentCategory(CategoryId);
+IF COL_LENGTH('dbo.Student', 'PhotoPath') IS NULL ALTER TABLE dbo.Student ADD PhotoPath NVARCHAR(200) NULL;
+IF COL_LENGTH('dbo.Student', 'InactiveNote') IS NULL ALTER TABLE dbo.Student ADD InactiveNote NVARCHAR(250) NULL;
+IF COL_LENGTH('dbo.Student', 'InactiveDate') IS NULL ALTER TABLE dbo.Student ADD InactiveDate DATE NULL;
+IF COL_LENGTH('dbo.Student', 'AdmissionSession') IS NULL ALTER TABLE dbo.Student ADD AdmissionSession INT NULL;
+GO
+IF COL_LENGTH('dbo.FeeHead', 'Code') IS NULL ALTER TABLE dbo.FeeHead ADD Code VARCHAR(5) NULL;
+IF COL_LENGTH('dbo.FeeHead', 'Description') IS NULL ALTER TABLE dbo.FeeHead ADD Description NVARCHAR(250) NULL;
+IF COL_LENGTH('dbo.FeeHead', 'DueDay') IS NULL ALTER TABLE dbo.FeeHead ADD DueDay TINYINT NOT NULL CONSTRAINT DF_FeeHead_DueDay DEFAULT 10;
+IF COL_LENGTH('dbo.FeeHead', 'LateFine') IS NULL ALTER TABLE dbo.FeeHead ADD LateFine DECIMAL(12,2) NOT NULL CONSTRAINT DF_FeeHead_LateFine DEFAULT 0;
+GO
+/* months a periodic fee head is charged in, e.g. Exam Fee → Apr, Aug, Nov */
+IF OBJECT_ID('dbo.FeeHeadMonth') IS NULL
+CREATE TABLE dbo.FeeHeadMonth (
+    FeeHeadId INT     NOT NULL CONSTRAINT FK_FeeHeadMonth_Head REFERENCES dbo.FeeHead(FeeHeadId),
+    FeeMonth  TINYINT NOT NULL CONSTRAINT CK_FeeHeadMonth CHECK (FeeMonth BETWEEN 1 AND 12),
+    CONSTRAINT PK_FeeHeadMonth PRIMARY KEY (FeeHeadId, FeeMonth)
+);
+GO
+/* Category rules: ClassId NULL = every class of the category, otherwise one class + category.
+   Amount 0 is a real amount (e.g. Scholarship tuition free). */
+IF OBJECT_ID('dbo.CategoryFee') IS NULL
+CREATE TABLE dbo.CategoryFee (
+    CategoryFeeId INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_CategoryFee PRIMARY KEY,
+    FeeHeadId  INT           NOT NULL CONSTRAINT FK_CategoryFee_Head REFERENCES dbo.FeeHead(FeeHeadId),
+    CategoryId INT           NOT NULL CONSTRAINT FK_CategoryFee_Category REFERENCES dbo.StudentCategory(CategoryId),
+    ClassId    INT           NULL CONSTRAINT FK_CategoryFee_Class REFERENCES dbo.Class(ClassId),
+    FeeMonth   TINYINT       NULL,
+    Amount     DECIMAL(12,2) NOT NULL CONSTRAINT CK_CategoryFee_Amount CHECK (Amount >= 0),
+    CONSTRAINT UQ_CategoryFee UNIQUE (FeeHeadId, CategoryId, ClassId, FeeMonth)
+);
+GO
+/* Student-specific amount for one fee head (wins over every rule) */
+IF OBJECT_ID('dbo.StudentFeeOverride') IS NULL
+CREATE TABLE dbo.StudentFeeOverride (
+    StudentId VARCHAR(10)   NOT NULL CONSTRAINT FK_StudentFeeOverride_Student REFERENCES dbo.Student(StudentId),
+    FeeHeadId INT           NOT NULL CONSTRAINT FK_StudentFeeOverride_Head REFERENCES dbo.FeeHead(FeeHeadId),
+    Amount    DECIMAL(12,2) NOT NULL CONSTRAINT CK_StudentFeeOverride_Amount CHECK (Amount >= 0),
+    CONSTRAINT PK_StudentFeeOverride PRIMARY KEY (StudentId, FeeHeadId)
+);
+GO
+IF TYPE_ID('dbo.FeeOverrideList') IS NULL
+    CREATE TYPE dbo.FeeOverrideList AS TABLE (FeeHeadId INT NOT NULL PRIMARY KEY, Amount DECIMAL(12,2) NOT NULL);
+GO
+IF TYPE_ID('dbo.FeeRuleList') IS NULL
+    CREATE TYPE dbo.FeeRuleList AS TABLE (Scope VARCHAR(10) NOT NULL, FeeHeadId INT NOT NULL, ClassId INT NULL, CategoryId INT NULL, FeeMonth TINYINT NULL, Amount DECIMAL(12,2) NULL);
+GO
+
+/* waiver reason + details (template: reason list + note) */
+IF COL_LENGTH('dbo.Receipt', 'WaiverReason') < 500 ALTER TABLE dbo.Receipt ALTER COLUMN WaiverReason NVARCHAR(250) NULL;
+GO

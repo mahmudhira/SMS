@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><partial name="_Head" /></head>
+<body data-role="public" class="@ViewData["BodyClass"]">
+@RenderBody()
+<partial name="_Scripts" />
+@await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

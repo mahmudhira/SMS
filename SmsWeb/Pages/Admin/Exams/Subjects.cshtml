@@ -1,0 +1,65 @@
+@page
+@model SmsWeb.Pages.Admin.Exams.SubjectsModel
+@{ ViewData["Title"] = "Subjects & Teachers"; ViewData["Crumb"] = "Exam & Result"; var cls = Model.Classes.First(c => c.ClassId == Model.ClassId); var rows = Model.Rows; }
+<div class="page-head">
+  <div><h2>Subjects &amp; Teachers</h2><p>Class-wise subjects. Tag each subject to a teacher; that teacher can then enter its marks.</p></div>
+</div>
+<div class="card">
+  <div class="row g-0">
+    <div class="col-lg-3 border-end"><div class="list-group list-group-flush">
+      @foreach (var c in Model.Classes)
+      {
+        var subs = Model.All.Where(s => s.ClassId == c.ClassId).ToList(); var untagged = subs.Count(s => s.TeacherStaffId == null);
+        <a class="list-group-item list-group-item-action d-flex align-items-center @(c.ClassId == Model.ClassId ? "active" : "")" href="?classId=@c.ClassId">
+          <span class="fw-semi">@c.Name</span><span class="ms-auto small @(c.ClassId == Model.ClassId ? "" : "text-muted")">@subs.Count subjects@if (untagged > 0) { <span class="@(c.ClassId == Model.ClassId ? "" : "text-danger")"> · @untagged untagged</span> }</span></a>
+      }
+    </div></div>
+    <div class="col-lg-9 p-3">
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <h5 class="mb-0">@cls.Name <span class="text-muted fw-normal small">· @rows.Count subjects</span></h5>
+        <button class="btn btn-outline-primary btn-sm ms-auto" data-bs-toggle="modal" data-bs-target="#copyModal"><i class="bi bi-files me-1"></i>Copy to other classes</button>
+      </div>
+      <div class="table-responsive"><table class="table align-middle mb-2">
+        <thead><tr><th style="width:40px">#</th><th>Subject</th><th style="width:80px">Code</th><th>Subject teacher</th><th class="text-end" style="width:120px"></th></tr></thead>
+        <tbody>
+        @for (int i = 0; i < rows.Count; i++)
+        {
+          var s = rows[i];
+          <tr>
+            <td class="text-muted">@(i + 1)</td>
+            <td><form method="post" asp-page-handler="Rename" asp-route-classId="@Model.ClassId"><input type="hidden" name="subjectId" value="@s.SubjectId"><input type="hidden" name="teacherStaffId" value="@s.TeacherStaffId">
+              <input class="form-control form-control-sm" name="name" value="@s.Name" onchange="this.form.submit()" aria-label="Subject name"></form></td>
+            <td><span class="badge bs-secondary">@s.Code</span></td>
+            <td><form method="post" asp-page-handler="Teacher" asp-route-classId="@Model.ClassId"><input type="hidden" name="subjectId" value="@s.SubjectId">
+              <select class="form-select form-select-sm" name="teacherStaffId" data-autosubmit aria-label="Subject teacher"><option value="">— Not tagged —</option>
+                @foreach (var t in Model.Teachers) { <option value="@t.StaffId" selected="@(t.StaffId == s.TeacherStaffId)">@t.Name (@t.StaffId@(t.Subject != null ? " · " + t.Subject : ""))</option> }
+              </select></form></td>
+            <td class="text-end text-nowrap">
+              <form method="post" asp-page-handler="Move" asp-route-classId="@Model.ClassId" class="d-inline"><input type="hidden" name="subjectId" value="@s.SubjectId"><input type="hidden" name="dir" value="-1"><button class="btn btn-light btn-xs" title="Move up" disabled="@(i == 0)"><i class="bi bi-arrow-up"></i></button></form>
+              <form method="post" asp-page-handler="Move" asp-route-classId="@Model.ClassId" class="d-inline"><input type="hidden" name="subjectId" value="@s.SubjectId"><input type="hidden" name="dir" value="1"><button class="btn btn-light btn-xs" title="Move down" disabled="@(i == rows.Count - 1)"><i class="bi bi-arrow-down"></i></button></form>
+              <form method="post" asp-page-handler="Remove" asp-route-classId="@Model.ClassId" class="d-inline" data-confirm="Remove @s.Name from @cls.Name?" data-confirm-text="Entered marks are kept, but the subject leaves mark sheets and result cards." data-icon="warning"><input type="hidden" name="subjectId" value="@s.SubjectId"><button class="btn btn-light btn-xs" title="Remove"><i class="bi bi-trash text-danger"></i></button></form>
+            </td>
+          </tr>
+        }
+        @if (!rows.Any()) { <tr><td colspan="5" class="text-center text-muted py-4">No subjects yet. Add one below.</td></tr> }
+        </tbody>
+      </table></div>
+      <form method="post" asp-page-handler="Add" asp-route-classId="@Model.ClassId" class="row g-2" style="max-width:720px">
+        <div class="col-md-5"><input class="form-control" name="name" placeholder="New subject, e.g. General Knowledge" list="subSuggest" required></div>
+        <div class="col-md-4"><select class="form-select" name="teacherStaffId"><option value="">— Teacher (optional) —</option>@foreach (var t in Model.Teachers) { <option value="@t.StaffId">@t.Name</option> }</select></div>
+        <div class="col-md-3"><button class="btn btn-primary w-100"><i class="bi bi-plus-lg me-1"></i>Add subject</button></div>
+      </form>
+      <datalist id="subSuggest">@foreach (var n in new[] { "Bangla", "English", "Mathematics", "Science", "Social Science", "ICT", "Religion", "Drawing", "General Knowledge", "Physical Education", "Arabic", "Higher Mathematics", "Physics", "Chemistry", "Biology", "Agriculture" }) { <option value="@n"></option> }</datalist>
+      <div class="small text-muted mt-2"><i class="bi bi-info-circle me-1"></i>A tagged teacher signs in with their own login and sees only their subjects in Marks Entry.</div>
+    </div>
+  </div>
+</div>
+<div class="modal fade" id="copyModal" tabindex="-1"><div class="modal-dialog"><form class="modal-content" method="post" asp-page-handler="Copy" asp-route-classId="@Model.ClassId">
+  <div class="modal-header"><h5 class="modal-title">Copy @cls.Name subjects</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body small">
+    <p>The subject list of <b>@cls.Name</b> (@string.Join(", ", rows.Select(r => r.Name))) replaces the list of the classes you choose.</p>
+    <div class="d-flex flex-wrap gap-2">@foreach (var c in Model.Classes.Where(c => c.ClassId != Model.ClassId)) { <label class="form-check"><input type="checkbox" class="form-check-input" name="to" value="@c.ClassId"> @c.Name</label> }</div>
+    <label class="form-check mt-3"><input type="checkbox" class="form-check-input" name="withTeachers" value="true" checked> Copy subject teachers too</label>
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary">Copy</button></div>
+</form></div></div>

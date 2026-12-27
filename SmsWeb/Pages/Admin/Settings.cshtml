@@ -1,0 +1,21 @@
+@page
+@model SmsWeb.Pages.Admin.SettingsModel
+@{ ViewData["Title"] = "Settings"; ViewData["Crumb"] = "System"; var s = Model.School; }
+<div class="page-head"><div><h2>Settings</h2><p>School profile, used on receipts, result cards and the login pages.</p></div></div>
+<form method="post" class="card" style="max-width:820px">
+  <div class="card-header"><h5><i class="bi bi-building me-1"></i>School profile</h5></div>
+  <div class="card-body"><div class="row g-3">
+    <div class="col-md-2 text-center">@Ui.Logo(Url.Content("~/"), 96)</div>
+    <div class="col-md-10"><div class="row g-3">
+      <div class="col-md-8"><label class="form-label">School name</label><input class="form-control" name="s.Name" value="@s.Name" required></div>
+      <div class="col-md-4"><label class="form-label">Short name</label><input class="form-control" name="s.ShortName" value="@s.ShortName" required></div>
+      <div class="col-12"><label class="form-label">Address</label><input class="form-control" name="s.Address" value="@s.Address" required></div>
+      <div class="col-md-4"><label class="form-label">Phone</label><input class="form-control" name="s.Phone" value="@s.Phone"></div>
+      <div class="col-md-5"><label class="form-label">Email</label><input class="form-control" name="s.Email" value="@s.Email"></div>
+      <div class="col-md-3"><label class="form-label">EIIN</label><input class="form-control" name="s.EIIN" value="@s.EIIN"></div>
+      <div class="col-12"><label class="form-label">Receipt footer</label><input class="form-control" name="s.ReceiptFooter" value="@s.ReceiptFooter"></div>
+      <div class="col-12 small text-muted">Current session: <b>@s.CurrentYear</b> · Database: OlympiousSMS on (localdb)\MSSQLLocalDB</div>
+    </div></div>
+  </div></div>
+  <div class="card-footer bg-white"><button class="btn btn-primary"><i class="bi bi-check2 me-1"></i>Save</button></div>
+</form>

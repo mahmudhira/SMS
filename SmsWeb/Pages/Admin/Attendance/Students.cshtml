@@ -1,0 +1,96 @@
+@page
+@model SmsWeb.Pages.Admin.Attendance.StudentsModel
+@{
+    ViewData["Title"] = "Student Attendance"; ViewData["Crumb"] = "Attendance";
+    var off = Model.Head.OffReason; var taken = Model.Head.Marked > 0;
+    int Cnt(string s) => Model.Rows.Count(r => r.Status == s);
+    var today = DateTime.Today.ToString("yyyy-MM-dd");
+}
+<div class="page-head">
+  <div><h2>Student Attendance</h2><p>@(Model.IsTeacher ? "Take daily attendance of your class." : "Daily attendance per class-section. Class teachers can also take it from their own login.")</p></div>
+  @if (Model.Rows.Count > 0) { <div class="d-flex gap-2"><a class="btn btn-outline-primary" href="/Admin/Reports/Attendance?classId=@Model.ClassId&section=@Model.Section"><i class="bi bi-calendar-check me-1"></i>Monthly report</a></div> }
+</div>
+@if (Model.Allowed.Count == 0)
+{
+  <div class="card"><div class="card-body empty-state"><i class="bi bi-person-video3 fs-1 d-block mb-2"></i>You are not class teacher of any class yet. Ask the admin to set it in Staff.</div></div>
+  return;
+}
+<form class="card mb-3" method="get"><div class="card-body"><div class="row g-2 align-items-end">
+  <div class="col-sm-4 col-lg-3"><label class="form-label">Date</label><input type="date" class="form-control" name="date" value="@Model.Date?.ToString("yyyy-MM-dd")" max="@today" data-autosubmit></div>
+  @if (Model.IsTeacher)
+  {
+    <input type="hidden" name="classId" value="@Model.ClassId"><input type="hidden" name="section" value="@Model.Section">
+    <div class="col-sm-8 col-lg-6"><div class="small text-muted"><i class="bi bi-person-video3 me-1"></i>You are class teacher of</div><div class="fw-bold fs-5">@Model.Allowed[0].Label</div></div>
+  }
+  else
+  {
+    <div class="col-sm-4 col-lg-3"><label class="form-label">Class</label><select class="form-select" name="classId" data-autosubmit>@foreach (var c in Model.Classes) { <option value="@c.ClassId" selected="@(c.ClassId == Model.ClassId)">@c.Name</option> }</select></div>
+    <div class="col-sm-4 col-lg-2"><label class="form-label">Section</label><select class="form-select" name="section" data-autosubmit>@foreach (var s in new[] { "A", "B" }) { <option selected="@(s == Model.Section)">@s</option> }</select></div>
+  }
+  <div class="col-lg-3 ms-auto text-lg-end">
+    @if (taken) { <span class="badge bs-success"><i class="bi bi-check2-circle me-1"></i>Taken by @Model.Head.TakenBy · @Fmt.DateTime(Model.Head.TakenAt)</span> }
+    else if (string.IsNullOrEmpty(off)) { <span class="badge bs-warning"><i class="bi bi-hourglass me-1"></i>Not taken yet</span> }
+    @if (!string.IsNullOrEmpty(Model.Head.ClassTeacher)) { <div class="small text-muted mt-1">Class teacher: @Model.Head.ClassTeacher</div> }
+  </div>
+</div></div></form>
+@if (!string.IsNullOrEmpty(off))
+{
+  <div class="off-banner mb-3"><i class="bi bi-calendar-x me-2"></i><b>@Fmt.Date(Model.Date)</b> is not a school day – @off. Attendance is not taken on off days.</div>
+}
+<div class="row g-3 mb-3">
+  @Ui.Kpi("bi-people", "blue", "Students", Model.Rows.Count.ToString(), null, "col-6 col-md")
+  @Ui.Kpi("bi-check-circle", "green", "Present", Cnt("P").ToString(), null, "col-6 col-md")
+  @Ui.Kpi("bi-x-circle", "red", "Absent", Cnt("A").ToString(), null, "col-6 col-md")
+  @Ui.Kpi("bi-clock-history", "amber", "Late", Cnt("L").ToString(), null, "col-6 col-md")
+  @Ui.Kpi("bi-calendar-minus", "teal", "Leave", Cnt("V").ToString(), null, "col-6 col-md")
+</div>
+<form method="post" id="attForm">
+<input type="hidden" name="date" value="@Model.Date?.ToString("yyyy-MM-dd")"><input type="hidden" name="classId" value="@Model.ClassId"><input type="hidden" name="section" value="@Model.Section">
+<div class="card mb-3">
+  <div class="card-header d-flex flex-wrap gap-2 align-items-center"><h5 class="mb-0 me-auto">@Model.Allowed.First(a => a.ClassId == Model.ClassId && a.Section == Model.Section).Label · @Fmt.Date(Model.Date)</h5>
+    @if (string.IsNullOrEmpty(off) && Model.Rows.Count > 0) { <button type="button" class="btn btn-light btn-sm" id="allP"><i class="bi bi-check-all me-1"></i>Mark all present</button> }</div>
+  <div class="table-responsive"><table class="table align-middle mb-0" id="tbl">
+    <thead><tr><th style="width:70px">Roll</th><th>Student</th><th>Absent (30 days)</th><th>Attendance</th></tr></thead>
+    <tbody>
+    @foreach (var s in Model.Rows)
+    {
+      var v = s.Status ?? (taken || !string.IsNullOrEmpty(off) ? null : "P");
+      <tr class="@(s.Status == "A" ? "att-row-A" : "")"><td class="fw-bold">@s.Roll</td><td>@Ui.Person(s.Name, s.StudentId)</td>
+        <td>@(s.Absent30 > 0 ? Ui.Badge($"{s.Absent30} day{(s.Absent30 > 1 ? "s" : "")}", s.Absent30 >= 3 ? "danger" : "warning") : Ui.Badge("0", "secondary"))</td>
+        <td><div class="btn-group btn-group-sm att-group" role="group" aria-label="Attendance of @s.Name">
+          @foreach (var k in new[] { ("P", "P", "success"), ("A", "A", "danger"), ("L", "L", "warning"), ("V", "Lv", "info") })
+          {
+            <input type="radio" class="btn-check" name="a-@s.StudentId" id="a-@s.StudentId-@k.Item1" value="@k.Item1" checked="@(v == k.Item1)" disabled="@(!string.IsNullOrEmpty(off))"><label class="btn btn-outline-@k.Item3" for="a-@s.StudentId-@k.Item1" title="@Ui.Att[k.Item1].Label">@k.Item2</label>
+          }
+        </div></td></tr>
+    }
+    @if (Model.Rows.Count == 0) { <tr><td colspan="4" class="empty-state">No active students in this class-section</td></tr> }
+    </tbody></table></div>
+  @if (string.IsNullOrEmpty(off) && Model.Rows.Count > 0)
+  {
+    <div class="card-footer d-flex justify-content-between align-items-center"><span class="small text-muted">P = Present · A = Absent · L = Late · Lv = Leave</span>
+      <button class="btn btn-primary"><i class="bi bi-save me-1"></i>@(taken ? "Update" : "Save") Attendance</button></div>
+  }
+</div>
+</form>
+@if (Model.Overview.Count > 0)
+{
+<div class="card"><div class="card-header"><h5>All classes · @Fmt.Date(Model.Date)</h5></div>
+  <div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0">
+    <thead><tr><th>Class</th><th>Class teacher</th><th class="amt">Students</th><th class="amt">Present</th><th class="amt">Absent</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    @foreach (var o in Model.Overview)
+    {
+      <tr class="@(o.ClassId == Model.ClassId && o.Section == Model.Section ? "table-active" : "")"><td class="fw-semi">@o.ClassName-@o.Section</td><td class="small">@(o.ClassTeacher ?? "—")</td><td class="amt">@o.Students</td>
+        <td class="amt">@(o.Marked > 0 ? o.Present.ToString() : "—")</td><td class="amt">@(o.Marked > 0 ? o.Absent.ToString() : "—")</td>
+        <td>@(o.Marked > 0 ? Ui.Badge("Taken", "success") : !string.IsNullOrEmpty(off) ? Ui.Badge("Off day", "secondary") : Ui.Badge("Pending", "warning"))</td>
+        <td class="text-end"><a class="btn btn-light btn-xs" href="?date=@Model.Date?.ToString("yyyy-MM-dd")&classId=@o.ClassId&section=@o.Section">Open</a></td></tr>
+    }
+    </tbody></table></div></div>
+}
+@section Scripts {
+<script>
+$('#allP').on('click', () => { $('input.btn-check[value=P]').prop('checked', true); App.toast('Everyone marked present – remember to save', 'info'); });
+$(document).on('change', '.att-group input', function () { $(this).closest('tr').toggleClass('att-row-A', this.value === 'A'); });
+</script>
+}

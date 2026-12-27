@@ -1,0 +1,14 @@
+@model List<SmsWeb.Pages.Admin.CollectionModel.TodayRow>
+<div class="card">
+  <div class="card-header"><h5>Today's Collections</h5><span class="ms-auto fw-bold text-success">@Fmt.Money(Model.Where(r => !r.IsVoid).Sum(r => r.Total))</span></div>
+  <ul class="list-group list-group-flush small" style="max-height:260px;overflow:auto">
+    @foreach (var r in Model)
+    {
+      <li class="list-group-item d-flex justify-content-between">
+        <div><a href="/Receipt/@r.ReceiptNo" target="_blank" class="mono">@r.ReceiptNo</a><div class="text-muted">@r.StudentName · @r.ReceiptDate.ToString("HH:mm")</div></div>
+        <div class="text-end"><div class="fw-semi">@if (r.IsVoid) { <span class="text-decoration-line-through text-muted">@Fmt.Money(r.Total)</span> @Ui.Badge("Void", "danger") } else { @Fmt.Money(r.Total) }</div><div class="text-muted">@r.Channel@(r.Waiver > 0 ? " · W " + Fmt.Money(r.Waiver) : "")</div></div>
+      </li>
+    }
+    @if (!Model.Any()) { <li class="list-group-item text-center text-muted py-3">No collections yet today</li> }
+  </ul>
+</div>

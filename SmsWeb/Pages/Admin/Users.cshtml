@@ -1,0 +1,44 @@
+@page
+@model SmsWeb.Pages.Admin.UsersModel
+@{ ViewData["Title"] = "Users & Access"; ViewData["Crumb"] = "System"; }
+<div class="page-head">
+  <div><h2>Users &amp; Access</h2><p>Staff logins. The role decides the menus a user gets.</p></div>
+  <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#userModal" data-u="{}"><i class="bi bi-person-plus me-1"></i>New user</button>
+</div>
+<div class="row g-3 mb-3">
+  @foreach (var r in new[] { ("Admin", "Everything, including users and settings.", "red"), ("Manager", "Everything except users and settings.", "violet"), ("Accountant", "Fee collection, students (view) and reports.", "teal"), ("Teacher", "Dashboard and marks entry for tagged subjects only.", "blue") })
+  { <div class="col-md-6 col-xl-3"><div class="card h-100"><div class="card-body"><div class="fw-semi">@Ui.Badge(r.Item1, r.Item3 == "red" ? "danger" : r.Item3 == "teal" ? "teal" : r.Item3 == "violet" ? "violet" : "primary")</div><div class="small text-muted mt-1">@r.Item2</div></div></div></div> }
+</div>
+<div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
+  <thead><tr><th>User</th><th>Role</th><th>Linked staff</th><th>Last login</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  @foreach (var u in Model.Rows)
+  {
+    <tr class="@(u.IsActive ? "" : "row-inactive")"><td>@Ui.Person(u.FullName, u.Username)</td><td>@u.Role</td><td>@(u.StaffId != null ? $"{u.StaffId} · {u.Designation}" : "—")</td><td class="small">@(u.LastLoginAt != null ? Fmt.DateTime(u.LastLoginAt) : "Never")</td><td>@Ui.Status(u.IsActive ? "Active" : "Inactive")</td>
+      <td class="text-end"><button class="btn btn-light btn-xs" data-bs-toggle="modal" data-bs-target="#userModal" data-u='@Json.Serialize(new { u.UserId, u.Username, u.FullName, u.Role, u.StaffId, u.IsActive })'><i class="bi bi-pencil"></i></button></td></tr>
+  }
+  </tbody></table></div></div>
+<div class="modal fade" id="userModal" tabindex="-1"><div class="modal-dialog"><form class="modal-content" method="post">
+  <div class="modal-header"><h5 class="modal-title" id="umTitle">User</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <input type="hidden" name="userId" id="uId">
+    <div class="row g-2">
+      <div class="col-6"><label class="form-label">Username</label><input class="form-control" name="username" id="uName" required></div>
+      <div class="col-6"><label class="form-label">Role</label><select class="form-select" name="role" id="uRole"><option>Admin</option><option>Manager</option><option>Accountant</option><option>Teacher</option></select></div>
+      <div class="col-12"><label class="form-label">Linked staff <span class="text-muted small">(required for Teacher)</span></label><select class="form-select" name="staffId" id="uStaff"><option value="">— none —</option>@foreach (var s in Model.Staff) { <option value="@s.StaffId" data-name="@s.Name">@s.StaffId · @s.Name (@s.Designation)</option> }</select></div>
+      <div class="col-12"><label class="form-label">Full name</label><input class="form-control" name="fullName" id="uFull" required></div>
+      <div class="col-12"><label class="form-label">Password <span class="text-muted small" id="uPwHint"></span></label><input type="text" class="form-control" name="password" id="uPw" autocomplete="new-password"></div>
+    </div>
+    <div class="form-check form-switch mt-3"><input class="form-check-input" type="checkbox" name="isActive" value="true" id="uActive" checked><label class="form-check-label" for="uActive">Active</label></div>
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary">Save</button></div>
+</form></div></div>
+@section Scripts {
+<script>
+$('#userModal').on('show.bs.modal', e => { const u = $(e.relatedTarget).data('u') || {}, isNew = !u.userId;
+  $('#umTitle').text(isNew ? 'New user' : 'Edit ' + u.username); $('#uId').val(u.userId || ''); $('#uName').val(u.username || ''); $('#uRole').val(u.role || 'Teacher');
+  $('#uStaff').val(u.staffId || ''); $('#uFull').val(u.fullName || ''); $('#uPw').val(isNew ? '1' : '').prop('required', isNew);
+  $('#uPwHint').text(isNew ? '' : '(leave blank to keep)'); $('#uActive').prop('checked', isNew ? true : u.isActive); });
+$('#uStaff').on('change', function () { const n = $(this).find(':selected').data('name'); if (n && !$('#uFull').val()) $('#uFull').val(n); });
+</script>
+}

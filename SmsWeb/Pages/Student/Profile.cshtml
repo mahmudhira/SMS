@@ -1,0 +1,25 @@
+@page
+@model SmsWeb.Pages.Student.ProfileModel
+@{ ViewData["Title"] = "My Profile"; ViewData["Page"] = "profile"; var s = Model.Me; }
+<div class="page-head"><div><h2>My Profile</h2><p>If anything is wrong, please tell the school office.</p></div><a class="btn btn-outline-primary" href="/Student/ChangePassword"><i class="bi bi-key me-1"></i>Change password</a></div>
+<div class="row g-3">
+  <div class="col-lg-4"><div class="card h-100"><div class="card-body text-center">
+    @Ui.Avatar(s.Name, 88)<h4 class="mt-3 mb-0">@s.Name</h4><div class="text-muted">ID <span class="mono">@s.StudentId</span></div>
+    <div class="mt-2">@Ui.Status(s.Status) <span class="badge bs-primary">@s.ClassName-@s.Section · Roll @s.Roll</span></div>
+    <div class="small text-muted mt-2">Session @s.SessionYear · Class teacher @(s.ClassTeacher ?? "—")</div>
+  </div></div></div>
+  <div class="col-lg-8">
+    <div class="card mb-3"><div class="card-header"><h5><i class="bi bi-person-vcard me-1"></i>Details</h5></div><div class="table-responsive"><table class="table mb-0">
+      <tr><th style="width:35%">Gender</th><td>@s.Gender</td></tr><tr><th>Date of birth</th><td>@Fmt.Date(s.DateOfBirth)</td></tr><tr><th>Blood group</th><td>@(s.BloodGroup ?? "—")</td></tr>
+      <tr><th>Father's Name</th><td>@(s.FatherName ?? "—")</td></tr><tr><th>Mother's Name</th><td>@(s.MotherName ?? "—")</td></tr><tr><th>Phone</th><td>@s.Phone</td></tr><tr><th>Email</th><td>@(s.Email ?? "—")</td></tr><tr><th>Address</th><td>@(s.Address ?? "—")</td></tr>
+      <tr><th>Admission date</th><td>@Fmt.Date(s.AdmissionDate)</td></tr>
+      <tr><th>Fee months</th><td>@(Model.Months.List.Count == 12 ? "All 12 months" : string.Join(", ", Model.Months.List.Select(Fmt.Month)))</td></tr>
+    </table></div></div>
+    @if (Model.Years.Count > 1)
+    {
+      <div class="card"><div class="card-header"><h5><i class="bi bi-diagram-3 me-1"></i>My classes</h5></div><ul class="list-group list-group-flush">
+        @foreach (var y in Model.Years) { <li class="list-group-item d-flex"><span class="fw-semi">@y.SessionYear</span><span class="ms-auto">@y.ClassName-@y.Section · Roll @y.Roll</span></li> }
+      </ul></div>
+    }
+  </div>
+</div>
