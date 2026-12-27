@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Results · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="student" data-page="results" data-title="My Results" data-crumb="Student">
+<main class="content container-xl">
+<div class="page-head">
+    <div><h2>My Results</h2><p>Your exam results and result cards. A result appears here once the school publishes it.</p></div>
+    <button class="btn btn-primary no-print" id="btnPrint"><i class="bi bi-printer me-1"></i>Print / Save PDF</button>
+  </div>
+
+  <div class="row g-3 mb-3 no-print" id="terms"></div>
+  <div id="cardWrap" style="overflow-x:auto"></div>
+</main>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/hr.js"></script>
+<script src="../assets/js/exam.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS, s = App.currentStudent();
+  const my = S.termsOf(s.cls), pub = my.filter(t => t.published);
+  const inRoll = S.examRoster(s.cls).some(x => x.id === s.id);
+  const resOf = tid => S.classResults(tid, s.cls).find(x => x.s.id === s.id);
+  let cur = App.qs('term') || (pub.length ? pub[pub.length - 1].id : '');
+
+  function tiles() {
+    const tone = r => r.status === 'Passed' ? 'success' : r.status === 'Failed' ? 'danger' : 'warning';
+    $('#terms').html(my.map(t => {
+      if (!t.published || !inRoll) return `<div class="col-sm-6 col-xl-3"><div class="card h-100 opacity-75"><div class="card-body">
+          <div class="d-flex align-items-center mb-1"><span class="fw-semi">${App.esc(t.name)}</span><span class="ms-auto">${App.badge('Not published', 'secondary')}</span></div>
+          <div class="small text-muted"><i class="bi bi-hourglass-split me-1"></i>${t.date > S.TODAY_ISO ? 'Exam on ' + App.date(t.date) : 'Result will be published soon'}</div></div></div></div>`;
+      const r = resOf(t.id);
+      return `<div class="col-sm-6 col-xl-3"><button class="card h-100 w-100 text-start term-tile ${cur === t.id ? 'border-primary shadow-sm' : ''}" data-t="${t.id}"><div class="card-body w-100">
+          <div class="d-flex align-items-center mb-2"><span class="fw-semi">${App.esc(t.name)}</span><span class="ms-auto">${App.badge(r.status === 'Incomplete' ? 'Pending' : r.status, tone(r))}</span></div>
+          <div class="d-flex align-items-end gap-3"><div><div class="small text-muted">GPA</div><div class="fs-3 fw-bold lh-1">${r.gpa === null ? '—' : r.gpa.toFixed(2)}</div></div>
+          <div><div class="small text-muted">Grade</div><div class="fs-5 fw-bold">${r.grade || '—'}</div></div>
+          <div class="ms-auto text-end"><div class="small text-muted">Position</div><div class="fw-semi">${r.classPos ? `${r.classPos} <span class="small text-muted">of ${S.examRoster(s.cls).length}</span>` : '—'}</div></div></div>
+          <div class="small text-muted mt-2">${App.num(r.total)} / ${r.full} marks · ${r.pct.toFixed(1)}%</div></div></button></div>`;
+    }).join('') + (pub.length > 1 && inRoll ? `<div class="col-sm-6 col-xl-3"><button class="card h-100 w-100 text-start term-tile ${cur === 'ALL' ? 'border-primary shadow-sm' : ''}" data-t="ALL"><div class="card-body w-100">
+          <div class="fw-semi mb-2"><i class="bi bi-graph-up-arrow me-1"></i>Progress Report</div><div class="small text-muted">All published exams side by side</div>
+          <div class="d-flex gap-1 mt-2 flex-wrap">${pub.map(t => { const r = resOf(t.id); return `<span class="badge bs-info fw-normal">${App.esc(t.name.split(' (')[0])}: ${r && r.gpa !== null ? r.gpa.toFixed(2) : '—'}</span>`; }).join('')}</div></div></button></div>` : ''));
+  }
+  function card() {
+    let html;
+    if (!inRoll) html = '<div class="card"><div class="card-body text-center text-muted py-5"><i class="bi bi-journal-x fs-2 d-block mb-2"></i>No results for the current session.</div></div>';
+    else if (cur === 'ALL') html = App.progressCard(s, t => t.published);
+    else if (cur && pub.some(t => t.id === cur)) html = App.resultCard(cur, resOf(cur));
+    else html = '<div class="card"><div class="card-body text-center text-muted py-5"><i class="bi bi-hourglass-split fs-2 d-block mb-2"></i>No result has been published yet.</div></div>';
+    $('#cardWrap').html(html);
+    $('#btnPrint').prop('disabled', !$('#cardWrap .result-card').length);
+  }
+  $('#terms').on('click', '.term-tile', function () { cur = this.dataset.t; history.replaceState(null, '', '?term=' + cur); tiles(); card(); });
+  $('#btnPrint').on('click', () => window.print());
+  tiles(); card();
+});
+</script>
+</body>
+</html>

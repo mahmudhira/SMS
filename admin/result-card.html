@@ -63,48 +63,7 @@ $(function () {
   else if (q('cls')) { $('#fMode').val('cls'); $('#fCls').val(q('cls')); $('#fSec').val(q('sec') || ''); }
   else { $('#fMode').val('stu'); $('#fStu').val(S.findStudent('20260904') ? '20260904' : null).trigger('change.select2'); }
 
-  const gTone = g => g === 'F' ? '#DC2626' : g === 'A+' ? '#15803D' : '#1E3A8A';
-  const remark = (r) => r.status === 'Incomplete' ? 'Result pending' : r.status === 'Failed' ? 'Needs improvement – must work harder' : r.gpa >= 5 ? 'Outstanding' : r.gpa >= 4 ? 'Excellent' : r.gpa >= 3.5 ? 'Very good' : r.gpa >= 3 ? 'Good' : r.gpa >= 2 ? 'Satisfactory' : 'Fair';
-  const head = (title, sub) => `<div class="rc-head"><img src="${App.absUrl(App.logoUrl(true))}" alt="logo" class="rc-logo">
-      <div class="text-center flex-grow-1"><div class="rc-school">${App.esc(S.school.name)}</div><div class="small">${App.esc(S.school.address)} · EIIN ${App.esc(S.school.eiin || '')}</div>
-      <div class="rc-title">${title}</div><div class="fw-semi">${sub}</div></div><div class="rc-logo"></div></div>`;
-  const stuInfo = (s, extra) => `<table class="rc-info"><tr><th>Student name</th><td colspan="3"><b>${App.esc(s.name)}</b></td><th>Student ID</th><td>${s.id}</td></tr>
-      <tr><th>Class</th><td>${App.esc(s.cls)}</td><th>Section</th><td>${s.section}</td><th>Roll</th><td>${s.roll}</td></tr>
-      <tr><th>Guardian</th><td colspan="3">${App.esc(s.guardian || '')}${s.relation ? ' (' + App.esc(s.relation) + ')' : ''}</td><th>Session</th><td>${S.sessionOf(s)}</td></tr>${extra || ''}</table>`;
-  const scale = () => `<table class="rc-scale"><tr><th>Marks %</th>${S.GRADES.map((g, i) => `<td>${i ? g[0] + '–' + (S.GRADES[i - 1][0] - 1) : g[0] + '–100'}</td>`).join('')}</tr>
-      <tr><th>Grade</th>${S.GRADES.map(g => `<td>${g[1]}</td>`).join('')}</tr><tr><th>Point</th>${S.GRADES.map(g => `<td>${g[2]}</td>`).join('')}</tr></table>`;
-  const signs = () => `<div class="rc-sign"><div>Class Teacher</div><div>Guardian</div><div>Head Teacher</div></div>`;
-
-  function termCard(tid, r) {
-    const t = S.findTerm(tid), s = r.s, ct = S.staff.find(x => x.classTeacherOf === `${s.cls}|${s.section}`);
-    return `<div class="result-card">${head('Result Card', `${App.esc(t.name)} · ${S.YEAR}`)}
-      ${stuInfo(s, ct ? `<tr><th>Class teacher</th><td colspan="5">${App.esc(ct.name)}</td></tr>` : '')}
-      <table class="rc-marks"><thead><tr><th style="width:36px">#</th><th class="text-start">Subject</th><th>Full marks</th><th>Pass marks</th><th>Obtained</th><th>Letter grade</th><th>Grade point</th></tr></thead>
-      <tbody>${r.lines.map((l, i) => `<tr><td>${i + 1}</td><td class="text-start">${App.esc(l.name)}</td><td>${l.full}</td><td>${l.pass}</td>
-        <td class="fw-bold" style="${l.grade === 'F' ? 'color:#DC2626' : ''}">${l.obtained === null ? '—' : l.obtained === 'AB' ? 'Absent' : l.obtained}</td><td class="fw-bold" style="color:${gTone(l.grade)}">${l.grade || '—'}</td><td>${l.gp === null ? '—' : l.gp.toFixed(2)}</td></tr>`).join('')}</tbody>
-      <tfoot><tr><th colspan="2" class="text-start">Total</th><th>${r.full}</th><th></th><th>${App.num(r.total)}</th><th colspan="2">${r.pct.toFixed(2)}%</th></tr></tfoot></table>
-      <div class="rc-sum">
-        <div><span>GPA</span><b>${r.gpa === null ? '—' : r.gpa.toFixed(2)}</b></div>
-        <div><span>Letter grade</span><b style="color:${gTone(r.grade)}">${r.grade || '—'}</b></div>
-        <div><span>Result</span><b style="color:${r.status === 'Passed' ? '#15803D' : r.status === 'Failed' ? '#DC2626' : '#B45309'}">${r.status === 'Incomplete' ? 'Pending' : r.status}</b></div>
-        <div><span>Position (class)</span><b>${r.classPos || '—'}</b></div>
-        <div><span>Position (section)</span><b>${r.secPos || '—'}</b></div>
-      </div>
-      <div class="rc-remark"><b>Remarks:</b> ${remark(r)}${r.fails ? ` · Failed in ${r.fails} subject${r.fails > 1 ? 's' : ''}` : ''}</div>
-      ${scale()}${signs()}<div class="rc-foot">Generated ${App.date(S.TODAY_ISO)} · ${App.esc(S.school.name)} · Result Management System</div></div>`;
-  }
-  function allTermsCard(s) {
-    const ts = S.termsOf(s.cls), res = ts.map(t => ({ t, r: S.classResults(t.id, s.cls).find(x => x.s.id === s.id) })).filter(x => x.r);
-    const subs = S.examSubjects(s.cls);
-    return `<div class="result-card">${head('Progress Report', `All exams · ${S.YEAR}`)}${stuInfo(s)}
-      <table class="rc-marks"><thead><tr><th class="text-start" rowspan="2">Subject</th>${res.map(x => `<th colspan="2">${App.esc(x.t.name)}</th>`).join('')}</tr>
-        <tr>${res.map(() => '<th>Marks</th><th>Grade</th>').join('')}</tr></thead>
-      <tbody>${subs.map(sub => `<tr><td class="text-start">${App.esc(sub.name)}</td>${res.map(x => { const l = x.r.lines.find(y => y.code === sub.code); return l ? `<td class="fw-semi">${l.obtained === null ? '—' : l.obtained === 'AB' ? 'AB' : l.obtained}<span class="text-muted small">/${l.full}</span></td><td class="fw-bold" style="color:${gTone(l.grade)}">${l.grade || '—'}</td>` : '<td>—</td><td>—</td>'; }).join('')}</tr>`).join('')}</tbody>
-      <tfoot><tr><th class="text-start">Total</th>${res.map(x => `<th colspan="2">${App.num(x.r.total)} / ${x.r.full}</th>`).join('')}</tr>
-        <tr><th class="text-start">GPA · Grade</th>${res.map(x => `<th colspan="2">${x.r.gpa === null ? 'Pending' : x.r.gpa.toFixed(2) + ' · ' + x.r.grade}</th>`).join('')}</tr>
-        <tr><th class="text-start">Position (class / section)</th>${res.map(x => `<th colspan="2">${x.r.classPos || '—'} / ${x.r.secPos || '—'}</th>`).join('')}</tr></tfoot></table>
-      ${scale()}${signs()}<div class="rc-foot">Generated ${App.date(S.TODAY_ISO)} · ${App.esc(S.school.name)} · Result Management System</div></div>`;
-  }
+  const termCard = App.resultCard, allTermsCard = s => App.progressCard(s);
 
   function render() {
     const tid = $('#fTerm').val(), mode = $('#fMode').val();

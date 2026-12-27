@@ -19,7 +19,7 @@ admin/                Dashboard, Fee Collection, Students, Bulk Add Students, Pr
                       income-expense|att-student|att-staff), Staff, Salary Payment,
                       Expenditure, Student / Staff Attendance, Users & Access, Settings,
                       Exam Setup, Marks Entry, Results & Cards, Result Card (print)
-student/              Dashboard, My Fees, Payment History, Profile
+student/              Dashboard, My Fees, Payment History, My Results, Profile
 teacher/              Teacher Portal: Dashboard (Give My Attendance), Class Attendance,
                       My Class, Marks Entry, Holidays, My Profile (own attendance + salary/payslips)
 assets/css/style.css  Theme and components
@@ -86,4 +86,4 @@ assets/js/app.js      Shared helpers and the sidebar, topbar, and student navbar
   - **Teacher access:** a teacher's portal has **Marks Entry** listing only their tagged subjects, with progress per term. They can enter marks only for those subjects, and only while the term is Open.
   - **Results & Cards:** the class/section tabulation shows each subject's marks and grade, Total, %, GPA (5-point scale; F in any subject = Failed), grade, and class and section merit position (GPA, then total). It also has a subject-wise summary and a list of pending sheets with the teacher's name. Export and print are available.
   - **Result Card:** print one student's card (**Card** button, or search a student) or **all cards** of a class/section, one per A4 page. Each card has the logo, student info, a subject table, GPA, grade, result, positions, remarks, the grading scale, and signatures. **All terms (combined)** prints a progress report across every term.
-
+  - **Student portal → My Results:** the student sees a tile for each exam term with GPA, grade, position and Passed/Failed, and can view, print or save as PDF the same result card the admin prints. **All published exams** shows a combined progress report. Only **Published** terms are shown; others say "Not published". The student dashboard also shows the latest result.

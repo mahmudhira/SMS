@@ -34,6 +34,7 @@
   <div id="alertBox"></div>
 
   <div class="row g-3 mb-3" id="stats"></div>
+  <div id="latestRes"></div>
 
   <div class="row g-3">
     <div class="col-lg-6">
@@ -79,6 +80,18 @@ $(function () {
 
   const st = (ic, cls, lbl, val) => `<div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body kpi"><div class="kpi-icon ${cls}"><i class="bi ${ic}"></i></div><div><div class="kpi-label">${lbl}</div><div class="kpi-value fs-5">${val}</div></div></div></div></div>`;
   $('#stats').html(st('bi-journal-text', 'ic-blue', 'Total Payable', App.money(l.payable)) + st('bi-check2-circle', 'ic-green', 'Total Paid', App.money(l.paid)) + st('bi-exclamation-circle', 'ic-red', 'Due', App.money(l.due)) + st('bi-receipt', 'ic-teal', 'Receipts', rc.length));
+
+  // latest published result
+  (function () {
+    const pub = S.termsOf(s.cls).filter(t => t.published), t = pub[pub.length - 1];
+    const r = t && S.classResults(t.id, s.cls).find(x => x.s.id === s.id);
+    if (!r) return;
+    $('#latestRes').html(`<a href="results.html?term=${t.id}" class="card mb-3 text-decoration-none term-tile"><div class="card-body d-flex flex-wrap align-items-center gap-3">
+      <div class="kpi-icon ic-violet"><i class="bi bi-award"></i></div>
+      <div><div class="small text-muted">Latest result · ${App.esc(t.name)}</div><div class="fw-bold fs-5 text-body">GPA ${r.gpa === null ? '—' : r.gpa.toFixed(2)} · ${r.grade || '—'} <span class="badge ${r.status === 'Passed' ? 'bs-success' : 'bs-danger'} fs-6 align-middle">${r.status}</span></div></div>
+      <div class="text-body"><div class="small text-muted">Position</div><div class="fw-semi">${r.classPos || '—'} of ${S.examRoster(s.cls).length}</div></div>
+      <span class="ms-auto btn btn-outline-primary btn-sm"><i class="bi bi-postcard me-1"></i>View result card</span></div></a>`);
+  })();
 
   $('#pending').html(l.dueItems.slice(0, 6).map(i => `<li class="list-group-item d-flex align-items-center"><div><div class="fw-semi">${App.esc(i.name)}</div><small class="text-muted">${App.esc(i.period)}</small></div><div class="ms-auto text-end"><div class="fw-bold text-danger">${App.money(i.due)}</div>${i.overdue ? '<span class="badge bs-danger">Overdue</span>' : App.statusBadge(i.status)}</div></li>`).join('') +
     (l.dueItems.length > 6 ? `<li class="list-group-item text-center small"><a href="fees.html">+${l.dueItems.length - 6} more</a></li>` : '') ||

@@ -431,6 +431,8 @@ Each report has a filter bar, a DataTable, Excel export and Print, and summary t
   - An A4 card with logo header, student info, class teacher, subject table (full, pass, obtained, letter grade, GP), and totals.
   - Below that: a GPA / grade / result / position boxes row, remarks, grading scale and three signature lines.
   - Class mode prints one card per page.
+- Card markup is shared: `App.resultCard(termId, result)` and `App.progressCard(student, onlyFn)` in app.js.
+- **student/results.html (My Results):** published terms only, as tiles (GPA, grade, position, status) plus a Progress Report tile; the selected card prints / saves as PDF. Unpublished terms show "Not published". The student dashboard shows a Latest result banner.
 
 ### 8.11 Settings
 - **School Profile:** name, short name, logo, address, phone, email and the receipt footer.
@@ -471,7 +473,7 @@ Each report has a filter bar, a DataTable, Excel export and Print, and summary t
 /admin/exam-setup.html, marks-entry.html, results.html, result-card.html
 /teacher/dashboard.html, attendance.html, students.html, marks.html, holidays.html, profile.html
 /admin/settings.html
-/student/dashboard.html, fees.html, payments.html, profile.html
+/student/dashboard.html, fees.html, payments.html, results.html, profile.html
 /assets/css/style.css
 /assets/js/data.js          dummy data, fee rules, resolution engine, ledger, persistence
 /assets/js/hr.js            staff, salary, expenditure, attendance, users & menu permissions (extends SMS)
