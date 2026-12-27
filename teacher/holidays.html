@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Holidays · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="teacher" data-page="holidays" data-title="Holidays" data-crumb="Teacher">
+<main class="content container-xl">
+<div class="page-head">
+      <div><h2>Holiday Calendar</h2><p>School holidays set by the admin. Friday and Saturday are weekends.</p></div>
+      <div class="d-flex gap-2"><button class="btn btn-outline-primary" id="btnExport"><i class="bi bi-download me-1"></i>Export</button><button class="btn btn-primary" id="btnAdd"><i class="bi bi-calendar-plus me-1"></i>Add Holiday</button></div>
+    </div>
+
+    <div class="row g-3">
+      <div class="col-xl-8">
+        <div class="card">
+          <div class="card-header">
+            <button class="btn btn-light btn-sm" id="prev" aria-label="Previous month"><i class="bi bi-chevron-left"></i></button>
+            <h5 class="mx-3 mb-0" id="mLbl" style="min-width:150px;text-align:center"></h5>
+            <button class="btn btn-light btn-sm" id="next" aria-label="Next month"><i class="bi bi-chevron-right"></i></button>
+            <button class="btn btn-link btn-sm" id="todayBtn">Today</button>
+            <span class="ms-auto small text-muted" id="mStat"></span>
+          </div>
+          <div class="card-body" id="cal"></div>
+          <div class="card-footer bg-white small d-flex flex-wrap gap-3">
+            <span><span class="cal-tag d-inline-block">Govt.</span></span><span><span class="cal-tag t-religious d-inline-block">Religious</span></span>
+            <span><span class="cal-tag t-vacation d-inline-block">Vacation</span></span><span><span class="cal-tag t-exam d-inline-block">Exam break</span></span>
+            <span class="text-danger"><i class="bi bi-square-fill me-1" style="color:#F8FAFC"></i>Fri / Sat weekend</span>
+          </div>
+        </div>
+      </div>
+      <div class="col-xl-4">
+        <div class="card h-100">
+          <div class="card-header"><h5>Holidays <span id="yLbl"></span></h5><span class="ms-auto badge bs-danger" id="yCount"></span></div>
+          <div class="list-group list-group-flush" id="hList" style="max-height:640px;overflow:auto"></div>
+        </div>
+      </div>
+    </div>
+</main>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/hr.js"></script>
+<script src="../assets/js/exam.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS, canEdit = S.can('holidays');
+  let y = S.YEAR, m = S.CUR_MONTH;
+  const typeCls = t => ({ Religious: 't-religious', 'School vacation': 't-vacation', 'Exam break': 't-exam', Other: 't-other' }[t] || '');
+  function render() {
+    $('#mLbl').text(`${S.months[m]} ${y}`);
+    $('#cal').html(App.calendar(y, m, d => {
+      const h = S.holidayOn(d), we = S.isWeekend(d);
+      return { cls: (h ? 'holiday ' : we ? 'weekend ' : '') + (canEdit ? 'clickable' : ''), title: h ? h.title : we ? 'Weekend' : 'Click to add a holiday', html: h ? `<span class="cal-tag ${typeCls(h.type)}">${App.esc(h.title)}</span>` : '' };
+    }));
+    const mk = `${y}-${S.pad(m + 1)}`, inMonth = S.holidays.filter(h => h.date.startsWith(mk));
+    const days = new Date(y, m + 1, 0).getDate(); let work = 0;
+    for (let d = 1; d <= days; d++) if (!S.isOffDay(`${mk}-${S.pad(d)}`)) work++;
+    $('#mStat').html(`<b>${inMonth.length}</b> holiday${inMonth.length === 1 ? '' : 's'} · <b>${work}</b> school days`);
+    const yl = S.holidays.filter(h => h.date.startsWith(String(y)));
+    $('#yLbl').text(y); $('#yCount').text(yl.length + ' days');
+    // group consecutive dates with the same title
+    const groups = [];
+    yl.forEach(h => { const g = groups[groups.length - 1]; const prev = g && new Date(g.to); if (g && g.title === h.title && prev && (new Date(h.date) - prev) <= 3 * 864e5) { g.to = h.date; g.dates.push(h.date); } else groups.push({ title: h.title, type: h.type, from: h.date, to: h.date, dates: [h.date] }); });
+    $('#hList').html(groups.map(g => `<div class="list-group-item d-flex align-items-center gap-2 ${g.to < S.TODAY_ISO ? 'opacity-50' : ''}">
+        <div class="text-center" style="width:52px"><div class="fw-bold">${new Date(g.from).getDate()}</div><div class="small text-muted">${S.mShort[new Date(g.from).getMonth()]}</div></div>
+        <div class="flex-grow-1"><div class="fw-semi">${App.esc(g.title)}</div><div class="small text-muted">${g.dates.length > 1 ? `${App.date(g.from)} – ${App.date(g.to)} · ${g.dates.length} days` : new Date(g.from).toLocaleDateString('en-GB', { weekday: 'long' })} · ${App.esc(g.type)}</div></div>
+        ${canEdit ? `<button class="btn btn-light btn-xs del" data-dates="${g.dates.join(',')}" title="Remove"><i class="bi bi-trash text-danger"></i></button>` : ''}</div>`).join('') || '<div class="p-4 text-center text-muted">No holidays in ' + y + '</div>');
+    App.animateIn && App.animateIn('#cal');
+  }
+  render();
+  $('#prev').on('click', () => { if (--m < 0) { m = 11; y--; } render(); });
+  $('#next').on('click', () => { if (++m > 11) { m = 0; y++; } render(); });
+  $('#todayBtn').on('click', () => { y = S.YEAR; m = S.CUR_MONTH; render(); });
+  if (!canEdit) $('#btnAdd').remove();
+
+  function edit(from) {
+    const h = from && S.holidayOn(from);
+    Swal.fire({
+      title: h ? 'Edit holiday' : 'Add holiday', confirmButtonText: 'Save', showCancelButton: true, confirmButtonColor: '#1E3A8A',
+      showDenyButton: !!h, denyButtonText: 'Remove',
+      html: `<div class="text-start small">
+        <label class="form-label">Holiday name</label><input id="hTitle" class="form-control mb-2" value="${h ? App.esc(h.title) : ''}" placeholder="e.g. Shab-e-Barat">
+        <div class="row g-2"><div class="col-6"><label class="form-label">From</label><input type="date" id="hFrom" class="form-control" value="${from || S.TODAY_ISO}"></div>
+        <div class="col-6"><label class="form-label">To <span class="text-muted">(optional)</span></label><input type="date" id="hTo" class="form-control" ${h ? 'disabled' : ''}></div></div>
+        <label class="form-label mt-2">Type</label><select id="hType" class="form-select">${S.HOLIDAY_TYPES.map(t => `<option ${h && h.type === t ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        <div class="text-muted mt-2">A range skips Fridays and Saturdays.</div></div>`,
+      preConfirm: () => {
+        const o = { title: $('#hTitle').val().trim(), from: $('#hFrom').val(), to: $('#hTo').val(), type: $('#hType').val() };
+        if (!o.title) return Swal.showValidationMessage('Enter the holiday name');
+        if (!o.from) return Swal.showValidationMessage('Choose a date');
+        if (o.to && o.to < o.from) return Swal.showValidationMessage('"To" is before "From"');
+        return o;
+      }
+    }).then(r => {
+      if (r.isDenied) { S.removeHoliday(from); render(); return App.toast('Holiday removed'); }
+      if (!r.isConfirmed) return;
+      if (h && r.value.from !== from) S.removeHoliday(from);
+      const done = S.addHoliday(r.value);
+      const d0 = new Date(r.value.from); y = d0.getFullYear(); m = d0.getMonth(); render();
+      App.toast(`${r.value.title} · ${done.length} day${done.length === 1 ? '' : 's'} saved`);
+    });
+  }
+  $('#btnAdd').on('click', () => edit());
+  $(document).on('click', '.cal-cell.clickable', function () { edit($(this).data('date')); });
+  $(document).on('click', '.del', function () {
+    const ds = String($(this).data('dates')).split(',');
+    App.confirm('Remove holiday?', `${ds.length} day${ds.length > 1 ? 's' : ''} will become school days again.`, 'Remove', 'warning').then(ok => { if (ok) { ds.forEach(S.removeHoliday); render(); App.toast('Holiday removed'); } });
+  });
+  $('#btnExport').on('click', () => App.exportAOA([['Date', 'Day', 'Holiday', 'Type']].concat(S.holidays.filter(h => h.date.startsWith(String(y))).map(h => [h.date, new Date(h.date).toLocaleDateString('en-GB', { weekday: 'long' }), h.title, h.type])), `holidays_${y}.xlsx`, 'Holidays'));
+});
+</script>
+</body>
+</html>

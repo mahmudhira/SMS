@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Marks Entry · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="teacher" data-page="marks" data-title="Marks Entry" data-crumb="Teacher">
+<main class="content container-xl">
+<div class="page-head">
+      <div><h2>Marks Entry</h2><p id="lead">Choose the exam, class and subject, then type each student's marks. Type <b>AB</b> for absent.</p></div>
+      <div class="d-flex gap-2"><button class="btn btn-outline-primary" id="btnExport"><i class="bi bi-download me-1"></i>Export</button></div>
+    </div>
+
+    <div class="card mb-3 d-none" id="mySubCard">
+      <div class="card-header"><h5><i class="bi bi-journal-check me-1"></i>My subjects</h5><span class="ms-auto small text-muted" id="mySubNote"></span></div>
+      <div class="card-body"><div class="row g-2" id="mySubs"></div></div>
+    </div>
+
+    <div class="card mb-3">
+      <div class="card-body">
+        <div class="row g-2 align-items-end">
+          <div class="col-sm-6 col-lg-3"><label class="form-label">Exam term</label><select class="form-select" id="fTerm"></select></div>
+          <div class="col-sm-6 col-lg-3"><label class="form-label">Class</label><select class="form-select" id="fCls"></select></div>
+          <div class="col-sm-6 col-lg-3"><label class="form-label">Subject</label><select class="form-select" id="fSub"></select></div>
+          <div class="col-sm-6 col-lg-3"><label class="form-label">Section</label><select class="form-select" id="fSec"></select></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="row g-3 mb-3" id="kpis"></div>
+    <div class="alert d-none" id="note"></div>
+
+    <div class="card">
+      <div class="card-header"><h5 id="sheetTitle"></h5><span class="ms-auto small text-muted" id="savedBy"></span></div>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0" id="tbl">
+          <thead><tr><th style="width:70px">Roll</th><th>Student</th><th style="width:80px">Section</th><th style="width:150px">Marks</th><th style="width:90px">Grade</th><th style="width:120px">Result</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="card-footer bg-white d-flex flex-wrap gap-2 align-items-center" id="foot">
+        <button class="btn btn-primary" id="btnSave"><i class="bi bi-check2 me-1"></i>Save marks</button>
+        <button class="btn btn-outline-secondary" id="btnAB"><i class="bi bi-slash-circle me-1"></i>Mark blanks absent</button>
+        <span class="small text-muted ms-2"><kbd>Enter</kbd> moves to the next student · <span id="dirty" class="text-warning d-none"><i class="bi bi-dot"></i>Unsaved changes</span></span>
+      </div>
+    </div>
+</main>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/hr.js"></script>
+<script src="../assets/js/exam.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS, isT = document.body.dataset.role === 'teacher', me = isT ? App.me : S.currentUser();
+  const mine = isT ? S.teacherSubjects(me.staffId) : null;
+  let dirty = false;
+
+  const myClasses = () => isT ? [...new Set(mine.map(x => x.cls))] : S.classes;
+  const mySubs = cls => isT ? mine.filter(x => x.cls === cls) : S.examSubjects(cls);
+
+  if (isT) {
+    $('#lead').html('Enter the marks of the subjects tagged to you. Type <b>AB</b> for absent. A closed exam is read-only.');
+    $('#mySubCard').removeClass('d-none');
+    $('#mySubNote').text(`${mine.length} subject${mine.length === 1 ? '' : 's'} tagged by the admin`);
+  }
+  function renderMine() {
+    if (!isT) return;
+    const open = S.terms.filter(t => t.status === 'Open');
+    $('#mySubs').html(mine.map(x => {
+      const chips = (open.length ? open : S.terms.slice(-1)).filter(t => S.termFor(t, x.cls) && S.examined(t.id, x.cls, x.code)).map(t => {
+        const p = S.sheetProgress(t.id, x.cls, x.code), ok = p.total && p.done >= p.total;
+        return `<span class="badge ${ok ? 'bs-success' : p.done ? 'bs-warning' : 'bs-danger'} fw-normal">${App.esc(t.name)} ${p.done}/${p.total}</span>`;
+      }).join(' ');
+      return `<div class="col-sm-6 col-lg-4 col-xl-3"><button class="btn btn-light w-100 text-start border pick" data-cls="${x.cls}" data-code="${x.code}">
+        <div class="fw-semi">${x.cls} · ${App.esc(x.name)}</div><div class="mt-1">${chips || '<span class="small text-muted">No open exam</span>'}</div></button></div>`;
+    }).join('') || '<div class="col-12 text-muted">No subject is tagged to you yet. Ask the admin to tag your subjects in Exam Setup.</div>');
+  }
+
+  $('#fTerm').html(S.terms.map(t => `<option value="${t.id}">${App.esc(t.name)}${t.status === 'Closed' ? ' (closed)' : ''}</option>`).join(''));
+  $('#fTerm').val((S.terms.find(t => t.status === 'Open') || S.terms[S.terms.length - 1] || {}).id);
+  function fillCls(v) {
+    const t = S.findTerm($('#fTerm').val()), list = t ? myClasses().filter(c => S.termFor(t, c)) : [];
+    v = v || $('#fCls').val();
+    $('#fCls').html(list.map(c => `<option>${c}</option>`).join('') || '<option value="">No class</option>');
+    if (list.includes(v)) $('#fCls').val(v);
+    fillSub();
+  }
+  function fillSub(v) {
+    const cls = $('#fCls').val(), tid = $('#fTerm').val(), list = cls ? mySubs(cls).filter(x => S.examined(tid, cls, x.code)) : [];
+    v = v || $('#fSub').val();
+    $('#fSub').html(list.map(x => `<option value="${x.code}">${App.esc(x.name)}${!isT && S.subjectTeacher(cls, x.code) ? '' : ''}</option>`).join('') || '<option value="">No subject</option>');
+    if (list.some(x => x.code === v)) $('#fSub').val(v);
+    $('#fSec').html('<option value="">All sections</option>' + S.sections.map(x => `<option value="${x}">Section ${x}</option>`).join(''));
+    render();
+  }
+
+  const sel = () => ({ tid: $('#fTerm').val(), cls: $('#fCls').val(), code: $('#fSub').val(), sec: $('#fSec').val() });
+  function canEdit() {
+    const { tid, cls, code } = sel(), t = S.findTerm(tid);
+    if (!t || !cls || !code) return false;
+    if (!S.canEnterMarks(cls, code, me)) return false;
+    return t.status === 'Open' || (!isT && S.isAdmin(me));
+  }
+  function gradeCell(v, f) {
+    if (v === '' || v === undefined) return ['<span class="text-muted">—</span>', '<span class="text-muted small">Pending</span>'];
+    if (v === 'AB') return [App.badge('F', 'danger'), App.badge('Absent', 'danger')];
+    const g = +v < f.pass ? { grade: 'F' } : S.gradeOf(+v / f.full * 100);
+    return [App.badge(g.grade, g.grade === 'F' ? 'danger' : g.grade.startsWith('A') ? 'success' : 'info'), g.grade === 'F' ? App.badge('Fail', 'danger') : App.badge('Pass', 'success')];
+  }
+  function parse(raw, f) {
+    const x = String(raw).trim().toUpperCase();
+    if (x === '') return { v: '' };
+    if (x === 'AB' || x === 'A') return { v: 'AB' };
+    if (!/^\d+(\.\d+)?$/.test(x)) return { err: 'Type a number or AB' };
+    const n = +x;
+    if (n > f.full) return { err: `Max ${f.full}` };
+    return { v: Math.round(n * 2) / 2 };
+  }
+  function render() {
+    const { tid, cls, code, sec } = sel(), t = S.findTerm(tid);
+    dirty = false; $('#dirty').addClass('d-none');
+    if (!t || !cls || !code) {
+      $('#sheetTitle').text('Mark sheet'); $('#savedBy').text(''); $('#kpis').empty(); $('#note').addClass('d-none');
+      $('#tbl tbody').html(`<tr><td colspan="6" class="text-center text-muted py-5">${isT && !mine.length ? 'No subject is tagged to you.' : 'Choose an exam, class and subject.'}</td></tr>`); $('#foot').addClass('d-none'); return;
+    }
+    const f = S.fullMark(tid, cls, code), sh = S.markSheet(tid, cls, code), edit = canEdit();
+    const roster = S.examRoster(cls).filter(s => !sec || s.section === sec);
+    const tch = S.findStaff(S.subjectTeacher(cls, code));
+    $('#sheetTitle').html(`${App.esc(t.name)} · ${cls}${sec ? '-' + sec : ''} · ${App.esc(S.subjectName(cls, code))}`);
+    $('#savedBy').html(sh ? `Last saved by <b>${App.esc(sh.by)}</b> · ${App.dateTime(sh.at)}` : 'Not entered yet');
+    const note = !S.canEnterMarks(cls, code, me) ? ['warning', '<i class="bi bi-lock me-1"></i>You are not the subject teacher of this subject, so the sheet is read-only.']
+      : t.status === 'Closed' ? (edit ? ['info', `<i class="bi bi-info-circle me-1"></i><b>${App.esc(t.name)}</b> is closed for teachers. As admin you can still correct marks.`] : ['secondary', `<i class="bi bi-lock me-1"></i><b>${App.esc(t.name)}</b> is closed. Marks can no longer be changed — ask the admin if a correction is needed.`]) : null;
+    $('#note').toggleClass('d-none', !note).attr('class', 'alert ' + (note ? 'alert-' + note[0] : 'd-none')).html(note ? note[1] : '');
+    $('#tbl tbody').html(roster.map(s => {
+      const v = sh && sh.marks[s.id] !== undefined ? sh.marks[s.id] : '', g = gradeCell(v, f);
+      return `<tr data-sid="${s.id}"><td class="fw-semi">${s.roll}</td><td>${App.person(s, s.id)}</td><td>${s.section}</td>
+        <td><input class="form-control form-control-sm mk text-center fw-semi" value="${v}" ${edit ? '' : 'disabled'} inputmode="decimal" aria-label="Marks of ${App.esc(s.name)}" style="max-width:110px"><div class="invalid-feedback small"></div></td>
+        <td class="gr">${g[0]}</td><td class="rs">${g[1]}</td></tr>`;
+    }).join('') || '<tr><td colspan="6" class="text-center text-muted py-5">No active students in this class.</td></tr>');
+    $('#foot').toggleClass('d-none', !edit || !roster.length);
+    kpis();
+    App.animateIn && App.animateIn('#tbl tbody');
+  }
+  function kpis() {
+    const { tid, cls, code } = sel(), f = S.fullMark(tid, cls, code);
+    const vals = $('.mk').get().map(e => parse(e.value, f).v);
+    const got = vals.filter(v => v !== '' && v !== undefined), nums = got.filter(v => v !== 'AB');
+    const pass = nums.filter(v => v >= f.pass).length, avg = nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
+    const k = (lbl, val, sub, tone, icon) => `<div class="col-6 col-xl-3"><div class="card h-100"><div class="card-body kpi"><div class="kpi-icon ic-${tone}"><i class="bi ${icon}"></i></div><div><div class="kpi-label">${lbl}</div><div class="kpi-value">${val}</div><div class="kpi-sub">${sub}</div></div></div></div></div>`;
+    $('#kpis').html(k('Full / Pass', `${f.full} / ${f.pass}`, 'marks', 'blue', 'bi-123') + k('Entered', `${got.length}/${vals.length}`, `${vals.length - got.length} pending`, got.length === vals.length ? 'green' : 'amber', 'bi-pencil-square')
+      + k('Passed', pass, `${nums.length - pass + got.filter(v => v === 'AB').length} failed / absent`, 'green', 'bi-check2-circle') + k('Average', nums.length ? avg.toFixed(1) : '—', nums.length ? `highest ${Math.max(...nums)}` : 'no marks yet', 'violet', 'bi-graph-up'));
+  }
+
+  $('#tbl').on('input', '.mk', function () {
+    const { tid, cls, code } = sel(), f = S.fullMark(tid, cls, code), r = parse(this.value, f), $tr = $(this).closest('tr');
+    $(this).toggleClass('is-invalid', !!r.err).next().text(r.err || '');
+    if (!r.err) { const g = gradeCell(r.v, f); $tr.find('.gr').html(g[0]); $tr.find('.rs').html(g[1]); }
+    dirty = true; $('#dirty').removeClass('d-none'); kpis();
+  });
+  $('#tbl').on('keydown', '.mk', function (e) {
+    if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const all = $('.mk').get(), i = all.indexOf(this), n = all[i + (e.key === 'ArrowUp' ? -1 : 1)];
+      if (n) { n.focus(); n.select(); }
+    }
+  });
+  $('#btnAB').on('click', () => { $('.mk').filter((_, e) => !e.value.trim()).val('AB').trigger('input'); });
+  $('#btnSave').on('click', () => {
+    const { tid, cls, code } = sel(), f = S.fullMark(tid, cls, code);
+    if (!canEdit()) return App.toast('This sheet is read-only', 'error');
+    const marks = {}; let bad = 0, blank = 0;
+    $('#tbl tbody tr[data-sid]').each(function () { const r = parse($(this).find('.mk').val(), f); if (r.err) bad++; else { if (r.v === '') blank++; marks[this.dataset.sid] = r.v; } });
+    if (bad) { App.toast(`${bad} invalid mark${bad > 1 ? 's' : ''} – fix the red boxes`, 'error'); $('.mk.is-invalid').first().trigger('focus'); return; }
+    Object.keys(marks).forEach(k => { if (marks[k] === '') delete marks[k]; });
+    const go = () => { S.saveMarkSheet(tid, cls, code, marks); dirty = false; App.toast(`Marks saved · ${Object.keys(marks).length} student${Object.keys(marks).length === 1 ? '' : 's'}`); render(); renderMine(); };
+    if (blank) App.confirm('Save with blanks?', `${blank} student${blank > 1 ? 's have' : ' has'} no marks yet. Their result will show as pending until marks are entered.`, 'Save anyway').then(r => { if (r.isConfirmed) go(); });
+    else go();
+  });
+  $('#btnExport').on('click', () => {
+    const { tid, cls, code, sec } = sel(); if (!code) return;
+    const f = S.fullMark(tid, cls, code), sh = S.markSheet(tid, cls, code), t = S.findTerm(tid);
+    const aoa = [[`${S.school.name} – ${t.name} – ${cls}${sec ? '-' + sec : ''} – ${S.subjectName(cls, code)} (Full ${f.full}, Pass ${f.pass})`], [], ['Roll', 'Student ID', 'Name', 'Section', 'Marks', 'Grade']];
+    S.examRoster(cls).filter(s => !sec || s.section === sec).forEach(s => { const v = sh ? sh.marks[s.id] : undefined; aoa.push([s.roll, s.id, s.name, s.section, v === undefined ? '' : v, v === undefined || v === '' ? '' : v === 'AB' || v < f.pass ? 'F' : S.gradeOf(v / f.full * 100).grade]); });
+    App.exportAOA(aoa, `marks-${tid}-${cls.replace(/\s/g, '')}${sec || ''}-${code}.xlsx`, 'Marks'); App.toast('Excel exported');
+  });
+
+  const guard = fn => function () { if (dirty && !confirm('You have unsaved marks. Discard them?')) { return false; } fn.apply(this, arguments); };
+  let prev = {};
+  $('#fTerm, #fCls, #fSub, #fSec').on('focus', function () { prev[this.id] = this.value; }).on('change', function () {
+    if (dirty && !confirm('You have unsaved marks. Discard them?')) { this.value = prev[this.id]; return; }
+    if (this.id === 'fTerm') fillCls(); else if (this.id === 'fCls') fillSub(); else render();
+  });
+  $('#mySubs').on('click', '.pick', guard(function () { fillCls(this.dataset.cls); fillSub(this.dataset.code); $('html,body').animate({ scrollTop: $('#fTerm').offset().top - 80 }, 200); }));
+  window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+  const q = { cls: App.qs('cls'), code: App.qs('sub'), term: App.qs('term') };
+  if (q.term && S.findTerm(q.term)) $('#fTerm').val(q.term);
+  renderMine(); fillCls(q.cls); if (q.code) fillSub(q.code);
+});
+</script>
+</body>
+</html>

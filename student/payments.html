@@ -42,15 +42,17 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <!-- App -->
 <script src="../assets/js/data.js"></script>
+<script src="../assets/js/hr.js"></script>
+<script src="../assets/js/exam.js"></script>
 <script src="../assets/js/app.js"></script>
 <script>
 $(function () {
-  const S = SMS, s = App.currentStudent(), rc = S.receiptsOf(s.id).slice().reverse();
+  const S = SMS, s = App.currentStudent(), rc = S.receiptsOf(s.id).slice().reverse(), all = S.allReceiptsOf(s.id).slice().reverse();
   $('#chan').html(App.options(S.channels.map(c => c.id), { all: 'All channels' }));
   $('#chanCards').html(S.channels.map(c => { const l = rc.filter(r => r.channel === c.id); return `<div class="col-6 col-md"><div class="card h-100"><div class="card-body py-3"><div class="d-flex align-items-center gap-2" style="color:${c.color}"><i class="bi ${c.icon} fs-5"></i><span class="fw-semi">${c.id}</span></div><div class="fs-5 fw-bold mt-1">${App.money(S.sum(l, r => r.total))}</div><div class="small text-muted">${l.length} payment(s)</div></div></div></div>`; }).join(''));
   const dt = App.dt('#tbl', {
     order: [[0, 'desc']],
-    data: rc.map(r => [{ d: App.dateTime(r.date), s: r.date }, `<span class="mono">${r.no}</span>`, r.items.map(i => `<div>${App.esc(i.name)} <small class="text-muted">· ${App.esc(i.period)}</small></div>`).join(''), App.channelBadge(r.channel), r.ref ? `<span class="mono small">${App.esc(r.ref)}</span>` : '<span class="text-muted small">Counter</span>', { d: `<b>${App.money(r.total)}</b>`, s: r.total }, `<a class="btn btn-light btn-xs" href="../receipt.html?no=${r.no}"><i class="bi bi-file-earmark-text"></i> View</a>`]),
+    data: all.map(r => [{ d: App.dateTime(r.date), s: r.date }, `<span class="mono">${r.no}</span>`, r.items.map(i => `<div>${App.esc(i.name)} <small class="text-muted">· ${App.esc(i.period)}</small></div>`).join(''), App.channelBadge(r.channel), r.ref ? `<span class="mono small">${App.esc(r.ref)}</span>` : '<span class="text-muted small">Counter</span>', S.receiptVoid(r.no) ? { d: `<span class="text-decoration-line-through text-muted">${App.money(r.total)}</span><div><span class="badge bs-danger"><i class="bi bi-x-octagon me-1"></i>Void – cancelled by school</span></div>`, s: 0 } : { d: `<b>${App.money(r.total)}</b>`, s: r.total }, `<a class="btn btn-light btn-xs" href="../receipt.html?no=${r.no}"><i class="bi bi-file-earmark-text"></i> View</a>`]),
     columns: [0, 1, 2, 3, 4, 5, 6].map(i => ({ className: i === 5 ? 'amt' : i === 6 ? 'text-end' : '', orderable: i !== 6, render: (d, t) => d && typeof d === 'object' ? (t === 'sort' || t === 'type' ? d.s : d.d) : d })),
     language: { emptyTable: 'No payments yet' }
   });

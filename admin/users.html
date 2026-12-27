@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Users & Access · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="admin" data-page="users" data-title="Users & Access" data-crumb="System">
+<div class="main">
+  <div class="content">
+<div class="page-head">
+      <div><h2>Users &amp; Access</h2><p>Create login users for teachers and staff, and choose exactly which menus each user can see.</p></div>
+      <div class="d-flex gap-2"><button class="btn btn-primary" id="btnAdd"><i class="bi bi-person-plus me-1"></i>Create User</button></div>
+    </div>
+
+    <div class="row g-3 mb-3" id="kpis"></div>
+
+    <div class="card"><div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead><tr><th>User</th><th>Username</th><th>Role</th><th>Linked Staff</th><th>Menu Access</th><th>Classes</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+        <tbody id="body"></tbody>
+      </table>
+    </div></div>
+
+<div class="modal fade" id="uModal" tabindex="-1"><div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">
+  <form id="uForm" novalidate>
+    <div class="modal-header"><h5 class="modal-title" id="uTitle">Create User</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <div class="row g-3">
+        <div class="col-md-4"><label class="form-label">Link to Staff</label><select class="form-select" id="uStaff"></select><div class="form-text">Optional. Fills the name.</div></div>
+        <div class="col-md-4"><label class="form-label">Full Name <span class="req">*</span></label><input class="form-control" id="uName" required></div>
+        <div class="col-md-4"><label class="form-label">Role <span class="req">*</span></label><select class="form-select" id="uRole"></select><div class="form-text">Choosing a role loads its default menus. You can change them below.</div></div>
+        <div class="col-md-4"><label class="form-label">Username <span class="req">*</span></label><input class="form-control mono" id="uUser" required pattern="[a-z0-9._]{3,20}"><div class="invalid-feedback">3–20 chars: a-z, 0-9, dot, underscore</div></div>
+        <div class="col-md-4"><label class="form-label">Password <span class="req">*</span></label><div class="input-group"><input class="form-control mono" id="uPwd" required minlength="4"><button type="button" class="btn btn-outline-secondary" id="genPwd" title="Generate"><i class="bi bi-magic"></i></button></div></div>
+        <div class="col-md-4 d-flex align-items-end"><div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" id="uActive" checked><label class="form-check-label" for="uActive">Active (can sign in)</label></div></div>
+      </div>
+
+      <div class="alert alert-info mt-4 mb-0 d-flex gap-2" id="tInfo"><i class="bi bi-person-video3 fs-5"></i><div><b>Teacher Portal.</b> A Teacher signs in to the Teacher Portal and sees only: own profile &amp; salary, <b>Give My Attendance</b>, class student list and class attendance, and holidays.
+        The class comes from <a href="staff.html">Staff → Class Teacher of</a>; tick extra classes below if needed. Admin menus are not used.</div></div>
+      <div id="menuBox">
+      <div class="form-section-title mt-4"><i class="bi bi-list-check"></i>Menu Access <span class="ms-auto small fw-normal"><a href="#" id="mAll">Select all</a> · <a href="#" id="mNone">None</a> · <span id="mCount" class="text-muted"></span></span></div>
+      <div class="row g-3" id="menuGrid"></div>
+
+      </div>
+      <div id="clsBox" class="mt-4">
+        <div class="form-section-title"><i class="bi bi-easel"></i>Classes for Student Attendance <span class="ms-auto small fw-normal"><a href="#" id="cAll">All classes</a> · <a href="#" id="cNone">None</a></span></div>
+        <div class="small text-muted mb-2">Tick the class-sections this user can take attendance for. Nothing ticked = all classes.</div>
+        <div class="d-flex flex-wrap gap-1" id="clsGrid"></div>
+      </div>
+    </div>
+    <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary"><i class="bi bi-check2 me-1"></i>Save User</button></div>
+  </form>
+</div></div></div>
+  </div>
+</div>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/hr.js"></script>
+<script src="../assets/js/exam.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS, me = S.currentUser();
+  const modal = new bootstrap.Modal('#uModal');
+  let ed = null;
+  $('#uRole').html(App.options(S.roles));
+  $('#uStaff').html('<option value="">— none —</option>' + S.staff.filter(s => s.status === 'Active').map(s => `<option value="${s.id}">${App.esc(s.name)} · ${App.esc(s.designation)}</option>`).join(''));
+  const roleTone = r => ({ Admin: 'danger', Manager: 'violet', Accountant: 'teal', Teacher: 'info' }[r] || 'secondary');
+
+  // menu checkboxes grouped by sidebar section
+  const groups = []; S.MENU.forEach(m => { if (m.h) groups.push({ h: m.h, items: [] }); else groups[groups.length - 1].items.push(m); });
+  $('#menuGrid').html(groups.map((g, gi) => `<div class="col-md-6 col-xl-4"><div class="border rounded p-2 h-100">
+      <div class="d-flex align-items-center mb-1"><b class="small text-uppercase text-muted">${App.esc(g.h)}</b><div class="form-check ms-auto mb-0"><input class="form-check-input grp" type="checkbox" id="g${gi}" data-g="${gi}"><label class="form-check-label small" for="g${gi}">all</label></div></div>
+      ${g.items.map(m => `<div class="form-check"><input class="form-check-input mchk" type="checkbox" id="m-${m.id}" value="${m.id}" data-g="${gi}"><label class="form-check-label" for="m-${m.id}"><i class="bi ${m.i} me-1 text-muted"></i>${App.esc(m.t)}</label></div>`).join('')}
+    </div></div>`).join(''));
+  const CLS = [].concat(...S.classes.map(c => S.sections.map(s => c + '|' + s)));
+  $('#clsGrid').html(CLS.map((k, i) => `<input type="checkbox" class="btn-check cchk" id="c${i}" value="${k}"><label class="btn btn-outline-primary btn-sm" for="c${i}">${k.replace('|', '-')}</label>`).join(''));
+
+  const checkedMenus = () => $('.mchk:checked').map((_, e) => e.value).get();
+  function syncChecks() {
+    const admin = $('#uRole').val() === 'Admin';
+    if (admin) $('.mchk').prop('checked', true);
+    $('.mchk,.grp,#mAll,#mNone').prop('disabled', admin).toggleClass('disabled', admin);
+    groups.forEach((g, gi) => { const b = $(`.mchk[data-g=${gi}]`); $('#g' + gi).prop('checked', b.length === b.filter(':checked').length); });
+    $('#mCount').text(`${checkedMenus().length} of ${S.ALL_MENU.length} menus`);
+    const teacher = $('#uRole').val() === 'Teacher';
+    $('#menuBox').toggle(!teacher); $('#tInfo').toggle(teacher);
+    $('#clsBox').toggle(teacher || ($('#m-attendance-student').is(':checked') && !admin));
+  }
+  const setMenus = ids => { $('.mchk').each((_, e) => { e.checked = ids.includes(e.value); }); syncChecks(); };
+  $(document).on('change', '.mchk', syncChecks);
+  $(document).on('change', '.grp', function () { $(`.mchk[data-g=${$(this).data('g')}]`).prop('checked', this.checked); syncChecks(); });
+  $('#mAll').on('click', e => { e.preventDefault(); setMenus(S.ALL_MENU); });
+  $('#mNone').on('click', e => { e.preventDefault(); setMenus([]); });
+  $('#cAll').on('click', e => { e.preventDefault(); $('.cchk').prop('checked', false); });
+  $('#cNone').on('click', e => { e.preventDefault(); $('.cchk').prop('checked', false); });
+  $('#uRole').on('change', () => setMenus(S.ROLE_TEMPLATES[$('#uRole').val()] || []));
+  $('#uStaff').on('change', function () {
+    const s = S.findStaff(this.value); if (!s) return;
+    $('#uName').val(s.name);
+    if (!ed && !$('#uUser').val()) $('#uUser').val(s.name.toLowerCase().replace(/^md\.?\s*/, '').split(' ')[0].replace(/[^a-z0-9]/g, ''));
+    const r = S.roles.includes(s.designation) ? s.designation : 'Custom';
+    if (!ed) { $('#uRole').val(r); setMenus(S.ROLE_TEMPLATES[r]); }
+  });
+  $('#genPwd').on('click', () => $('#uPwd').val(Math.random().toString(36).slice(2, 8)));
+
+  function render() {
+    const act = S.users.filter(u => u.active);
+    const k = (ic, c, l, v) => `<div class="col-6 col-xl-3"><div class="card h-100"><div class="card-body kpi"><div class="kpi-icon ${c}"><i class="bi ${ic}"></i></div><div><div class="kpi-label">${l}</div><div class="kpi-value">${v}</div></div></div></div></div>`;
+    $('#kpis').html(k('bi-people', 'ic-blue', 'Users', S.users.length) + k('bi-person-check', 'ic-green', 'Active', act.length) + k('bi-easel', 'ic-teal', 'Teachers', S.users.filter(u => u.role === 'Teacher').length) + k('bi-shield-lock', 'ic-red', 'Admins', S.users.filter(u => u.role === 'Admin').length));
+    $('#body').html(S.users.map(u => {
+      const st = S.findStaff(u.staffId), menus = u.role === 'Admin' ? S.ALL_MENU : u.menus;
+      return `<tr><td>${App.person({ name: u.name }, u.username === me.username ? '<span class="text-primary">You</span>' : (st ? App.esc(st.designation) : ''))}</td><td class="mono">${App.esc(u.username)}</td><td>${App.badge(u.role, roleTone(u.role))}</td>
+        <td class="small">${st ? `${App.esc(st.name)} <span class="text-muted">${st.id}</span>` : '<span class="text-muted">—</span>'}</td>
+        <td class="small" style="max-width:320px">${u.role === 'Admin' ? '<b>All menus</b>' : u.role === 'Teacher' ? '<span class="badge bs-info"><i class="bi bi-person-video3 me-1"></i>Teacher Portal</span>' : menus.slice(0, 4).map(id => `<span class="chip">${App.esc((S.menuItem(id) || {}).t || id)}</span>`).join(' ') + (menus.length > 4 ? ` <span class="text-muted">+${menus.length - 4} more</span>` : '') || '<span class="text-danger">No menu</span>'}</td>
+        <td class="small">${u.role === 'Teacher' ? (S.teacherClasses(u).map(c => c.replace('|', '-')).join(', ') || '<span class="text-danger">none</span>') : menus.includes('attendance-student') && u.role !== 'Admin' ? (u.classes && u.classes.length ? u.classes.map(c => c.replace('|', '-')).join(', ') : 'All') : '—'}</td>
+        <td>${App.statusBadge(u.active ? 'Active' : 'Inactive')}</td>
+        <td class="text-end text-nowrap"><button class="btn btn-light btn-xs ed" data-u="${App.esc(u.username)}" title="Edit"><i class="bi bi-pencil"></i></button>
+          ${u.username !== me.username && u.active ? `<button class="btn btn-soft btn-xs as" data-u="${App.esc(u.username)}" title="Sign in as this user (demo)"><i class="bi bi-box-arrow-in-right"></i> Sign in as</button>` : ''}
+          ${u.username !== me.username ? `<button class="btn btn-light btn-xs del" data-u="${App.esc(u.username)}" title="Delete"><i class="bi bi-trash text-danger"></i></button>` : ''}</td></tr>`;
+    }).join(''));
+  }
+  render();
+
+  function open(u) {
+    ed = u || null;
+    $('#uForm')[0].reset(); $('#uForm').removeClass('was-validated');
+    $('#uTitle').text(ed ? 'Edit User · ' + ed.username : 'Create User');
+    $('#uStaff').val(ed ? ed.staffId || '' : ''); $('#uName').val(ed ? ed.name : ''); $('#uRole').val(ed ? ed.role : 'Teacher');
+    $('#uUser').val(ed ? ed.username : ''); $('#uPwd').val(ed ? ed.password : '123456'); $('#uActive').prop('checked', ed ? ed.active : true);
+    $('#uActive').prop('disabled', !!ed && ed.username === me.username);
+    setMenus(ed ? ed.menus : S.ROLE_TEMPLATES.Teacher);
+    $('.cchk').each((_, e) => { e.checked = !!ed && (ed.classes || []).includes(e.value); });
+    modal.show();
+  }
+  $('#btnAdd').on('click', () => open());
+  if (App.qs('staff')) { open(); $('#uStaff').val(App.qs('staff')).trigger('change'); }
+  $(document).on('click', '.ed', function () { open(S.findUser($(this).data('u'))); });
+
+  $('#uForm').on('submit', function (e) {
+    e.preventDefault();
+    $(this).addClass('was-validated');
+    if (!this.checkValidity()) return App.toast('Please fix the highlighted fields', 'error');
+    const un = $('#uUser').val().trim().toLowerCase(), role = $('#uRole').val();
+    const clash = S.findUser(un);
+    if (clash && clash !== ed) return App.toast('Username already taken', 'error');
+    const menus = role === 'Admin' ? S.ALL_MENU.slice() : role === 'Teacher' ? [] : checkedMenus();
+    if (!menus.length && role !== 'Teacher') return App.toast('Give at least one menu', 'error');
+    if (role === 'Teacher' && !$('#uStaff').val()) return App.toast('Link a teacher to a staff record', 'error');
+    const active = $('#uActive').is(':checked');
+    const admins = S.users.filter(u => u !== ed && u.role === 'Admin' && u.active).length;
+    if (!admins && (role !== 'Admin' || !active)) return App.toast('At least one active Admin must remain', 'error');
+    if (ed && ed.username === me.username && !menus.includes('users')) return App.toast('You cannot remove your own Users & Access menu', 'error');
+    const u = { username: un, password: $('#uPwd').val(), name: $('#uName').val().trim(), role, staffId: $('#uStaff').val(), menus, active,
+      classes: (role === 'Teacher' || menus.includes('attendance-student')) && role !== 'Admin' ? $('.cchk:checked').map((_, x) => x.value).get() : [] };
+    const old = ed ? ed.username : null;
+    S.saveUser(u, old);
+    if (old && old === me.username && old !== un) localStorage.setItem('sms_user', un);
+    modal.hide(); render();
+    Swal.fire({ icon: 'success', title: ed ? 'User updated' : 'User created', html: `<b>${App.esc(u.name)}</b> · ${App.esc(u.role)}<br>Username <span class="mono">${App.esc(u.username)}</span> · Password <span class="mono">${App.esc(u.password)}</span><br><small class="text-muted">${role === 'Teacher' ? 'Teacher Portal' : menus.length + ' menus allowed'}</small>`, confirmButtonColor: '#1E3A8A' });
+  });
+  $(document).on('click', '.del', function () {
+    const u = S.findUser($(this).data('u'));
+    if (u.role === 'Admin' && S.users.filter(x => x.role === 'Admin' && x.active && x !== u).length === 0) return App.toast('Cannot delete the last Admin', 'error');
+    App.confirm('Delete user?', `<b>${App.esc(u.name)}</b> (${App.esc(u.username)}) will no longer be able to sign in.`, 'Delete', 'warning').then(ok => { if (ok) { S.deleteUser(u.username); render(); App.toast('User deleted'); } });
+  });
+  $(document).on('click', '.as', function () {
+    const u = S.findUser($(this).data('u'));
+    const r = S.login(u.username, u.password);
+    if (r.error) return App.toast(r.error, 'error');
+    location.href = '../' + r.url;
+  });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Results & Result Cards · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="admin" data-page="results" data-title="Results & Result Cards" data-crumb="Exam & Result">
+<div class="main">
+  <div class="content">
+<div class="page-head">
+      <div><h2>Results &amp; Result Cards</h2><p>Class-wise tabulation with GPA, grade and merit position. Print one student's result card or all cards of a class.</p></div>
+      <div class="d-flex gap-2 flex-wrap">
+        <button class="btn btn-outline-primary" id="btnExport"><i class="bi bi-download me-1"></i>Export</button>
+        <button class="btn btn-outline-primary" id="btnPrintSheet"><i class="bi bi-printer me-1"></i>Print tabulation</button>
+        <button class="btn btn-primary" id="btnCards"><i class="bi bi-postcard me-1"></i>Print all result cards</button>
+      </div>
+    </div>
+
+    <div class="card mb-3 no-print">
+      <div class="card-body">
+        <div class="row g-2 align-items-end">
+          <div class="col-sm-6 col-lg-3"><label class="form-label">Exam term</label><select class="form-select" id="fTerm"></select></div>
+          <div class="col-sm-6 col-lg-3"><label class="form-label">Class</label><select class="form-select" id="fCls"></select></div>
+          <div class="col-sm-6 col-lg-2"><label class="form-label">Section</label><select class="form-select" id="fSec"></select></div>
+          <div class="col-sm-6 col-lg-2"><label class="form-label">Result</label><select class="form-select" id="fStatus"><option value="">All</option><option>Passed</option><option>Failed</option><option>Incomplete</option></select></div>
+          <div class="col-lg-2"><label class="form-label">Find student</label><input class="form-control" id="fFind" placeholder="Name, ID or roll"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="print-only mb-2" id="pHead"></div>
+    <div class="row g-3 mb-3 no-print" id="kpis"></div>
+    <div class="alert alert-warning d-none no-print" id="pend"></div>
+
+    <div class="card">
+      <div class="card-header"><h5 id="tTitle"></h5><span class="ms-auto small text-muted no-print">Position: by GPA, then total marks · F in any subject = Failed</span></div>
+      <div class="table-responsive"><table class="table table-hover table-sm align-middle mb-0 res-table" id="tbl"><thead></thead><tbody></tbody></table></div>
+    </div>
+
+    <div class="card mt-3 no-print">
+      <div class="card-header"><h5><i class="bi bi-bar-chart me-1"></i>Subject-wise summary</h5></div>
+      <div class="table-responsive"><table class="table table-sm align-middle mb-0" id="subTbl">
+        <thead><tr><th>Subject</th><th>Teacher</th><th class="amt">Full / Pass</th><th class="amt">Entered</th><th class="amt">Average</th><th class="amt">Highest</th><th class="amt">Pass %</th><th>A+</th><th>F</th></tr></thead><tbody></tbody>
+      </table></div>
+    </div>
+  </div>
+</div>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/hr.js"></script>
+<script src="../assets/js/exam.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS;
+  let rows = [];
+  $('#fTerm').html(S.terms.map(t => `<option value="${t.id}">${App.esc(t.name)}${t.published ? '' : ' (not published)'}</option>`).join(''));
+  const lastDone = S.terms.filter(t => t.status === 'Closed').pop() || S.terms[0];
+  $('#fTerm').val(App.qs('term') && S.findTerm(App.qs('term')) ? App.qs('term') : (lastDone || {}).id);
+  $('#fSec').html('<option value="">All sections</option>' + S.sections.map(x => `<option value="${x}">Section ${x}</option>`).join(''));
+  function fillCls() {
+    const t = S.findTerm($('#fTerm').val()), v = $('#fCls').val() || App.qs('cls') || 'Class 5', list = t ? S.classes.filter(c => S.termFor(t, c)) : [];
+    $('#fCls').html(list.map(c => `<option>${c}</option>`).join(''));
+    if (list.includes(v)) $('#fCls').val(v);
+    if (App.qs('sec') && !fillCls.done) $('#fSec').val(App.qs('sec'));
+    fillCls.done = true;
+    render();
+  }
+  const gTone = g => g === 'F' ? 'danger' : g === 'A+' ? 'success' : g.startsWith('A') ? 'teal' : g ? 'info' : 'secondary';
+  const stTone = s => ({ Passed: 'success', Failed: 'danger', Incomplete: 'warning' }[s]);
+  const sel = () => ({ tid: $('#fTerm').val(), cls: $('#fCls').val(), sec: $('#fSec').val() });
+
+  function render() {
+    const { tid, cls, sec } = sel(), t = S.findTerm(tid);
+    if (!t || !cls) { $('#tbl thead').empty(); $('#tbl tbody').html('<tr><td class="text-center text-muted py-5">Add an exam term in Exam Setup.</td></tr>'); return; }
+    const subs = S.examSubjects(cls).filter(x => S.examined(tid, cls, x.code));
+    rows = S.classResults(tid, cls, sec);
+    const q = $('#fFind').val().trim().toLowerCase(), st = $('#fStatus').val();
+    const view = rows.filter(r => (!st || r.status === st) && (!q || r.s.name.toLowerCase().includes(q) || r.s.id.includes(q) || String(r.s.roll) === q))
+      .sort((a, b) => (a.classPos || 999) - (b.classPos || 999) || a.s.section.localeCompare(b.s.section) || a.s.roll - b.s.roll);
+    $('#tTitle').html(`${App.esc(t.name)} · ${cls}${sec ? '-' + sec : ''} <span class="text-muted fw-normal small">· ${view.length} student${view.length === 1 ? '' : 's'}</span> ${t.published ? App.badge('Published', 'primary') : App.badge('Not published', 'warning')}`);
+    $('#pHead').html(`<div class="d-flex align-items-center gap-2">${App.logo(48)}<div><div class="fw-bold fs-6">${App.esc(S.school.name)}</div><div>Tabulation sheet · ${App.esc(t.name)} ${S.YEAR} · ${cls}${sec ? '-' + sec : ''}</div></div></div>`);
+    $('#tbl thead').html(`<tr><th>Pos.</th><th>Roll</th><th>Student</th><th>Sec</th>${subs.map(x => `<th class="text-center" title="${App.esc(x.name)} · full ${S.fullMark(tid, cls, x.code).full}">${App.esc(x.name.length > 10 ? x.code : x.name)}<div class="small text-muted fw-normal">${S.fullMark(tid, cls, x.code).full}</div></th>`).join('')}<th class="amt">Total</th><th class="amt">%</th><th class="amt">GPA</th><th>Grade</th><th>Result</th><th class="no-print"></th></tr>`);
+    $('#tbl tbody').html(view.map(r => `<tr class="${r.status === 'Failed' ? 'row-fail' : ''}">
+        <td class="fw-bold">${r.classPos ? `${r.classPos}${r.classPos <= 3 ? ' <i class="bi bi-trophy-fill text-warning"></i>' : ''}` : '—'}${r.secPos && !sec ? `<div class="small text-muted">sec ${r.secPos}</div>` : ''}</td>
+        <td>${r.s.roll}</td><td>${App.person(r.s, r.s.id)}</td><td>${r.s.section}</td>
+        ${r.lines.map(l => `<td class="text-center">${l.obtained === null ? '<span class="text-muted">—</span>' : `<div class="fw-semi ${l.grade === 'F' ? 'text-danger' : ''}">${l.obtained}</div><div class="small text-muted">${l.grade}</div>`}</td>`).join('')}
+        <td class="amt fw-semi">${App.num(r.total)}<div class="small text-muted">/${r.full}</div></td><td class="amt">${r.pct.toFixed(1)}</td>
+        <td class="amt fw-bold">${r.gpa === null ? '—' : r.gpa.toFixed(2)}</td><td>${r.grade ? App.badge(r.grade, gTone(r.grade)) : '—'}</td>
+        <td>${App.badge(r.status === 'Incomplete' ? `Pending ${r.pending}` : r.status, stTone(r.status))}</td>
+        <td class="no-print text-nowrap"><a class="btn btn-light btn-xs" href="result-card.html?term=${tid}&sid=${r.s.id}" title="Result card"><i class="bi bi-postcard"></i> Card</a></td></tr>`).join('')
+      || `<tr><td colspan="${subs.length + 10}" class="text-center text-muted py-5">No students match.</td></tr>`);
+    kpis(rows); subjectSummary(tid, cls, sec, subs);
+  }
+  function kpis(list) {
+    const done = list.filter(r => r.status !== 'Incomplete'), pass = done.filter(r => r.status === 'Passed'), ap = done.filter(r => r.grade === 'A+');
+    const gp = pass.map(r => r.gpa), avg = gp.length ? gp.reduce((a, b) => a + b, 0) / gp.length : 0, top = list.find(r => r.classPos === 1);
+    const k = (ic, c, l, v, sub) => `<div class="col-6 col-xl-3"><div class="card h-100"><div class="card-body kpi"><div class="kpi-icon ${c}"><i class="bi ${ic}"></i></div><div><div class="kpi-label">${l}</div><div class="kpi-value">${v}</div><div class="kpi-sub">${sub}</div></div></div></div></div>`;
+    $('#kpis').html(k('bi-people', 'ic-blue', 'Students', list.length, `${list.length - done.length} result pending`)
+      + k('bi-check2-circle', 'ic-green', 'Pass rate', done.length ? App.pct(pass.length, done.length) + '%' : '—', `${pass.length} passed · ${done.length - pass.length} failed`)
+      + k('bi-star', 'ic-violet', 'GPA 5 (A+)', ap.length, `average GPA ${gp.length ? avg.toFixed(2) : '—'}`)
+      + k('bi-trophy', 'ic-amber', '1st position', top ? App.esc(top.s.name) : '—', top ? `GPA ${top.gpa.toFixed(2)} · ${App.num(top.total)} marks` : 'no complete result'));
+  }
+  function subjectSummary(tid, cls, sec, subs) {
+    const pend = [];
+    $('#subTbl tbody').html(subs.map(x => {
+      const f = S.fullMark(tid, cls, x.code), sh = S.markSheet(tid, cls, x.code), roster = S.examRoster(cls).filter(s => !sec || s.section === sec);
+      const vals = roster.map(s => sh ? sh.marks[s.id] : undefined).filter(v => v !== undefined && v !== '');
+      const nums = vals.filter(v => v !== 'AB'), pass = nums.filter(v => v >= f.pass).length, tch = S.findStaff(S.subjectTeacher(cls, x.code));
+      if (vals.length < roster.length) pend.push(`<b>${App.esc(x.name)}</b> (${tch ? App.esc(tch.name) : 'no teacher'}: ${roster.length - vals.length} left)`);
+      return `<tr><td class="fw-semi">${App.esc(x.name)}</td><td>${tch ? App.esc(tch.name) : '<span class="text-danger small">Not tagged</span>'}</td><td class="amt">${f.full} / ${f.pass}</td>
+        <td class="amt">${vals.length < roster.length ? `<span class="text-warning fw-semi">${vals.length}/${roster.length}</span>` : `${vals.length}/${roster.length}`}</td>
+        <td class="amt">${nums.length ? (nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(1) : '—'}</td><td class="amt">${nums.length ? Math.max(...nums) : '—'}</td>
+        <td class="amt">${vals.length ? App.pct(pass, vals.length) + '%' : '—'}</td><td>${nums.filter(v => v / f.full * 100 >= 80 && v >= f.pass).length}</td><td class="text-danger">${vals.length - pass}</td></tr>`;
+    }).join(''));
+    $('#pend').toggleClass('d-none', !pend.length).html(`<i class="bi bi-hourglass-split me-1"></i>Marks still pending: ${pend.join(', ')}. Results of those students show as <b>Pending</b> until the marks are entered.`);
+  }
+
+  $('#fTerm').on('change', fillCls);
+  $('#fCls, #fSec, #fStatus').on('change', render);
+  $('#fFind').on('input', render);
+  $('#btnPrintSheet').on('click', () => window.print());
+  $('#btnCards').on('click', () => { const { tid, cls, sec } = sel(); location.href = `result-card.html?term=${tid}&cls=${encodeURIComponent(cls)}${sec ? '&sec=' + sec : ''}`; });
+  $('#btnExport').on('click', () => {
+    const { tid, cls, sec } = sel(), t = S.findTerm(tid), subs = S.examSubjects(cls).filter(x => S.examined(tid, cls, x.code));
+    const aoa = [[`${S.school.name} – ${t.name} ${S.YEAR} – ${cls}${sec ? '-' + sec : ''}`], [], ['Position', 'Section position', 'Roll', 'Student ID', 'Name', 'Section', ...subs.map(x => `${x.name} (${S.fullMark(tid, cls, x.code).full})`), ...subs.map(x => `${x.name} grade`), 'Total', 'Full', '%', 'GPA', 'Grade', 'Result']];
+    rows.slice().sort((a, b) => (a.classPos || 999) - (b.classPos || 999)).forEach(r => aoa.push([r.classPos || '', r.secPos || '', r.s.roll, r.s.id, r.s.name, r.s.section, ...r.lines.map(l => l.obtained === null ? '' : l.obtained), ...r.lines.map(l => l.grade), r.total, r.full, +r.pct.toFixed(2), r.gpa === null ? '' : r.gpa, r.grade, r.status]));
+    App.exportAOA(aoa, `result-${tid}-${cls.replace(/\s/g, '')}${sec || ''}.xlsx`, 'Result'); App.toast('Excel exported');
+  });
+  fillCls();
+});
+</script>
+</body>
+</html>

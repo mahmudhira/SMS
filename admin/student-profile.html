@@ -76,6 +76,8 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <!-- App -->
 <script src="../assets/js/data.js"></script>
+<script src="../assets/js/hr.js"></script>
+<script src="../assets/js/exam.js"></script>
 <script src="../assets/js/app.js"></script>
 <script>
 $(function () {
@@ -131,11 +133,12 @@ $(function () {
     $('#ledgerBody').html(html || '<tr><td colspan="6" class="empty-state">No charges in this session yet</td></tr>');
     $('#ledgerFoot').html(`<tr><th colspan="2">Total (due till today)</th><th class="amt">${App.money(tot.payable)}</th><th class="amt">${App.money(tot.paid)}</th><th class="amt text-danger">${App.money(tot.due)}</th><th></th></tr>`);
 
-    const rc = S.receiptsOf(s.id).filter(r => v === 'all' || receiptYear(r) === +v).slice().reverse();
-    $('#payBody').html(rc.map(r => `<tr><td>${App.dateTime(r.date)}<div class="small text-muted">Session ${receiptYear(r)}</div></td><td class="mono">${r.no}</td><td class="small">${r.items.map(i => App.esc(i.name)).filter((v2, i, a) => a.indexOf(v2) === i).join(', ')}</td><td>${App.channelBadge(r.channel)}${r.ref ? `<div class="small text-muted mono">${r.ref}</div>` : ''}</td><td class="amt fw-semi">${App.money(r.total)}${r.waiver ? `<div class="small text-success">waived ${App.money(r.waiver)}</div>` : ''}</td><td class="text-end"><a class="btn btn-light btn-xs" href="../receipt.html?no=${r.no}" target="_blank"><i class="bi bi-printer"></i></a></td></tr>`).join('') || '<tr><td colspan="6" class="empty-state"><i class="bi bi-receipt"></i>No payments in this session</td></tr>');
+    const rc = S.allReceiptsOf(s.id).filter(r => v === 'all' || receiptYear(r) === +v).slice().reverse();
+    $('#payBody').html(rc.map(r => `<tr class="${S.receiptVoid(r.no) ? 'row-voided' : ''}"><td>${App.dateTime(r.date)}<div class="small text-muted">Session ${receiptYear(r)}</div></td><td class="mono">${r.no}</td><td class="small">${r.items.map(i => App.esc(i.name)).filter((v2, i, a) => a.indexOf(v2) === i).join(', ')}</td><td>${App.channelBadge(r.channel)}${r.ref ? `<div class="small text-muted mono">${r.ref}</div>` : ''}</td><td class="amt fw-semi">${S.receiptVoid(r.no) ? `<span class="text-decoration-line-through text-muted">${App.money(r.total)}</span><div>${App.voidBadge(S.receiptVoid(r.no))}</div><div class="small text-muted">${App.esc(S.receiptVoid(r.no).reason)}</div>` : App.money(r.total)}${r.waiver ? `<div class="small text-success">waived ${App.money(r.waiver)}</div>` : ''}</td><td class="text-end text-nowrap"><a class="btn btn-light btn-xs" href="../receipt.html?no=${r.no}" target="_blank"><i class="bi bi-printer"></i></a>${S.isAdmin() && !S.receiptVoid(r.no) ? ` <button class="btn btn-light btn-xs void-r" data-no="${r.no}" title="Void (paid by mistake)"><i class="bi bi-x-octagon text-danger"></i></button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="empty-state"><i class="bi bi-receipt"></i>No payments in this session</td></tr>');
   }
   $('#pSession').on('change', renderSession);
   renderSession();
+  $(document).on('click', '.void-r', function () { App.voidReceipt($(this).data('no')).then(x => { if (x) location.reload(); }); });
   if (location.hash === '#history') { if (sess.length > 1) $('#pSession').val('all').trigger('change'); bootstrap.Tab.getOrCreateInstance(document.getElementById('tabPay')).show(); }
 
   const promos = S.promotions.filter(p => p.sid === s.id);

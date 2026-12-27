@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="teacher" data-page="dashboard" data-title="Dashboard" data-crumb="Teacher">
+<main class="content container-xl">
+<div class="checkin-hero p-4 mb-3 anim-in">
+    <div class="d-flex flex-wrap align-items-center gap-3">
+      <div class="flex-grow-1">
+        <div class="small opacity-75" id="hDate"></div>
+        <h3 class="mb-1" id="hHello"></h3>
+        <div id="hStatus" class="opacity-90"></div>
+      </div>
+      <div class="text-center">
+        <button class="btn btn-checkin" id="btnCheckin"><i class="bi bi-fingerprint me-2"></i>Give My Attendance</button>
+        <div class="small mt-2 opacity-75" id="hClock"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="row g-3 mb-3" id="kpis"></div>
+
+  <div class="row g-3">
+    <div class="col-lg-7">
+      <div class="card mb-3">
+        <div class="card-header"><h5><i class="bi bi-people me-1 text-primary"></i>My Class Today</h5><a class="btn btn-accent btn-sm ms-auto" href="attendance.html"><i class="bi bi-person-check me-1"></i>Take Attendance</a></div>
+        <div class="list-group list-group-flush" id="classList"></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h5><i class="bi bi-calendar-check me-1 text-primary"></i>My Attendance · <span id="calLbl"></span></h5></div>
+        <div class="card-body" id="myCal"></div>
+      </div>
+    </div>
+    <div class="col-lg-5">
+      <div class="card mb-3"><div class="card-header"><h5><i class="bi bi-person-badge me-1 text-primary"></i>My Profile</h5><a class="small ms-auto" href="profile.html">View</a></div><div class="card-body" id="me"></div></div>
+      <div class="card"><div class="card-header"><h5><i class="bi bi-calendar-event me-1 text-danger"></i>Upcoming Holidays</h5><a class="small ms-auto" href="holidays.html">Calendar</a></div><div class="list-group list-group-flush" id="hol"></div></div>
+    </div>
+  </div>
+</main>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/hr.js"></script>
+<script src="../assets/js/exam.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS, me = App.me, st = App.myStaff;
+  const d = S.TODAY_ISO, now = () => { const x = new Date(); return S.pad(x.getHours()) + ':' + S.pad(x.getMinutes()); };
+  const LBL = { P: ['Present', 'success'], A: ['Absent', 'danger'], L: ['Late', 'warning'], V: ['Leave', 'info'] };
+  const classes = S.teacherClasses(me);
+  $('#hDate').text(new Date(d).toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' }));
+  $('#hHello').text('Assalamu Alaikum, ' + me.name.split(' ')[0]);
+  setInterval(() => $('#hClock').text('Now ' + now() + ' · office starts 08:00'), 1000); $('#hClock').text('Now ' + now() + ' · office starts 08:00');
+
+  function hero() {
+    if (!st) { $('#hStatus').text('Your user is not linked to a staff record. Ask the admin.'); return $('#btnCheckin').prop('disabled', true); }
+    if (S.isOffDay(d)) { $('#hStatus').html(`<i class="bi bi-calendar-x me-1"></i>Today is an off day: <b>${App.esc(S.offReason(d))}</b>`); return $('#btnCheckin').prop('disabled', true).html('<i class="bi bi-moon-stars me-2"></i>Off day'); }
+    const sh = S.staffSheet(d), v = sh && sh.marks[st.id];
+    if (v) {
+      const tm = sh.times && sh.times[st.id], self = sh.self && sh.self[st.id];
+      $('#hStatus').html(`<i class="bi bi-check-circle-fill me-1"></i>Today: <b>${LBL[v][0]}</b>${tm ? ' · in ' + tm : ''} <span class="opacity-75">(${self ? 'self check-in' : 'marked by office'})</span>`);
+      $('#btnCheckin').prop('disabled', true).html(`<i class="bi bi-check2-circle me-2"></i>${LBL[v][0]}${tm ? ' · ' + tm : ''}`);
+    } else { $('#hStatus').html('<i class="bi bi-hourglass-split me-1"></i>You have not given attendance today.'); $('#btnCheckin').prop('disabled', false).html('<i class="bi bi-fingerprint me-2"></i>Give My Attendance'); }
+  }
+  $('#btnCheckin').on('click', () => {
+    const t = now(), late = t > '08:00';
+    App.confirm('Give attendance?', `${App.date(d)} · in-time <b>${t}</b><br>${late ? '<span class="text-warning-emphasis">After 08:00 — marked <b>Late</b></span>' : '<span class="text-success">On time — marked <b>Present</b></span>'}`, 'Confirm').then(ok => {
+      if (!ok) return;
+      S.markStaff(d, st.id, late ? 'L' : 'P', t, true);
+      hero(); kpis(); cal();
+      App.toast(`Attendance given · ${late ? 'Late' : 'Present'} ${t}`);
+    });
+  });
+
+  function myMonth() {
+    const days = S.schoolDays(d.slice(0, 8) + '01', d); let p = 0, n = 0, l = 0;
+    days.forEach(x => { const sh = S.staffSheet(x), v = sh && st && sh.marks[st.id]; if (v) { n++; if (v === 'P' || v === 'L') p++; if (v === 'L') l++; } });
+    return { p, n, l, pct: n ? Math.round(p / n * 100) : 0 };
+  }
+  function kpis() {
+    const mm = myMonth(), studs = S.sum(classes, k => S.classRoster(...k.split('|')).length);
+    const taken = classes.filter(k => S.studentSheet(d, ...k.split('|'))).length;
+    const next = S.holidays.find(h => h.date > d);
+    const k = (ic, c, l, v, sub) => `<div class="col-6 col-xl-3"><div class="card h-100"><div class="card-body kpi"><div class="kpi-icon ${c}"><i class="bi ${ic}"></i></div><div><div class="kpi-label">${l}</div><div class="kpi-value">${v}</div><div class="kpi-sub">${sub}</div></div></div></div></div>`;
+    $('#kpis').html(k('bi-calendar-check', 'ic-green', 'My Attendance', mm.pct + '%', `${mm.p}/${mm.n} days · ${mm.l} late`) +
+      k('bi-people', 'ic-blue', 'My Students', studs, classes.map(x => x.replace('|', '-')).join(', ') || 'no class assigned') +
+      k('bi-clipboard-check', taken === classes.length && classes.length ? 'ic-teal' : 'ic-amber', 'Class Attendance', `${taken}/${classes.length}`, 'taken today') +
+      k('bi-calendar-event', 'ic-red', 'Next Holiday', next ? App.date(next.date).slice(0, 6) : '—', next ? App.esc(next.title) : ''));
+  }
+  function classCard() {
+    $('#classList').html(classes.map(k => {
+      const [c, sec] = k.split('|'), sh = S.studentSheet(d, c, sec), r = S.classRoster(c, sec);
+      const cnt = { P: 0, A: 0, L: 0, V: 0 }; if (sh) Object.values(sh.marks).forEach(v => cnt[v]++);
+      return `<div class="list-group-item d-flex align-items-center gap-3"><div class="kpi-icon ic-blue" style="width:42px;height:42px"><i class="bi bi-easel"></i></div>
+        <div class="flex-grow-1"><div class="fw-semi">${App.esc(c)}-${sec} ${st && st.classTeacherOf === k ? '<span class="badge bs-info ms-1">Class teacher</span>' : ''}</div><div class="small text-muted">${r.length} students</div></div>
+        <div class="text-end">${S.isOffDay(d) ? '<span class="badge bs-secondary">Off day</span>' : sh ? `<span class="badge bs-success">Taken</span><div class="small text-muted">P ${cnt.P} · A ${cnt.A} · L ${cnt.L} · Lv ${cnt.V}</div>` : `<a class="btn btn-outline-primary btn-sm" href="attendance.html?cls=${encodeURIComponent(k)}">Take now</a>`}</div></div>`;
+    }).join('') || '<div class="p-4 text-center text-muted">No class assigned yet. Ask the admin to set you as a class teacher.</div>');
+  }
+  function cal() {
+    const [y, m] = d.split('-').map(Number);
+    $('#calLbl').text(`${S.months[m - 1]} ${y}`);
+    $('#myCal').html(App.calendar(y, m - 1, x => {
+      const h = S.holidayOn(x), sh = x <= d && !S.isOffDay(x) ? S.staffSheet(x) : null, v = sh && st && sh.marks[st.id];
+      return { cls: h ? 'holiday' : S.isWeekend(x) ? 'weekend' : '', title: h ? h.title : '', html: (v ? `<span class="cal-att ${v}">${v === 'V' ? 'Lv' : v}</span>${sh.times && sh.times[st.id] ? `<div class="small text-muted">${sh.times[st.id]}</div>` : ''}` : '') + (h ? `<span class="cal-tag">${App.esc(h.title)}</span>` : '') };
+    }));
+  }
+  if (st) $('#me').html(`<div class="d-flex align-items-center gap-3">${App.avatar(st.name, 56)}<div><div class="fw-bold">${App.esc(st.name)}</div><div class="small text-muted">${st.id} · ${App.esc(st.designation)}${st.subject ? ' · ' + App.esc(st.subject) : ''}</div><div class="small">${st.classTeacherOf ? 'Class teacher of <b>' + st.classTeacherOf.replace('|', '-') + '</b>' : ''}</div></div></div>`);
+  $('#hol').html(S.holidays.filter(h => h.date >= d).slice(0, 6).map(h => `<div class="list-group-item d-flex justify-content-between"><span>${App.esc(h.title)}</span><span class="small text-muted">${App.date(h.date)}</span></div>`).join('') || '<div class="p-3 text-muted small">No upcoming holidays</div>');
+  hero(); kpis(); classCard(); cal();
+});
+</script>
+</body>
+</html>

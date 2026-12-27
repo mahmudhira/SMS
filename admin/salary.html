@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Salary Payment · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="admin" data-page="salary" data-title="Salary Payment" data-crumb="Staff & Accounts">
+<div class="main">
+  <div class="content">
+<div class="page-head">
+      <div><h2>Salary Payment</h2><p>Pay monthly salary. Every payment is posted to <a href="expenses.html">Expenditure</a> automatically (category <b>Salary</b>).</p></div>
+      <div class="d-flex gap-2"><a class="btn btn-light" href="reports.html?r=salary"><i class="bi bi-file-earmark-bar-graph me-1"></i>Salary Report</a></div>
+    </div>
+
+    <div class="filter-bar">
+      <div class="row g-2 align-items-end">
+        <div class="col-6 col-md-3"><label class="form-label">Salary Month</label><select class="form-select" id="fMonth"></select></div>
+        <div class="col-6 col-md-3"><label class="form-label">Designation</label><select class="form-select" id="fDesig"></select></div>
+        <div class="col-md-6 small text-muted pb-2"><i class="bi bi-info-circle me-1"></i>Salary of a month = the salary in effect on the last day of that month (see <a href="staff.html">Staff → Salary</a>).</div>
+      </div>
+    </div>
+
+    <div class="row g-3 mb-3" id="kpis"></div>
+
+    <div class="card">
+      <div class="card-header"><h5>Staff salary · <span id="mLbl"></span></h5>
+        <div class="ms-auto d-flex gap-2"><button class="btn btn-light btn-sm" id="selAll">Select all unpaid</button></div>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead><tr><th style="width:36px"><input type="checkbox" class="form-check-input" id="chkAll"></th><th>Staff</th><th>Designation</th><th class="amt">Salary</th><th style="width:110px">Bonus</th><th style="width:110px">Deduction</th><th>Note</th><th class="amt">Net Pay</th><th>Status</th></tr></thead>
+          <tbody id="body"></tbody>
+          <tfoot><tr><th colspan="7" class="text-end">Selected total</th><th class="amt" id="selTotal">৳ 0</th><th></th></tr></tfoot>
+        </table>
+      </div>
+      <div class="card-footer bg-white">
+        <div class="row g-2 align-items-end">
+          <div class="col-6 col-md-2"><label class="form-label">Payment Date</label><input type="date" class="form-control" id="pDate"></div>
+          <div class="col-6 col-md-2"><label class="form-label">Channel</label><select class="form-select" id="pChan"></select></div>
+          <div class="col-md-3"><label class="form-label">Voucher / Ref</label><input class="form-control" id="pRef" placeholder="Optional"></div>
+          <div class="col-md d-grid"><button class="btn btn-accent" id="btnPay"><i class="bi bi-wallet2 me-1"></i>Pay Selected</button></div>
+        </div>
+      </div>
+    </div>
+
+<div class="modal fade" id="slipModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <div class="modal-header no-print"><h5 class="modal-title">Payslip</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body" id="slip"></div>
+  <div class="modal-footer no-print"><button class="btn btn-light" data-bs-dismiss="modal">Close</button><button class="btn btn-primary" id="btnPrint"><i class="bi bi-printer me-1"></i>Print</button></div>
+</div></div></div>
+  </div>
+</div>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/hr.js"></script>
+<script src="../assets/js/exam.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS;
+  const keys = []; for (let m = S.CUR_MONTH; m >= 0; m--) keys.push(S.ymKey(S.YEAR, m));
+  $('#fMonth').html(keys.map(k => `<option value="${k}">${S.ymLabel(k)}</option>`).join(''));
+  if (App.qs('month')) $('#fMonth').val(App.qs('month'));
+  $('#fDesig').html(App.options(S.designations, { all: 'All' }));
+  $('#pChan').html(App.options(S.expChannels)).val('Cash');
+  $('#pDate').val(S.TODAY_ISO).attr('max', S.TODAY_ISO);
+  let rows = [];
+
+  function load() {
+    const key = $('#fMonth').val(), d = $('#fDesig').val();
+    $('#mLbl').text(S.ymLabel(key));
+    rows = S.staff.filter(s => (!d || s.designation === d) && s.joinDate <= S.monthEnd(key) && (s.status === 'Active' || S.salaryPaid(s.id, key)))
+      .map(s => ({ s, sal: S.salaryForMonth(s, key), paid: S.salaryPaid(s.id, key) })).filter(r => r.sal || r.paid);
+    const paid = rows.filter(r => r.paid), unpaid = rows.filter(r => !r.paid);
+    const k = (ic, c, l, v, sub) => `<div class="col-6 col-xl-3"><div class="card h-100"><div class="card-body kpi"><div class="kpi-icon ${c}"><i class="bi ${ic}"></i></div><div><div class="kpi-label">${l}</div><div class="kpi-value">${v}</div><div class="kpi-sub">${sub}</div></div></div></div></div>`;
+    $('#kpis').html(k('bi-people', 'ic-blue', 'Staff', rows.length, S.ymLabel(key)) +
+      k('bi-journal-text', 'ic-violet', 'Salary Bill', App.money(S.sum(unpaid, r => r.sal.amount) + S.sum(paid, r => r.paid.basic)), 'basic salary') +
+      k('bi-check2-circle', 'ic-green', 'Paid', App.money(S.sum(paid, r => r.paid.net)), `${paid.length} staff`) +
+      k('bi-hourglass-split', 'ic-red', 'Unpaid', App.money(S.sum(unpaid, r => r.sal.amount)), `${unpaid.length} staff`));
+    $('#body').html(rows.map((r, n) => {
+      const s = r.s, p = r.paid;
+      if (p) return `<tr class="row-paid"><td><i class="bi bi-check-circle-fill text-success"></i></td><td>${App.person(s, s.id)}</td><td>${App.esc(s.designation)}</td>
+        <td class="amt">${App.money(p.basic)}</td><td class="amt">${p.bonus ? App.money(p.bonus) : '—'}</td><td class="amt">${p.deduction ? App.money(p.deduction) : '—'}</td><td class="small">${App.esc(p.note || '')}</td>
+        <td class="amt fw-bold">${App.money(p.net)}</td><td>${App.statusBadge('Paid')}<div class="small text-muted">${App.date(p.date)} · ${App.esc(p.channel)}</div><button class="btn btn-link btn-sm p-0 slip" data-n="${n}"><i class="bi bi-receipt me-1"></i>Payslip</button>${S.isAdmin() ? ` <button class="btn btn-link btn-sm p-0 ms-2 text-danger unpay" data-n="${n}" title="Paid by mistake"><i class="bi bi-arrow-counterclockwise me-1"></i>Unpay</button>` : ''}</td></tr>`;
+      return `<tr data-n="${n}"><td><input type="checkbox" class="form-check-input pchk" data-n="${n}"></td><td>${App.person(s, s.id)}</td><td>${App.esc(s.designation)}</td>
+        <td class="amt fw-semi">${App.money(r.sal.amount)}<div class="small text-muted">since ${App.date(r.sal.effective)}</div></td>
+        <td><input type="number" class="form-control form-control-sm bonus" min="0" step="1" value="0"></td><td><input type="number" class="form-control form-control-sm ded" min="0" step="1" value="0"></td>
+        <td><input class="form-control form-control-sm note" placeholder="e.g. Eid bonus"></td><td class="amt fw-bold net">${App.money(r.sal.amount)}</td><td>${App.statusBadge('Due')}</td></tr>`;
+    }).join('') || '<tr><td colspan="9" class="empty-state">No staff for this month</td></tr>');
+    $('#chkAll').prop('checked', false);
+    total();
+  }
+  const netOf = $tr => { const r = rows[+$tr.data('n')]; return r.sal.amount + (+$tr.find('.bonus').val() || 0) - (+$tr.find('.ded').val() || 0); };
+  function total() {
+    let t = 0;
+    $('#body tr[data-n]').each((_, tr) => { const $t = $(tr), n = netOf($t); $t.find('.net').text(App.money(n)).toggleClass('text-danger', n < 0); if ($t.find('.pchk').is(':checked')) t += n; });
+    $('#selTotal').text(App.money(t));
+    const c = $('.pchk:checked').length;
+    $('#btnPay').html(`<i class="bi bi-wallet2 me-1"></i>Pay ${c ? c + ' staff · ' + App.money(t) : 'Selected'}`);
+  }
+  load();
+  $('#fMonth,#fDesig').on('change', load);
+  $(document).on('input', '.bonus,.ded', total);
+  $(document).on('keydown', '.bonus,.ded', e => { if (['.', ',', '-', 'e', 'E', '+'].includes(e.key)) e.preventDefault(); });
+  $(document).on('change', '.pchk', total);
+  $('#chkAll').on('change', function () { $('.pchk').prop('checked', this.checked); total(); });
+  $('#selAll').on('click', () => { $('.pchk').prop('checked', true); total(); });
+
+  $('#btnPay').on('click', () => {
+    const key = $('#fMonth').val();
+    const sel = $('.pchk:checked').map((_, e) => $(e).closest('tr')).get();
+    if (!sel.length) return App.toast('Select staff to pay', 'warning');
+    if (!$('#pDate').val() || $('#pDate').val() > S.TODAY_ISO) return App.toast('Choose a valid payment date', 'error');
+    const list = sel.map($t => { const r = rows[+$t.data('n')]; return { staffId: r.s.id, name: r.s.name, basic: r.sal.amount, bonus: +$t.find('.bonus').val() || 0, deduction: +$t.find('.ded').val() || 0, note: $t.find('.note').val().trim() }; });
+    const bad = list.find(x => x.basic + x.bonus - x.deduction <= 0);
+    if (bad) return App.toast('Net pay of ' + bad.name + ' must be above 0', 'error');
+    const t = S.sum(list, x => x.basic + x.bonus - x.deduction);
+    App.confirm(`Pay salary for ${S.ymLabel(key)}?`, `<b>${list.length}</b> staff · <b>${App.money(t)}</b> via ${App.esc($('#pChan').val())} on ${App.date($('#pDate').val())}.<br><small class="text-muted">${list.length} expense entries (category Salary) will be added to Expenditure.</small>`, 'Pay').then(ok => {
+      if (!ok) return;
+      const done = S.paySalary(list, { month: key, date: $('#pDate').val(), channel: $('#pChan').val(), voucher: $('#pRef').val().trim() });
+      load();
+      Swal.fire({ icon: 'success', title: 'Salary paid', html: `${done.length} staff · <b>${App.money(S.sum(done, p => p.net))}</b><br><small class="text-muted">Posted to Expenditure as ${done.map(p => p.expenseId).slice(0, 3).join(', ')}${done.length > 3 ? '…' : ''}</small>`, showCancelButton: true, confirmButtonText: 'View Expenditure', cancelButtonText: 'Close', confirmButtonColor: '#1E3A8A' })
+        .then(r => { if (r.isConfirmed) location.href = 'expenses.html?cat=Salary'; });
+    });
+  });
+
+  $(document).on('click', '.unpay', function () {
+    const r = rows[+$(this).data('n')], p = r.paid;
+    App.voidDialog('Unpay salary?', `<div class="alert alert-danger py-2 mb-0"><b>${App.esc(r.s.name)}</b> · ${S.ymLabel(p.month)} · <b>${App.money(p.net)}</b><br><small>The month shows <b>unpaid</b> again and expense ${p.expenseId} is removed from Expenditure.</small></div>`, 'Unpay')
+      .then(v => { if (!v) return; S.unpaySalary(p.id, v.reason, v.note); load(); App.toast(r.s.name + ' · ' + S.ymLabel(p.month) + ' marked unpaid'); });
+  });
+  $(document).on('click', '.slip', function () {
+    const r = rows[+$(this).data('n')], p = r.paid, s = r.s;
+    $('#slip').html(App.payslip(p, s));
+    bootstrap.Modal.getOrCreateInstance('#slipModal').show();
+  });
+  $('#btnPrint').on('click', () => App.printHtml($('#slip').html(), 'Payslip'));
+});
+</script>
+</body>
+</html>

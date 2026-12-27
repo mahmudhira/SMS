@@ -18,6 +18,7 @@
   <div class="d-flex justify-content-center gap-2 mb-3 no-print">
     <button class="btn btn-primary" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print</button>
     <button class="btn btn-light" id="btnBack"><i class="bi bi-arrow-left me-1"></i>Back</button>
+    <button class="btn btn-outline-danger" id="btnVoid" style="display:none"><i class="bi bi-x-octagon me-1"></i>Void receipt</button>
   </div>
   <div class="receipt" id="receipt"></div>
 </div>
@@ -32,6 +33,8 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <!-- App -->
 <script src="assets/js/data.js"></script>
+<script src="assets/js/hr.js"></script>
+<script src="assets/js/exam.js"></script>
 <script src="assets/js/app.js"></script>
 <script>
 $(function () {
@@ -48,7 +51,7 @@ $(function () {
   const span = hasW ? 5 : 3;
   $('#receipt').html(`
     <div class="receipt-head">
-      <div class="logo">${App.esc(S.school.short)}</div>
+      ${App.logo(72, 'me-1')}
       <div class="flex-grow-1">
         <h4 class="mb-0">${App.esc(S.school.name)}</h4>
         <div class="small text-muted">${App.esc(S.school.address)}</div>
@@ -56,7 +59,8 @@ $(function () {
       </div>
       <div class="text-end"><div class="badge bs-primary fs-6 mb-1">MONEY RECEIPT</div><div class="small text-muted">Student Copy</div></div>
     </div>
-    <div class="paid-stamp${r.total ? '' : ' waived'}">${r.total ? 'PAID' : 'WAIVED'}</div>
+    <img class="receipt-watermark" src="${App.logoUrl(true)}" alt="">
+    ${S.receiptVoid(r.no) ? `<div class="paid-stamp void">VOID</div><div class="alert alert-danger py-2 small"><i class="bi bi-x-octagon me-1"></i><b>This receipt was voided</b> on ${App.dateTime(S.receiptVoid(r.no).at)} by ${App.esc(S.receiptVoid(r.no).by)} · ${App.esc(S.receiptVoid(r.no).reason)}${S.receiptVoid(r.no).note ? ' – ' + App.esc(S.receiptVoid(r.no).note) : ''}. The fees are due again.</div>` : `<div class="paid-stamp${r.total ? '' : ' waived'}">${r.total ? 'PAID' : 'WAIVED'}</div>`}
     <div class="row g-2 mb-3 small">
       <div class="col-6"><dl class="info-list">
         <dt>Receipt No</dt><dd class="mono fw-bold">${r.no}</dd>
@@ -85,6 +89,8 @@ $(function () {
       <div class="sign">Received by<br><b class="text-dark">${App.esc(r.by)}</b></div>
     </div>`);
   if (App.qs('print') === '1') setTimeout(() => window.print(), 400);
+  // only a signed-in Admin sees the void button (students never do)
+  if (localStorage.getItem('sms_user') && S.isAdmin() && !S.receiptVoid(r.no)) $('#btnVoid').show().on('click', () => App.voidReceipt(r.no).then(x => { if (x) location.reload(); }));
 });
 </script>
 </body>

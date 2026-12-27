@@ -32,7 +32,7 @@
   const school = store.get('school_v2', {
     name: 'Olympious High School',
     short: 'OH',
-    address: 'House 12, Road 5, Mirpur-10, Dhaka-1216',
+    address: 'Purbo Lamapara, Fatullah, Narayanganj',
     phone: '+880 1711-000000',
     email: 'info@olympious.edu.bd',
     eiin: '108234',
@@ -311,7 +311,13 @@
   });
   baseReceipts.sort((a, b) => a.date.localeCompare(b.date));
   baseReceipts.forEach((r, i) => { r.no = `RCP-${YEAR}-${pad(i + 1, 5)}`; });
-  const receipts = baseReceipts.concat(store.get('receipts', [])).sort((a, b) => a.date.localeCompare(b.date));
+  // voided receipts stay on record (allReceipts) but are left out of ledgers, collections and reports (receipts)
+  const receiptVoids = store.get('receipt_voids', {});
+  const allReceipts = baseReceipts.concat(store.get('receipts', [])).sort((a, b) => a.date.localeCompare(b.date));
+  const receipts = allReceipts.filter(r => !receiptVoids[r.no]);
+  /* ---------- void / reversal log (fees, salary, expenses) ---------- */
+  const voidLog = store.get('void_log', []);
+  const addVoidLog = e => { voidLog.push(Object.assign({ at: nowStamp() }, e)); store.set('void_log', voidLog); };
 
   /* ---------- ledger ---------- */
   const ledgerCache = {};
@@ -386,12 +392,25 @@
   }
   function addReceipt(r) {
     const extra = store.get('receipts', []);
-    r.no = `RCP-${YEAR}-${pad(receipts.length + 1, 5)}`;
+    r.no = `RCP-${YEAR}-${pad(allReceipts.length + 1, 5)}`;
     r.date = nowStamp();
     extra.push(r);
     store.set('receipts', extra);
-    receipts.push(r);
+    receipts.push(r); allReceipts.push(r);
     clearLedger(r.sid);
+    return r;
+  }
+  /** Void (cancel) a fee receipt paid by mistake: its fees become due again. The receipt is kept, marked VOID. */
+  function voidReceipt(no, reason, note, by) {
+    const i = receipts.findIndex(r => r.no === no);
+    if (i < 0) return null;
+    const r = receipts[i];
+    receiptVoids[no] = { reason, note: note || '', by: by || 'Admin', at: nowStamp() };
+    store.set('receipt_voids', receiptVoids);
+    receipts.splice(i, 1);
+    clearLedger(r.sid);
+    const s = findStudent(r.sid);
+    addVoidLog({ type: 'Fee receipt', ref: no, party: s ? `${s.name} (${s.id})` : r.sid, amount: r.total, waiver: r.waiver || 0, date: r.date.slice(0, 10), reason, note: note || '', by: by || 'Admin', detail: r.items.map(x => x.name + ' ' + x.period).join(', ') });
     return r;
   }
   function addAdhoc(rows, meta) {
@@ -490,7 +509,10 @@
     components, comp, feeRules, classMonths, students, adhoc, adhocBatches, receipts, promotions,
     findStudent, payableMonths, resolveFee, resolveFeeAll, findRule, charges, ledger, sum, pad,
     receiptsOf: sid => receipts.filter(r => r.sid === sid),
-    findReceipt: no => receipts.find(r => r.no === no),
+    findReceipt: no => allReceipts.find(r => r.no === no),
+    receiptVoid: no => receiptVoids[no] || null,
+    voidedReceipts: () => allReceipts.filter(r => receiptVoids[r.no]),
+    allReceiptsOf: sid => allReceipts.filter(r => r.sid === sid), voidReceipt, voidLog, addVoidLog, allReceipts,
     saveStudent, addStudents, waivers, addReceipt, addAdhoc, saveComponents, saveFeeRules, saveClassMonths, saveSchool,
     addPromotions, promote, FINAL_CLASS, inactiveReasons, isActive, setInactive, complete, reactivate, sessionOf, sessions, nextClass, nextStudentId, store, reset
   };

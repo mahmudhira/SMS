@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Profile · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="teacher" data-page="profile" data-title="My Profile" data-crumb="Teacher">
+<main class="content container-xl">
+<div class="page-head"><div><h2>My Profile</h2><p>Only your own information. Contact the office to change personal details.</p></div></div>
+  <div class="row g-3">
+    <div class="col-lg-4">
+      <div class="card text-center mb-3"><div class="card-body">
+        <div id="pAvatar" class="mb-2"></div><h4 class="mb-0" id="pName"></h4><div class="text-muted mono" id="pId"></div><div class="mt-2" id="pBadges"></div>
+      </div></div>
+      <form class="card" id="pwdForm" novalidate>
+        <div class="card-header"><h5><i class="bi bi-key me-1"></i>Change Password</h5></div>
+        <div class="card-body">
+          <div class="mb-2"><label class="form-label">Current password</label><input type="password" class="form-control" id="pw0" required></div>
+          <div class="mb-2"><label class="form-label">New password</label><input type="password" class="form-control" id="pw1" minlength="4" required></div>
+          <div class="mb-3"><label class="form-label">Confirm new password</label><input type="password" class="form-control" id="pw2" required></div>
+          <button class="btn btn-primary w-100">Update password</button>
+        </div>
+      </form>
+    </div>
+    <div class="col-lg-8">
+      <div class="card mb-3"><div class="card-header"><h5>Personal &amp; Job</h5></div><div class="card-body"><dl class="info-list" id="pInfo"></dl></div></div>
+      <div class="card mb-3">
+        <div class="card-header"><h5><i class="bi bi-calendar-check me-1"></i>My Attendance</h5>
+          <div class="ms-auto d-flex align-items-center gap-1"><button class="btn btn-light btn-sm" id="prev"><i class="bi bi-chevron-left"></i></button><span class="fw-semi px-2" id="mLbl"></span><button class="btn btn-light btn-sm" id="next"><i class="bi bi-chevron-right"></i></button></div>
+        </div>
+        <div class="card-body"><div class="d-flex flex-wrap gap-3 small mb-3" id="mStat"></div><div id="cal"></div></div>
+      </div>
+      <div class="card"><div class="card-header"><h5><i class="bi bi-wallet me-1"></i>My Salary</h5><span class="ms-auto small text-muted" id="salNow"></span></div>
+        <div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>Month</th><th>Paid on</th><th class="amt">Basic</th><th class="amt">Bonus</th><th class="amt">Deduction</th><th class="amt">Net</th><th></th></tr></thead><tbody id="salBody"></tbody></table></div>
+      </div>
+    </div>
+  </div>
+
+<div class="modal fade" id="slipModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title">Payslip</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body" id="slip"></div>
+  <div class="modal-footer"><button class="btn btn-light" data-bs-dismiss="modal">Close</button><button class="btn btn-primary" id="btnPrint"><i class="bi bi-printer me-1"></i>Print</button></div>
+</div></div></div>
+</main>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/hr.js"></script>
+<script src="../assets/js/exam.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS, me = App.me, st = App.myStaff, d = S.TODAY_ISO;
+  if (!st) { $('.content .row').html('<div class="alert alert-warning">Your user is not linked to a staff record. Ask the admin.</div>'); return; }
+  $('#pAvatar').html(App.avatar(st.name, 84));
+  $('#pName').text(st.name); $('#pId').text(st.id + ' · ' + me.username);
+  $('#pBadges').html(App.badge(st.designation, 'info') + ' ' + App.statusBadge(st.status) + (st.classTeacherOf ? ` <span class="badge bs-teal">Class teacher ${st.classTeacherOf.replace('|', '-')}</span>` : ''));
+  const extra = S.teacherClasses(me).filter(k => k !== st.classTeacherOf);
+  $('#pInfo').html(`<dt>Subject</dt><dd>${App.esc(st.subject || '—')}</dd><dt>Gender</dt><dd>${App.esc(st.gender)}</dd><dt>Phone</dt><dd class="mono">${App.esc(st.phone)}</dd><dt>Email</dt><dd>${App.esc(st.email || '—')}</dd>
+    <dt>Joined</dt><dd>${App.date(st.joinDate)}</dd><dt>Address</dt><dd>${App.esc(st.address || '—')}</dd><dt>Class teacher of</dt><dd>${st.classTeacherOf ? st.classTeacherOf.replace('|', '-') : '—'}</dd><dt>Other classes</dt><dd>${extra.map(k => k.replace('|', '-')).join(', ') || '—'}</dd>`);
+
+  let y = S.YEAR, m = S.CUR_MONTH;
+  const LBL = { P: 'Present', L: 'Late', A: 'Absent', V: 'Leave' };
+  function cal() {
+    $('#mLbl').text(`${S.mShort[m]} ${y}`);
+    const c = { P: 0, L: 0, A: 0, V: 0 };
+    $('#cal').html(App.calendar(y, m, x => {
+      const h = S.holidayOn(x), sh = x <= d && !S.isOffDay(x) ? S.staffSheet(x) : null, v = sh && sh.marks[st.id];
+      if (v) c[v]++;
+      return { cls: h ? 'holiday' : S.isWeekend(x) ? 'weekend' : '', title: h ? h.title : '', html: (v ? `<span class="cal-att ${v}">${v === 'V' ? 'Lv' : v}</span>${sh.times && sh.times[st.id] ? `<div class="small text-muted mt-1">${sh.times[st.id]}</div>` : ''}` : '') + (h ? `<span class="cal-tag">${App.esc(h.title)}</span>` : '') };
+    }));
+    const n = c.P + c.L + c.A + c.V;
+    $('#mStat').html(Object.keys(c).map(k => `<span><span class="cal-att ${k} position-static">${k === 'V' ? 'Lv' : k}</span> ${LBL[k]} <b>${c[k]}</b></span>`).join('') + `<span class="ms-auto">Attendance <b>${n ? Math.round((c.P + c.L) / n * 100) : 0}%</b></span>`);
+  }
+  cal();
+  $('#prev').on('click', () => { if (--m < 0) { m = 11; y--; } cal(); });
+  $('#next').on('click', () => { if (y === S.YEAR && m === S.CUR_MONTH) return; if (++m > 11) { m = 0; y++; } cal(); });
+
+  const cur = S.currentSalary(st);
+  $('#salNow').html(cur ? `Current <b>${App.money(cur.amount)}</b> since ${App.date(cur.effective)}` : '');
+  const pays = S.salaryPayments.filter(p => p.staffId === st.id).sort((a, b) => b.month.localeCompare(a.month));
+  $('#salBody').html(pays.map((p, i) => `<tr><td>${S.ymLabel(p.month)}</td><td class="small">${App.date(p.date)} · ${App.esc(p.channel)}</td><td class="amt">${App.money(p.basic)}</td><td class="amt">${p.bonus ? App.money(p.bonus) : '—'}</td><td class="amt">${p.deduction ? App.money(p.deduction) : '—'}</td><td class="amt fw-semi">${App.money(p.net)}</td><td class="text-end"><button class="btn btn-link btn-sm p-0 slip" data-i="${i}">Payslip</button></td></tr>`).join('') || '<tr><td colspan="7" class="text-center text-muted py-3">No salary paid yet</td></tr>');
+  $(document).on('click', '.slip', function () {
+    const p = pays[+$(this).data('i')];
+    $('#slip').html(App.payslip(p, st));
+    bootstrap.Modal.getOrCreateInstance('#slipModal').show();
+  });
+  $('#btnPrint').on('click', () => App.printHtml($('#slip').html(), 'Payslip'));
+
+  $('#pwdForm').on('submit', function (e) {
+    e.preventDefault();
+    if ($('#pw0').val() !== me.password) return App.toast('Current password is wrong', 'error');
+    if ($('#pw1').val().length < 4) return App.toast('New password must be at least 4 characters', 'error');
+    if ($('#pw1').val() !== $('#pw2').val()) return App.toast('Passwords do not match', 'error');
+    me.password = $('#pw1').val(); S.saveUser(me); this.reset(); App.toast('Password updated');
+  });
+});
+</script>
+</body>
+</html>

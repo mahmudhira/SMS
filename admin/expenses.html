@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Expenditure · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="admin" data-page="expenses" data-title="Expenditure" data-crumb="Staff & Accounts">
+<div class="main">
+  <div class="content">
+<div class="page-head">
+      <div><h2>Expenditure</h2><p>Every school expense: salary (posted from Salary Payment), utility bills, tea / snacks, stationery and more.</p></div>
+      <div class="d-flex gap-2"><button class="btn btn-outline-primary" id="btnExport"><i class="bi bi-download me-1"></i>Export</button><a class="btn btn-light" href="reports.html?r=expense"><i class="bi bi-file-earmark-bar-graph me-1"></i>Report</a></div>
+    </div>
+
+    <div class="row g-3 mb-3" id="kpis"></div>
+
+    <div class="row g-3">
+      <div class="col-xl-4">
+        <div class="card" id="formCard"><div class="card-header"><h5 id="fTitle"><i class="bi bi-plus-circle me-1 text-primary"></i>New Expense</h5><button class="btn btn-link btn-sm ms-auto" id="btnCancelEdit" style="display:none">Cancel edit</button></div>
+          <form class="card-body" id="expForm" novalidate>
+            <div class="mb-2 small text-muted">Quick entry</div>
+            <div class="d-flex flex-wrap gap-1 mb-3" id="quick"></div>
+            <div class="row g-3">
+              <div class="col-6"><label class="form-label">Date <span class="req">*</span></label><input type="date" class="form-control" id="eDate" required></div>
+              <div class="col-6"><label class="form-label">Amount (৳) <span class="req">*</span></label><input type="number" class="form-control fw-semi" id="eAmt" min="1" step="1" required placeholder="50"><div class="invalid-feedback">Whole amount above 0</div></div>
+              <div class="col-12"><label class="form-label">Category <span class="req">*</span> <a href="#" class="small ms-1" id="newCat">+ New</a></label><select class="form-select" id="eCat" required></select>
+                <div class="small text-warning-emphasis mt-1" id="salNote" style="display:none"><i class="bi bi-info-circle me-1"></i>Salary is added automatically from <a href="salary.html">Salary Payment</a>.</div></div>
+              <div class="col-12"><label class="form-label">Remarks / Purpose <span class="req">*</span></label><input class="form-control" id="eRemarks" required placeholder="e.g. Cha, Electricity bill – December" list="remarkList"><datalist id="remarkList"></datalist><div class="invalid-feedback">Write what the money was spent on</div></div>
+              <div class="col-6"><label class="form-label">Paid Via</label><select class="form-select" id="eChan"></select></div>
+              <div class="col-6"><label class="form-label">Voucher / Bill No</label><input class="form-control" id="eVoucher" placeholder="Optional"></div>
+            </div>
+            <button class="btn btn-primary w-100 mt-3" id="eSave"><i class="bi bi-check2-circle me-1"></i>Save Expense</button>
+          </form>
+        </div>
+      </div>
+      <div class="col-xl-8">
+        <div class="filter-bar mb-3">
+          <div class="row g-2 align-items-end">
+            <div class="col-6 col-md-3"><label class="form-label">From</label><input type="date" class="form-control" id="fFrom"></div>
+            <div class="col-6 col-md-3"><label class="form-label">To</label><input type="date" class="form-control" id="fTo"></div>
+            <div class="col-6 col-md-3"><label class="form-label">Category</label><select class="form-select" id="fCat"></select></div>
+            <div class="col-6 col-md-3"><label class="form-label">Entry</label><select class="form-select" id="fType"><option value="">All</option><option value="manual">Manual</option><option value="auto">Auto (salary)</option></select></div>
+          </div>
+        </div>
+        <div class="card"><div class="table-responsive">
+          <table class="table table-hover" id="tbl" style="width:100%">
+            <thead><tr><th>Date</th><th>Voucher</th><th>Category</th><th>Remarks</th><th>Via</th><th>Entered By</th><th class="amt">Amount</th><th class="no-export text-end"></th></tr></thead>
+            <tfoot><tr><th colspan="6" class="text-end">Total (filtered)</th><th class="amt" id="fTotal"></th><th></th></tr></tfoot>
+          </table>
+        </div></div>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/hr.js"></script>
+<script src="../assets/js/exam.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS;
+  let editId = null;
+  const fillCats = keep => {
+    $('#eCat').html(App.options(S.expenseCats.map(c => ({ value: c, text: c === 'Salary' ? 'Salary (auto)' : c })))).val(keep || 'Tea / Snacks');
+    $('#fCat').html(App.options(S.expenseCats, { all: 'All' }));
+    $('#eCat option[value="Salary"]').prop('disabled', true);
+  };
+  fillCats();
+  if (App.qs('cat')) $('#fCat').val(App.qs('cat'));
+  $('#eChan').html(App.options(S.expChannels)).val('Cash');
+  $('#eDate').val(S.TODAY_ISO).attr('max', S.TODAY_ISO);
+  $('#fFrom').val(`${S.YEAR}-${S.pad(S.CUR_MONTH + 1)}-01`); $('#fTo').val(S.TODAY_ISO);
+  const quick = [['Tea / Snacks', 50, 'Cha'], ['Tea / Snacks', 150, 'Snacks – staff meeting'], ['Utility Bill', 1500, 'Internet bill'], ['Stationery', 300, 'Chalk & marker'], ['Transport', 200, 'Rickshaw / CNG fare']];
+  $('#quick').html(quick.map((q, i) => `<button type="button" class="btn btn-light btn-xs qk" data-i="${i}">${App.esc(q[2])} · ৳${q[1]}</button>`).join(''));
+  $(document).on('click', '.qk', function () { const q = quick[+$(this).data('i')]; $('#eCat').val(q[0]); $('#eAmt').val(q[1]); $('#eRemarks').val(q[2]).trigger('focus'); });
+  $('#remarkList').html([...new Set(S.expenses().filter(e => !e.auto).map(e => e.remarks))].slice(0, 40).map(r => `<option value="${App.esc(r)}">`).join(''));
+  $('#eAmt').on('keydown', e => { if (['.', ',', '-', 'e', 'E', '+'].includes(e.key)) e.preventDefault(); });
+
+  const list = () => S.expenses().filter(e => e.date >= ($('#fFrom').val() || '0') && e.date <= ($('#fTo').val() || '9') && (!$('#fCat').val() || e.category === $('#fCat').val()) && (!$('#fType').val() || ($('#fType').val() === 'auto') === !!e.auto));
+  const catTone = c => ({ Salary: 'violet', 'Utility Bill': 'info', 'Tea / Snacks': 'warning', Stationery: 'teal', Maintenance: 'danger', Event: 'success' }[c] || 'secondary');
+  function kpis() {
+    const all = S.expenses(), mk = S.ymKey(S.YEAR, S.CUR_MONTH);
+    const today = all.filter(e => e.date === S.TODAY_ISO), month = all.filter(e => e.date.startsWith(mk)), year = all.filter(e => e.date.startsWith(String(S.YEAR)));
+    const k = (ic, c, l, v, sub) => `<div class="col-6 col-xl-3"><div class="card h-100"><div class="card-body kpi"><div class="kpi-icon ${c}"><i class="bi ${ic}"></i></div><div><div class="kpi-label">${l}</div><div class="kpi-value">${v}</div><div class="kpi-sub">${sub}</div></div></div></div></div>`;
+    $('#kpis').html(k('bi-calendar-day', 'ic-amber', "Today's Expense", App.money(S.sum(today, e => e.amount)), `${today.length} entries`) +
+      k('bi-calendar2-month', 'ic-blue', 'This Month', App.money(S.sum(month, e => e.amount)), S.ymLabel(mk)) +
+      k('bi-wallet', 'ic-violet', 'Salary · This Year', App.money(S.sum(year.filter(e => e.category === 'Salary'), e => e.amount)), 'from Salary Payment') +
+      k('bi-journal-minus', 'ic-red', 'Total · This Year', App.money(S.sum(year, e => e.amount)), `${year.length} entries`));
+  }
+  const dt = App.dt('#tbl', {
+    data: list(), order: [[0, 'desc']],
+    columns: [
+      { data: 'date', className: 'text-nowrap', render: (d, t) => t === 'display' ? App.date(d) : d },
+      { data: 'id', className: 'text-nowrap', render: (d, t, e) => `<span class="mono small">${d}</span>${e.voucher ? `<div class="small text-muted">${App.esc(e.voucher)}</div>` : ''}` },
+      { data: 'category', render: d => App.badge(d, catTone(d)) },
+      { data: 'remarks', render: (d, t, e) => App.esc(d) + (e.auto ? ' <span class="badge bs-secondary"><i class="bi bi-lock-fill"></i> Auto</span>' : '') },
+      { data: 'channel' }, { data: 'by', render: d => `<span class="small">${App.esc(d)}</span>` },
+      { data: 'amount', className: 'amt fw-semi', render: (d, t) => t === 'display' ? App.money(d) : d },
+      { data: null, orderable: false, className: 'text-end text-nowrap', render: (d, t, e) => e.auto ? `<a class="btn btn-light btn-xs" href="salary.html?month=${(e.salaryId || '').slice(4, 11)}" title="Open in Salary Payment"><i class="bi bi-box-arrow-up-right"></i></a>${S.isAdmin() && e.salaryId ? ` <button class="btn btn-light btn-xs unpay" data-id="${e.salaryId}" title="Unpay salary (paid by mistake)"><i class="bi bi-arrow-counterclockwise text-danger"></i></button>` : ''}` : `<button class="btn btn-light btn-xs ed" data-id="${e.id}" title="Edit"><i class="bi bi-pencil"></i></button>${S.isAdmin() ? ` <button class="btn btn-light btn-xs del" data-id="${e.id}" title="Void (paid by mistake)"><i class="bi bi-x-octagon text-danger"></i></button>` : ''}` }
+    ],
+    drawCallback() { $('#fTotal').text(App.money(S.sum(this.api().rows({ search: 'applied' }).data().toArray(), e => e.amount))); }
+  });
+  const reload = () => { dt.clear().rows.add(list()).draw(); kpis(); };
+  kpis();
+  $('#fFrom,#fTo,#fCat,#fType').on('change', reload);
+  $('#btnExport').on('click', () => App.exportDT(dt, 'expenditure.xlsx', 'Expenditure'));
+  $('#eCat').on('change', () => $('#salNote').toggle($('#eCat').val() === 'Salary'));
+
+  $('#newCat').on('click', e => {
+    e.preventDefault();
+    Swal.fire({ title: 'New expense category', input: 'text', inputPlaceholder: 'e.g. Internet, Cleaning', showCancelButton: true, confirmButtonColor: '#1E3A8A',
+      inputValidator: v => !v.trim() ? 'Enter a name' : S.expenseCats.some(c => c.toLowerCase() === v.trim().toLowerCase()) ? 'Already exists' : null })
+      .then(r => { if (!r.isConfirmed) return; const c = r.value.trim(); S.saveExpenseCats(S.expenseCats.concat([c])); fillCats(c); App.toast(c + ' added'); });
+  });
+
+  const resetForm = () => { editId = null; $('#expForm')[0].reset(); $('#expForm').removeClass('was-validated'); $('#eDate').val(S.TODAY_ISO); $('#eCat').val('Tea / Snacks'); $('#eChan').val('Cash'); $('#fTitle').html('<i class="bi bi-plus-circle me-1 text-primary"></i>New Expense'); $('#eSave').html('<i class="bi bi-check2-circle me-1"></i>Save Expense'); $('#btnCancelEdit').hide(); };
+  $('#btnCancelEdit').on('click', resetForm);
+  $('#expForm').on('submit', function (e) {
+    e.preventDefault();
+    $(this).addClass('was-validated');
+    const amt = $('#eAmt').val();
+    if (!this.checkValidity() || !/^\d+$/.test(amt) || +amt < 1) return App.toast('Fill date, amount and remarks', 'error');
+    if ($('#eDate').val() > S.TODAY_ISO) return App.toast('Date cannot be in the future', 'error');
+    if ($('#eCat').val() === 'Salary') return App.toast('Pay salary from Salary Payment', 'warning');
+    const o = { date: $('#eDate').val(), category: $('#eCat').val(), amount: +amt, remarks: $('#eRemarks').val().trim(), channel: $('#eChan').val(), voucher: $('#eVoucher').val().trim() };
+    const r = editId ? S.updateExpense(editId, o) : S.addExpense(o);
+    App.toast(editId ? 'Expense updated' : `${App.money(r.amount)} · ${r.category} saved (${r.id})`);
+    resetForm(); reload();
+    App.flash && App.flash($('#tbl tbody tr').first());
+  });
+  $(document).on('click', '.ed', function () {
+    const x = S.findExpense($(this).data('id')); editId = x.id;
+    $('#eDate').val(x.date); $('#eAmt').val(x.amount); $('#eCat').val(x.category); $('#eRemarks').val(x.remarks); $('#eChan').val(x.channel); $('#eVoucher').val(x.voucher);
+    $('#fTitle').html(`<i class="bi bi-pencil-square me-1 text-warning"></i>Edit ${x.id}`); $('#eSave').html('<i class="bi bi-check2-circle me-1"></i>Update Expense'); $('#btnCancelEdit').show();
+    $('#eAmt').trigger('focus');
+  });
+  $(document).on('click', '.del', function () {
+    const x = S.findExpense($(this).data('id'));
+    App.voidDialog('Void expense?', `<div class="alert alert-danger py-2 mb-0">${x.id} · ${App.esc(x.category)} · <b>${App.money(x.amount)}</b><br><small>${App.esc(x.remarks)} · ${App.date(x.date)}</small></div>`, 'Void expense')
+      .then(v => { if (!v) return; S.voidExpense(x.id, v.reason, v.note); if (editId === x.id) resetForm(); reload(); App.toast(x.id + ' voided'); });
+  });
+  $(document).on('click', '.unpay', function () {
+    const p = S.salaryPayments.find(q => q.id === $(this).data('id')), s = p && S.findStaff(p.staffId);
+    if (!p) return;
+    App.voidDialog('Unpay salary?', `<div class="alert alert-danger py-2 mb-0"><b>${App.esc(s.name)}</b> · ${S.ymLabel(p.month)} · <b>${App.money(p.net)}</b><br><small>The salary month shows unpaid again and this expense is removed.</small></div>`, 'Unpay')
+      .then(v => { if (!v) return; S.unpaySalary(p.id, v.reason, v.note); reload(); App.toast('Salary reversed'); });
+  });
+});
+</script>
+</body>
+</html>

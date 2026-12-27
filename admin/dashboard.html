@@ -81,6 +81,8 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <!-- App -->
 <script src="../assets/js/data.js"></script>
+<script src="../assets/js/hr.js"></script>
+<script src="../assets/js/exam.js"></script>
 <script src="../assets/js/app.js"></script>
 <script>
 $(function () {
@@ -105,7 +107,8 @@ $(function () {
     kpi('bi-cash-stack', 'ic-green', "Today's Collection", App.money(S.sum(todayR, r => r.total)), `${todayR.length} receipts`) +
     kpi('bi-calendar2-check', 'ic-teal', 'This Month', App.money(S.sum(monthR, r => r.total)), `${S.months[S.CUR_MONTH]} ${S.YEAR}`) +
     kpi('bi-exclamation-triangle', 'ic-red', 'Total Outstanding', App.money(outstanding), `${100 - App.pct(outstanding, payable)}% collected`) +
-    kpi('bi-person-exclamation', 'ic-amber', 'Students with Due', withDue.length, `${App.pct(withDue.length, S.students.length)}% of students`)
+    kpi('bi-person-exclamation', 'ic-amber', 'Students with Due', withDue.length, `${App.pct(withDue.length, S.students.length)}% of students`) +
+    (S.can('expenses') ? kpi('bi-journal-minus', 'ic-violet', 'Expense · This Month', App.money(S.sum(S.expenses().filter(e => e.date.startsWith(monthKey)), e => e.amount)), `<a href="reports.html?r=income-expense">Income vs expense</a>`) : '')
   );
 
   Chart.defaults.font.family = 'Inter, system-ui, sans-serif';

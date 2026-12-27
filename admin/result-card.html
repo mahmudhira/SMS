@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Result Card · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="admin" data-page="result-card" data-title="Result Card" data-crumb="Exam & Result">
+<div class="main">
+  <div class="content">
+<div class="page-head no-print">
+      <div><h2>Result Card</h2><p>Print a single student's card, or every card of a class / section (one card per page).</p></div>
+      <div class="d-flex gap-2"><a class="btn btn-light" href="results.html"><i class="bi bi-arrow-left me-1"></i>Results</a><button class="btn btn-primary" id="btnPrint"><i class="bi bi-printer me-1"></i>Print</button></div>
+    </div>
+    <div class="card mb-3 no-print">
+      <div class="card-body">
+        <div class="row g-2 align-items-end">
+          <div class="col-sm-6 col-lg-3"><label class="form-label">Exam term</label><select class="form-select" id="fTerm"></select></div>
+          <div class="col-sm-6 col-lg-2"><label class="form-label">Cards for</label><select class="form-select" id="fMode"><option value="stu">One student</option><option value="cls">Whole class</option></select></div>
+          <div class="col-lg-4 m-stu"><label class="form-label">Student</label><select class="form-select" id="fStu"></select></div>
+          <div class="col-sm-6 col-lg-2 m-cls"><label class="form-label">Class</label><select class="form-select" id="fCls"></select></div>
+          <div class="col-sm-6 col-lg-2 m-cls"><label class="form-label">Section</label><select class="form-select" id="fSec"></select></div>
+        </div>
+        <div class="small text-muted mt-2" id="info"></div>
+      </div>
+    </div>
+    <div id="cards"></div>
+  </div>
+</div>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/hr.js"></script>
+<script src="../assets/js/exam.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS;
+  $('#fTerm').html(S.terms.map(t => `<option value="${t.id}">${App.esc(t.name)}</option>`).join('') + '<option value="ALL">All terms (combined)</option>');
+  $('#fCls').html(S.classes.map(c => `<option>${c}</option>`).join(''));
+  $('#fSec').html('<option value="">All sections</option>' + S.sections.map(x => `<option value="${x}">Section ${x}</option>`).join(''));
+  App.studentPicker($('#fStu'), { filter: s => S.isActive(s) && S.sessionOf(s) === S.YEAR });
+
+  const q = k => App.qs(k);
+  $('#fTerm').val(q('term') && (q('term') === 'ALL' || S.findTerm(q('term'))) ? q('term') : (S.terms.filter(t => t.status === 'Closed').pop() || S.terms[0] || {}).id);
+  if (q('sid') && S.findStudent(q('sid'))) { $('#fMode').val('stu'); $('#fStu').val(q('sid')).trigger('change.select2'); }
+  else if (q('cls')) { $('#fMode').val('cls'); $('#fCls').val(q('cls')); $('#fSec').val(q('sec') || ''); }
+  else { $('#fMode').val('stu'); $('#fStu').val(S.findStudent('20260904') ? '20260904' : null).trigger('change.select2'); }
+
+  const gTone = g => g === 'F' ? '#DC2626' : g === 'A+' ? '#15803D' : '#1E3A8A';
+  const remark = (r) => r.status === 'Incomplete' ? 'Result pending' : r.status === 'Failed' ? 'Needs improvement – must work harder' : r.gpa >= 5 ? 'Outstanding' : r.gpa >= 4 ? 'Excellent' : r.gpa >= 3.5 ? 'Very good' : r.gpa >= 3 ? 'Good' : r.gpa >= 2 ? 'Satisfactory' : 'Fair';
+  const head = (title, sub) => `<div class="rc-head"><img src="${App.absUrl(App.logoUrl(true))}" alt="logo" class="rc-logo">
+      <div class="text-center flex-grow-1"><div class="rc-school">${App.esc(S.school.name)}</div><div class="small">${App.esc(S.school.address)} · EIIN ${App.esc(S.school.eiin || '')}</div>
+      <div class="rc-title">${title}</div><div class="fw-semi">${sub}</div></div><div class="rc-logo"></div></div>`;
+  const stuInfo = (s, extra) => `<table class="rc-info"><tr><th>Student name</th><td colspan="3"><b>${App.esc(s.name)}</b></td><th>Student ID</th><td>${s.id}</td></tr>
+      <tr><th>Class</th><td>${App.esc(s.cls)}</td><th>Section</th><td>${s.section}</td><th>Roll</th><td>${s.roll}</td></tr>
+      <tr><th>Guardian</th><td colspan="3">${App.esc(s.guardian || '')}${s.relation ? ' (' + App.esc(s.relation) + ')' : ''}</td><th>Session</th><td>${S.sessionOf(s)}</td></tr>${extra || ''}</table>`;
+  const scale = () => `<table class="rc-scale"><tr><th>Marks %</th>${S.GRADES.map((g, i) => `<td>${i ? g[0] + '–' + (S.GRADES[i - 1][0] - 1) : g[0] + '–100'}</td>`).join('')}</tr>
+      <tr><th>Grade</th>${S.GRADES.map(g => `<td>${g[1]}</td>`).join('')}</tr><tr><th>Point</th>${S.GRADES.map(g => `<td>${g[2]}</td>`).join('')}</tr></table>`;
+  const signs = () => `<div class="rc-sign"><div>Class Teacher</div><div>Guardian</div><div>Head Teacher</div></div>`;
+
+  function termCard(tid, r) {
+    const t = S.findTerm(tid), s = r.s, ct = S.staff.find(x => x.classTeacherOf === `${s.cls}|${s.section}`);
+    return `<div class="result-card">${head('Result Card', `${App.esc(t.name)} · ${S.YEAR}`)}
+      ${stuInfo(s, ct ? `<tr><th>Class teacher</th><td colspan="5">${App.esc(ct.name)}</td></tr>` : '')}
+      <table class="rc-marks"><thead><tr><th style="width:36px">#</th><th class="text-start">Subject</th><th>Full marks</th><th>Pass marks</th><th>Obtained</th><th>Letter grade</th><th>Grade point</th></tr></thead>
+      <tbody>${r.lines.map((l, i) => `<tr><td>${i + 1}</td><td class="text-start">${App.esc(l.name)}</td><td>${l.full}</td><td>${l.pass}</td>
+        <td class="fw-bold" style="${l.grade === 'F' ? 'color:#DC2626' : ''}">${l.obtained === null ? '—' : l.obtained === 'AB' ? 'Absent' : l.obtained}</td><td class="fw-bold" style="color:${gTone(l.grade)}">${l.grade || '—'}</td><td>${l.gp === null ? '—' : l.gp.toFixed(2)}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><th colspan="2" class="text-start">Total</th><th>${r.full}</th><th></th><th>${App.num(r.total)}</th><th colspan="2">${r.pct.toFixed(2)}%</th></tr></tfoot></table>
+      <div class="rc-sum">
+        <div><span>GPA</span><b>${r.gpa === null ? '—' : r.gpa.toFixed(2)}</b></div>
+        <div><span>Letter grade</span><b style="color:${gTone(r.grade)}">${r.grade || '—'}</b></div>
+        <div><span>Result</span><b style="color:${r.status === 'Passed' ? '#15803D' : r.status === 'Failed' ? '#DC2626' : '#B45309'}">${r.status === 'Incomplete' ? 'Pending' : r.status}</b></div>
+        <div><span>Position (class)</span><b>${r.classPos || '—'}</b></div>
+        <div><span>Position (section)</span><b>${r.secPos || '—'}</b></div>
+      </div>
+      <div class="rc-remark"><b>Remarks:</b> ${remark(r)}${r.fails ? ` · Failed in ${r.fails} subject${r.fails > 1 ? 's' : ''}` : ''}</div>
+      ${scale()}${signs()}<div class="rc-foot">Generated ${App.date(S.TODAY_ISO)} · ${App.esc(S.school.name)} · Result Management System</div></div>`;
+  }
+  function allTermsCard(s) {
+    const ts = S.termsOf(s.cls), res = ts.map(t => ({ t, r: S.classResults(t.id, s.cls).find(x => x.s.id === s.id) })).filter(x => x.r);
+    const subs = S.examSubjects(s.cls);
+    return `<div class="result-card">${head('Progress Report', `All exams · ${S.YEAR}`)}${stuInfo(s)}
+      <table class="rc-marks"><thead><tr><th class="text-start" rowspan="2">Subject</th>${res.map(x => `<th colspan="2">${App.esc(x.t.name)}</th>`).join('')}</tr>
+        <tr>${res.map(() => '<th>Marks</th><th>Grade</th>').join('')}</tr></thead>
+      <tbody>${subs.map(sub => `<tr><td class="text-start">${App.esc(sub.name)}</td>${res.map(x => { const l = x.r.lines.find(y => y.code === sub.code); return l ? `<td class="fw-semi">${l.obtained === null ? '—' : l.obtained === 'AB' ? 'AB' : l.obtained}<span class="text-muted small">/${l.full}</span></td><td class="fw-bold" style="color:${gTone(l.grade)}">${l.grade || '—'}</td>` : '<td>—</td><td>—</td>'; }).join('')}</tr>`).join('')}</tbody>
+      <tfoot><tr><th class="text-start">Total</th>${res.map(x => `<th colspan="2">${App.num(x.r.total)} / ${x.r.full}</th>`).join('')}</tr>
+        <tr><th class="text-start">GPA · Grade</th>${res.map(x => `<th colspan="2">${x.r.gpa === null ? 'Pending' : x.r.gpa.toFixed(2) + ' · ' + x.r.grade}</th>`).join('')}</tr>
+        <tr><th class="text-start">Position (class / section)</th>${res.map(x => `<th colspan="2">${x.r.classPos || '—'} / ${x.r.secPos || '—'}</th>`).join('')}</tr></tfoot></table>
+      ${scale()}${signs()}<div class="rc-foot">Generated ${App.date(S.TODAY_ISO)} · ${App.esc(S.school.name)} · Result Management System</div></div>`;
+  }
+
+  function render() {
+    const tid = $('#fTerm').val(), mode = $('#fMode').val();
+    $('.m-stu').toggleClass('d-none', mode !== 'stu'); $('.m-cls').toggleClass('d-none', mode !== 'cls');
+    let html = '', n = 0, pend = 0;
+    if (mode === 'stu') {
+      const s = S.findStudent($('#fStu').val());
+      if (s) {
+        if (tid === 'ALL') { html = allTermsCard(s); n = 1; }
+        else if (!S.termFor(S.findTerm(tid), s.cls)) html = `<div class="alert alert-info">${App.esc(S.findTerm(tid).name)} is not held for ${s.cls}.</div>`;
+        else { const r = S.classResults(tid, s.cls).find(x => x.s.id === s.id); if (r) { html = termCard(tid, r); n = 1; pend = r.pending ? 1 : 0; } else html = '<div class="alert alert-info">This student is not on the active roll of the current session.</div>'; }
+      } else html = '<div class="card"><div class="card-body text-center text-muted py-5"><i class="bi bi-search fs-2 d-block mb-2"></i>Search a student to show the result card.</div></div>';
+    } else {
+      const cls = $('#fCls').val(), sec = $('#fSec').val();
+      if (tid === 'ALL') { const l = S.examRoster(cls).filter(s => !sec || s.section === sec); html = l.map(allTermsCard).join(''); n = l.length; }
+      else if (!S.termFor(S.findTerm(tid), cls)) html = `<div class="alert alert-info">${App.esc(S.findTerm(tid).name)} is not held for ${cls}.</div>`;
+      else { const l = S.classResults(tid, cls, sec).sort((a, b) => a.s.section.localeCompare(b.s.section) || a.s.roll - b.s.roll); html = l.map(r => termCard(tid, r)).join(''); n = l.length; pend = l.filter(r => r.pending).length; }
+      if (!n && !html) html = '<div class="alert alert-info">No active students in this class.</div>';
+    }
+    $('#cards').html(html);
+    $('#info').html(n ? `<i class="bi bi-postcard me-1"></i><b>${n}</b> card${n > 1 ? 's' : ''} ready – each prints on its own A4 page.${pend ? ` <span class="text-warning"><i class="bi bi-exclamation-triangle ms-2 me-1"></i>${pend} with pending marks.</span>` : ''}` : '');
+    $('#btnPrint').prop('disabled', !n);
+    const u = new URLSearchParams({ term: tid }); if (mode === 'stu' && $('#fStu').val()) u.set('sid', $('#fStu').val()); if (mode === 'cls') { u.set('cls', $('#fCls').val()); if ($('#fSec').val()) u.set('sec', $('#fSec').val()); }
+    history.replaceState(null, '', '?' + u);
+  }
+  $('#fTerm, #fMode, #fStu, #fCls, #fSec').on('change', render);
+  $('#btnPrint').on('click', () => window.print());
+  render();
+});
+</script>
+</body>
+</html>

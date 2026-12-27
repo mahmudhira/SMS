@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Class · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="teacher" data-page="students" data-title="My Class" data-crumb="Teacher">
+<main class="content container-xl">
+<div class="page-head">
+    <div><h2>My Class</h2><p>Students of your class, with this month's attendance.</p></div>
+    <div class="d-flex gap-2"><select class="form-select w-auto" id="fCls"></select><button class="btn btn-outline-primary" id="btnExport"><i class="bi bi-download me-1"></i>Export</button></div>
+  </div>
+  <div class="row g-3 mb-3" id="kpis"></div>
+  <div class="card"><div class="table-responsive">
+    <table class="table table-hover align-middle" id="tbl" style="width:100%">
+      <thead><tr><th>Roll</th><th>Student</th><th>Gender</th><th>Guardian</th><th>Phone</th><th>Today</th><th class="amt">This Month</th><th class="no-export"></th></tr></thead>
+    </table>
+  </div></div>
+
+<div class="modal fade" id="sModal" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title" id="smTitle"></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body"><div class="row g-3"><div class="col-md-5" id="smInfo"></div><div class="col-md-7"><div class="fw-semi mb-2" id="smCalLbl"></div><div id="smCal"></div></div></div></div>
+</div></div></div>
+</main>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/hr.js"></script>
+<script src="../assets/js/exam.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS, me = App.me, d = S.TODAY_ISO;
+  const classes = S.teacherClasses(me);
+  const LBL = { P: ['Present', 'success'], A: ['Absent', 'danger'], L: ['Late', 'warning'], V: ['Leave', 'info'] };
+  $('#fCls').html(classes.map(k => `<option value="${k}">${k.replace('|', '-')}</option>`).join('') || '<option value="">No class</option>');
+  const monthDays = S.schoolDays(d.slice(0, 8) + '01', d);
+  const stat = s => { let p = 0, n = 0; monthDays.forEach(x => { const sh = S.studentSheet(x, s.cls, s.section), v = sh && sh.marks[s.id]; if (v) { n++; if (v === 'P' || v === 'L') p++; } }); return { p, n, pct: n ? Math.round(p / n * 100) : null }; };
+  const rows = () => { const k = $('#fCls').val(); return k ? S.classRoster(...k.split('|')).map(s => Object.assign({ st: stat(s) }, s)) : []; };
+  const dt = App.dt('#tbl', {
+    data: rows(), order: [[0, 'asc']], paging: false,
+    columns: [
+      { data: 'roll', className: 'fw-semi' },
+      { data: 'name', render: (x, t, s) => t === 'display' ? App.person(s, s.id) : x },
+      { data: 'gender' }, { data: 'guardian', render: (x, t, s) => `${App.esc(x)} <span class="small text-muted">(${App.esc(s.relation || '')})</span>` }, { data: 'phone', className: 'mono small' },
+      { data: null, render: (x, t, s) => { const sh = S.studentSheet(d, s.cls, s.section), v = sh && sh.marks[s.id]; return S.isOffDay(d) ? '<span class="text-muted small">Off day</span>' : v ? App.badge(LBL[v][0], LBL[v][1]) : '<span class="text-muted small">not taken</span>'; } },
+      { data: null, className: 'amt', render: (x, t, s) => t === 'display' ? (s.st.pct == null ? '—' : `<b class="${s.st.pct < 75 ? 'text-danger' : 'text-success'}">${s.st.pct}%</b><div class="small text-muted">${s.st.p}/${s.st.n} days</div>`) : (s.st.pct || 0) },
+      { data: null, orderable: false, className: 'text-end', render: (x, t, s) => `<button class="btn btn-light btn-xs view" data-id="${s.id}"><i class="bi bi-eye"></i> View</button>` }
+    ]
+  });
+  function kpis(list) {
+    const low = list.filter(s => s.st.pct != null && s.st.pct < 75).length, avg = list.filter(s => s.st.pct != null);
+    const k = (ic, c, l, v) => `<div class="col-6 col-xl-3"><div class="card h-100"><div class="card-body kpi"><div class="kpi-icon ${c}"><i class="bi ${ic}"></i></div><div><div class="kpi-label">${l}</div><div class="kpi-value">${v}</div></div></div></div></div>`;
+    $('#kpis').html(k('bi-people', 'ic-blue', 'Students', list.length) + k('bi-gender-male', 'ic-teal', 'Boys / Girls', `${list.filter(s => s.gender === 'Male').length} / ${list.filter(s => s.gender === 'Female').length}`) + k('bi-check-circle', 'ic-green', 'Avg attendance', (avg.length ? Math.round(S.sum(avg, s => s.st.pct) / avg.length) : 0) + '%') + k('bi-exclamation-triangle', 'ic-red', 'Below 75%', low));
+  }
+  const reload = () => { const r = rows(); dt.clear().rows.add(r).draw(); kpis(r); };
+  kpis(rows());
+  $('#fCls').on('change', reload);
+  $('#btnExport').on('click', () => App.exportDT(dt, 'my_class.xlsx', 'My Class'));
+  $(document).on('click', '.view', function () {
+    const s = S.findStudent($(this).data('id')), [y, m] = d.split('-').map(Number);
+    $('#smTitle').text(`${s.name} · Roll ${s.roll}`);
+    $('#smInfo').html(`<div class="text-center mb-3">${App.avatar(s.name, 72, s.photo)}</div><dl class="info-list small">
+      <dt>Student ID</dt><dd class="mono">${s.id}</dd><dt>Class</dt><dd>${App.classLabel(s)}</dd><dt>Date of birth</dt><dd>${App.date(s.dob) || '—'}</dd><dt>Blood group</dt><dd>${App.esc(s.blood || '—')}</dd>
+      <dt>Guardian</dt><dd>${App.esc(s.guardian)} (${App.esc(s.relation || '')})</dd><dt>Phone</dt><dd class="mono">${App.esc(s.phone)}</dd><dt>Address</dt><dd>${App.esc(s.address || '—')}</dd></dl>`);
+    $('#smCalLbl').text(`Attendance · ${S.months[m - 1]} ${y}`);
+    $('#smCal').html(App.calendar(y, m - 1, x => { const h = S.holidayOn(x), sh = x <= d && !S.isOffDay(x) ? S.studentSheet(x, s.cls, s.section) : null, v = sh && sh.marks[s.id]; return { cls: h ? 'holiday' : S.isWeekend(x) ? 'weekend' : '', html: v ? `<span class="cal-att ${v}">${v === 'V' ? 'Lv' : v}</span>` : '' }; }));
+    bootstrap.Modal.getOrCreateInstance('#sModal').show();
+  });
+});
+</script>
+</body>
+</html>

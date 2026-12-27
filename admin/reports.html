@@ -18,7 +18,7 @@
   // pick the active report before the layout renders the sidebar
   (function () {
     const r = new URLSearchParams(location.search).get('r') || 'due';
-    const titles = { due: 'Due List', outstanding: 'Total Outstanding', students: 'Student List', 'coll-student': 'Collection · Student-wise', 'coll-class': 'Collection · Class-wise', channel: 'Channel-wise Summary', promotion: 'Promotion Report', waiver: 'Waiver Report' };
+    const titles = { due: 'Due List', outstanding: 'Total Outstanding', students: 'Student List', 'coll-student': 'Collection · Student-wise', 'coll-class': 'Collection · Class-wise', channel: 'Channel-wise Summary', promotion: 'Promotion Report', waiver: 'Waiver Report', expense: 'Expenditure Report', salary: 'Salary Report', 'income-expense': 'Income vs Expense', 'att-student': 'Student Attendance Report', 'att-staff': 'Staff Attendance Report', void: 'Void / Reversal Log' };
     document.body.dataset.page = 'report-' + r;
     document.body.dataset.title = titles[r] || 'Report';
   })();
@@ -35,8 +35,7 @@
     </div>
 
     <div class="print-only mb-3">
-      <h4 class="mb-0" id="pSchool"></h4>
-      <div class="small" id="pMeta"></div>
+      <div class="d-flex align-items-center gap-3"><span id="pLogo"></span><div><h4 class="mb-0" id="pSchool"></h4><div class="small" id="pMeta"></div></div></div>
       <hr>
     </div>
 
@@ -57,6 +56,8 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <!-- App -->
 <script src="../assets/js/data.js"></script>
+<script src="../assets/js/hr.js"></script>
+<script src="../assets/js/exam.js"></script>
 <script src="../assets/js/app.js"></script>
 <script>
 $(function () {
@@ -84,6 +85,12 @@ $(function () {
     stu: () => `<div class="col-md-4"><label class="form-label">Student</label><select id="fStu"></select></div>`,
     reason: () => col(2, 'Waiver Reason', `<select class="form-select" id="fReason">${App.options(S.waiveReasons, { all: 'All Reasons' })}</select>`),
     view: () => col(2, 'View', `<select class="form-select" id="fView"><option value="receipt">Receipt-wise</option><option value="student">Student-wise summary</option></select>`),
+    expCat: () => col(2, 'Category', `<select class="form-select" id="fECat">${App.options(S.expenseCats, { all: 'All Categories' })}</select>`),
+    desig: () => col(2, 'Designation', `<select class="form-select" id="fDesig">${App.options(S.designations, { all: 'All' })}</select>`),
+    attView: () => col(2, 'View', `<select class="form-select" id="fAView"><option value="person">Person-wise</option><option value="date">Date-wise</option></select>`),
+    minPct: () => col(2, 'Attendance below %', `<input type="number" class="form-control" id="fPct" value="100" min="0" max="100">`),
+    payStatus: () => col(2, 'Status', `<select class="form-select" id="fPStat"><option value="">All (incl. void)</option><option value="paid">Paid only</option><option value="void">Void only</option></select>`),
+    voidType: () => col(2, 'Type', `<select class="form-select" id="fVType"><option value="">All</option><option>Fee receipt</option><option>Salary</option><option>Expense</option></select>`),
     apply: () => `<div class="col-6 col-md-auto d-grid"><button class="btn btn-primary" id="fApply"><i class="bi bi-funnel me-1"></i>Apply</button></div>`
   };
   const v = id => $('#' + id).val();
@@ -159,22 +166,27 @@ $(function () {
     },
     'coll-student': {
       desc: 'Every payment received, per receipt or summarised per student.',
-      filters: ['dFrom', 'dTo', 'cls', 'chan', 'view', 'stu', 'apply'],
+      filters: ['dFrom', 'dTo', 'cls', 'chan', 'payStatus', 'view', 'stu', 'apply'],
       init: () => { App.studentPicker($('#fStu'), { placeholder: 'All students' }); if (App.qs('sid')) { $('#fStu').val(App.qs('sid')).trigger('change'); } },
       run() {
         const sid = v('fStu');
-        const list = S.receipts.filter(r => { const s = S.findStudent(r.sid); return r.total > 0 && inDate(r) && (!sid || r.sid === sid) && (!v('fCls') || s.cls === v('fCls')) && (!v('fChan') || r.channel === v('fChan')); });
-        const total = S.sum(list, r => r.total), studs = new Set(list.map(r => r.sid));
-        $('#summary').html(kpi('bi-receipt', 'ic-blue', 'Receipts', list.length) + kpi('bi-cash-stack', 'ic-green', 'Total collected', App.money(total)) + kpi('bi-people', 'ic-teal', 'Students paid', studs.size) + kpi('bi-calculator', 'ic-amber', 'Average receipt', App.money(list.length ? total / list.length : 0)));
+        const match = r => { const s = S.findStudent(r.sid); return r.total > 0 && inDate(r) && (!sid || r.sid === sid) && (!v('fCls') || s.cls === v('fCls')) && (!v('fChan') || r.channel === v('fChan')); };
+        const list = v('fPStat') === 'void' ? [] : S.receipts.filter(match);
+        const voids = v('fPStat') === 'paid' ? [] : S.voidedReceipts().filter(match);
+        const total = S.sum(list, r => r.total), studs = new Set(list.map(r => r.sid)), vTotal = S.sum(voids, r => r.total);
+        $('#summary').html(kpi('bi-receipt', 'ic-blue', 'Receipts', list.length) + kpi('bi-cash-stack', 'ic-green', 'Total collected', App.money(total)) + kpi('bi-people', 'ic-teal', 'Students paid', studs.size) + kpi('bi-x-octagon', 'ic-red', 'Voided (not counted)', voids.length, App.money(vTotal) + ' reversed') + kpi('bi-calculator', 'ic-amber', 'Average receipt', App.money(list.length ? total / list.length : 0)));
         if (v('fView') === 'student') {
-          const g = {}; list.forEach(r => { (g[r.sid] = g[r.sid] || []).push(r); });
-          table([{ t: 'ID' }, { t: 'Student' }, { t: 'Class' }, { t: 'Receipts' }, { t: 'Last Payment' }, { t: 'Total Paid', cls: 'amt' }, { t: 'Current Due', cls: 'amt' }],
-            Object.keys(g).map(id => { const s = S.findStudent(id), rs = g[id]; return [`<span class="mono">${id}</span>`, { d: App.person(s), s: s.name }, App.classLabel(s), rs.length, { d: App.date(rs[rs.length - 1].date), s: rs[rs.length - 1].date }, money(S.sum(rs, r => r.total)), { d: `<span class="${L[id].due ? 'text-danger' : 'text-success'}">${App.money(L[id].due)}</span>`, s: L[id].due }]; }),
-            ['', '', '', list.length, '', App.money(total), '']);
+          const g = {}; list.forEach(r => { (g[r.sid] = g[r.sid] || { p: [], v: [] }).p.push(r); }); voids.forEach(r => { (g[r.sid] = g[r.sid] || { p: [], v: [] }).v.push(r); });
+          table([{ t: 'ID' }, { t: 'Student' }, { t: 'Class' }, { t: 'Receipts' }, { t: 'Last Payment' }, { t: 'Voided' }, { t: 'Total Paid', cls: 'amt' }, { t: 'Current Due', cls: 'amt' }],
+            Object.keys(g).map(id => { const s = S.findStudent(id), rs = g[id].p, vs = g[id].v, last = rs[rs.length - 1]; return [`<span class="mono">${id}</span>`, { d: App.person(s), s: s.name }, App.classLabel(s), rs.length, { d: last ? App.date(last.date) : '—', s: last ? last.date : '' }, { d: vs.length ? `<span class="badge bs-danger">${vs.length} void</span> <span class="small text-muted text-decoration-line-through">${App.money(S.sum(vs, r => r.total))}</span>` : '—', s: vs.length }, money(S.sum(rs, r => r.total)), { d: `<span class="${L[id].due ? 'text-danger' : 'text-success'}">${App.money(L[id].due)}</span>`, s: L[id].due }]; }),
+            ['', '', '', list.length, '', voids.length + ' void', App.money(total), '']);
         } else {
-          table([{ t: 'Date' }, { t: 'Receipt No' }, { t: 'ID' }, { t: 'Student' }, { t: 'Class' }, { t: 'Components' }, { t: 'Channel' }, { t: 'Collected By' }, { t: 'Amount', cls: 'amt' }, { t: '', noexp: true }],
-            list.slice().reverse().map(r => { const s = S.findStudent(r.sid); return [{ d: App.dateTime(r.date), s: r.date }, `<span class="mono">${r.no}</span>`, `<span class="mono">${s.id}</span>`, App.esc(s.name), App.classLabel(s), [...new Set(r.items.map(i => i.name))].map(App.esc).join(', '), App.channelBadge(r.channel), r.by, { d: `<b>${App.money(r.total)}</b>`, s: r.total }, `<a class="btn btn-light btn-xs" target="_blank" href="../receipt.html?no=${r.no}"><i class="bi bi-printer"></i></a>`]; }),
-            ['', '', '', '', '', '', '', 'Total', App.money(total), '']);
+          const all = list.concat(voids).sort((a, b) => b.date.localeCompare(a.date));
+          table([{ t: 'Date' }, { t: 'Receipt No' }, { t: 'ID' }, { t: 'Student' }, { t: 'Class' }, { t: 'Components' }, { t: 'Channel' }, { t: 'Collected By' }, { t: 'Status' }, { t: 'Amount', cls: 'amt' }, { t: '', noexp: true }],
+            all.map(r => { const s = S.findStudent(r.sid), vd = S.receiptVoid(r.no); return [{ d: App.dateTime(r.date), s: r.date }, `<span class="mono">${r.no}</span>`, `<span class="mono">${s.id}</span>`, App.esc(s.name), App.classLabel(s), [...new Set(r.items.map(i => i.name))].map(App.esc).join(', '), App.channelBadge(r.channel), r.by,
+              vd ? { d: App.voidBadge(vd) + `<div class="small text-muted">${App.esc(vd.reason)} · ${App.esc(vd.by)}</div>`, s: 'Void' } : { d: App.statusBadge('Paid'), s: 'Paid' },
+              vd ? { d: `<span class="text-decoration-line-through text-muted">${App.money(r.total)}</span>`, s: 0 } : { d: `<b>${App.money(r.total)}</b>`, s: r.total }, `<a class="btn btn-light btn-xs" target="_blank" href="../receipt.html?no=${r.no}"><i class="bi bi-printer"></i></a>`]; }),
+            ['', '', '', '', '', '', '', '', 'Total (paid)', App.money(total), ''], { createdRow: (row, d) => { if (d[8] && d[8].s === 'Void') row.classList.add('row-voided'); } });
         }
       }
     },
@@ -183,20 +195,22 @@ $(function () {
       filters: ['dFrom', 'dTo', 'chan', 'apply'],
       run() {
         const list = S.receipts.filter(r => r.total > 0 && inDate(r) && (!v('fChan') || r.channel === v('fChan')));
+        const vlist = S.voidedReceipts().filter(r => r.total > 0 && inDate(r) && (!v('fChan') || r.channel === v('fChan')));
         const rows = S.classes.map(c => {
           const st = S.students.filter(s => s.cls === c), ids = new Set(st.map(s => s.id));
           const rs = list.filter(r => ids.has(r.sid));
           const coll = S.sum(rs, r => r.total), pay = S.sum(st, s => L[s.id].payable), due = S.sum(st, s => L[s.id].due);
-          return { c, n: st.length, rc: rs.length, coll, cash: S.sum(rs.filter(r => r.channel === 'Cash'), r => r.total), pay, due };
+          const vs = vlist.filter(r => ids.has(r.sid));
+          return { c, n: st.length, rc: rs.length, vn: vs.length, vamt: S.sum(vs, r => r.total), coll, cash: S.sum(rs.filter(r => r.channel === 'Cash'), r => r.total), pay, due };
         });
         const tot = k => S.sum(rows, r => r[k]);
         $('#summary').html(kpi('bi-building', 'ic-blue', 'Classes', rows.length) + kpi('bi-cash-stack', 'ic-green', 'Collected in period', App.money(tot('coll'))) + kpi('bi-cash-coin', 'ic-teal', 'Cash', App.money(tot('cash'))) + kpi('bi-phone', 'ic-violet', 'Digital / Bank', App.money(tot('coll') - tot('cash'))));
         killCharts();
         $('#extra').html('<div class="card mb-3"><div class="card-header"><h5>Collected per class</h5></div><div class="card-body"><canvas id="cCls" height="80"></canvas></div></div>');
         chart('cCls', { type: 'bar', data: { labels: rows.map(r => r.c), datasets: [{ label: 'Collected', data: rows.map(r => r.coll), backgroundColor: '#1E3A8A', borderRadius: 5, maxBarThickness: 30 }] }, options: { plugins: { legend: { display: false } }, scales: { x: { grid: { display: false } }, y: { ticks: { callback: v => '৳' + v / 1000 + 'k' } } } } });
-        table([{ t: 'Class' }, { t: 'Students' }, { t: 'Receipts' }, { t: 'Cash', cls: 'amt' }, { t: 'Digital / Bank', cls: 'amt' }, { t: 'Collected', cls: 'amt' }, { t: 'Year Payable', cls: 'amt' }, { t: 'Current Due', cls: 'amt' }, { t: 'Collection %' }],
-          rows.map(r => [App.esc(r.c), r.n, r.rc, money(r.cash), money(r.coll - r.cash), { d: `<b>${App.money(r.coll)}</b>`, s: r.coll }, money(r.pay), { d: `<span class="text-danger">${App.money(r.due)}</span>`, s: r.due }, { d: App.pct(r.pay - r.due, r.pay) + '%', s: App.pct(r.pay - r.due, r.pay) }]),
-          ['Total', tot('n'), tot('rc'), App.money(tot('cash')), App.money(tot('coll') - tot('cash')), App.money(tot('coll')), App.money(tot('pay')), App.money(tot('due')), App.pct(tot('pay') - tot('due'), tot('pay')) + '%'], { paging: false });
+        table([{ t: 'Class' }, { t: 'Students' }, { t: 'Receipts' }, { t: 'Cash', cls: 'amt' }, { t: 'Digital / Bank', cls: 'amt' }, { t: 'Collected', cls: 'amt' }, { t: 'Voided', cls: 'amt' }, { t: 'Year Payable', cls: 'amt' }, { t: 'Current Due', cls: 'amt' }, { t: 'Collection %' }],
+          rows.map(r => [App.esc(r.c), r.n, r.rc, money(r.cash), money(r.coll - r.cash), { d: `<b>${App.money(r.coll)}</b>`, s: r.coll }, { d: r.vn ? `<span class="text-danger text-decoration-line-through">${App.money(r.vamt)}</span> <span class="badge bs-danger">${r.vn} void</span>` : '—', s: r.vamt }, money(r.pay), { d: `<span class="text-danger">${App.money(r.due)}</span>`, s: r.due }, { d: App.pct(r.pay - r.due, r.pay) + '%', s: App.pct(r.pay - r.due, r.pay) }]),
+          ['Total', tot('n'), tot('rc'), App.money(tot('cash')), App.money(tot('coll') - tot('cash')), App.money(tot('coll')), tot('vn') ? App.money(tot('vamt')) + ' void' : '—', App.money(tot('pay')), App.money(tot('due')), App.pct(tot('pay') - tot('due'), tot('pay')) + '%'], { paging: false });
       }
     },
     channel: {
@@ -211,11 +225,13 @@ $(function () {
         $('#extra').html('<div class="card mb-3"><div class="card-header"><h5>Channel share</h5></div><div class="card-body"><canvas id="cCh" height="70"></canvas></div></div>');
         chart('cCh', { type: 'bar', data: { labels: S.channels.map(c => c.id), datasets: [{ data: S.channels.map(c => S.sum(list.filter(r => r.channel === c.id), r => r.total)), backgroundColor: S.channels.map(c => c.color), borderRadius: 6, maxBarThickness: 48 }] }, options: { indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { ticks: { callback: v => '৳' + v / 1000 + 'k' } } } } });
         const days = {}; list.forEach(r => { const d = r.date.slice(0, 10); days[d] = days[d] || {}; days[d][r.channel] = (days[d][r.channel] || 0) + r.total; });
+        const vd = {}; S.voidedReceipts().filter(r => r.total > 0 && inDate(r) && (!v('fCls') || S.findStudent(r.sid).cls === v('fCls'))).forEach(r => { const d = r.date.slice(0, 10); (vd[d] = vd[d] || []).push(r); days[d] = days[d] || {}; });
         const keys = Object.keys(days).sort().reverse();
         const chTot = c => S.sum(list.filter(r => r.channel === c), r => r.total);
-        table([{ t: 'Date' }].concat(S.channels.map(c => ({ t: c.id, cls: 'amt' }))).concat([{ t: 'Total', cls: 'amt' }]),
-          keys.map(d => [{ d: App.date(d), s: d }].concat(S.channels.map(c => money(days[d][c.id] || 0))).concat([{ d: `<b>${App.money(S.sum(Object.values(days[d])))}</b>`, s: S.sum(Object.values(days[d])) }])),
-          ['Total'].concat(S.channels.map(c => App.money(chTot(c.id)))).concat([App.money(tot)]));
+        const vTot = S.sum([].concat(...Object.values(vd)), r => r.total);
+        table([{ t: 'Date' }].concat(S.channels.map(c => ({ t: c.id, cls: 'amt' }))).concat([{ t: 'Total', cls: 'amt' }, { t: 'Voided (not counted)', cls: 'amt' }]),
+          keys.map(d => [{ d: App.date(d), s: d }].concat(S.channels.map(c => money(days[d][c.id] || 0))).concat([{ d: `<b>${App.money(S.sum(Object.values(days[d])))}</b>`, s: S.sum(Object.values(days[d])) }, vd[d] ? { d: `<span class="text-danger text-decoration-line-through">${App.money(S.sum(vd[d], r => r.total))}</span><div class="small">${vd[d].map(r => `<span class="badge bs-danger" title="${App.esc(S.receiptVoid(r.no).reason)}">${r.no.slice(-5)} · ${r.channel}</span>`).join(' ')}</div>`, s: S.sum(vd[d], r => r.total) } : { d: '—', s: 0 }])),
+          ['Total'].concat(S.channels.map(c => App.money(chTot(c.id)))).concat([App.money(tot), vTot ? App.money(vTot) + ' void' : '—']));
       }
     },
     waiver: {
@@ -247,9 +263,136 @@ $(function () {
           rows.map(r => [App.esc(r.c), App.esc(S.nextClass(r.c)), r.n, `<span class="text-success fw-semi">${r.el}</span>`, `<span class="text-danger fw-semi">${r.bl}</span>`, money(r.bd), r.pr, `<a class="btn btn-light btn-xs" href="promotion.html?class=${encodeURIComponent(r.c)}">Open</a>`]),
           ['Total', '', t('n'), t('el'), t('bl'), App.money(t('bd')), t('pr'), ''], { paging: false });
       }
+    },
+    expense: {
+      desc: 'All expenditure (salary, utility bills, tea / snacks and more) for a period, by category.',
+      filters: ['dFrom', 'dTo', 'expCat', 'apply'],
+      run() {
+        const list = S.expenses().filter(e => inDate(e) && (!v('fECat') || e.category === v('fECat'))).sort((a, b) => a.date.localeCompare(b.date));
+        // voided expenses / unpaid salaries, shown with status Void but not counted
+        const voids = S.voidLog.filter(x => (x.type === 'Expense' || x.type === 'Salary') && x.date >= (v('fDFrom') || '0') && x.date <= (v('fDTo') || '9')).map(x => ({ id: x.ref, date: x.date, category: x.type === 'Salary' ? 'Salary' : x.party, remarks: x.type === 'Salary' ? x.detail + ' – ' + x.party : x.detail, channel: '', by: '', amount: x.amount, v: x })).filter(e => !v('fECat') || e.category === v('fECat'));
+        const total = S.sum(list, e => e.amount), sal = S.sum(list.filter(e => e.category === 'Salary'), e => e.amount);
+        const days = new Set(list.map(e => e.date)).size;
+        $('#summary').html(kpi('bi-journal-minus', 'ic-red', 'Total expense', App.money(total), list.length + ' entries') + kpi('bi-wallet', 'ic-violet', 'Salary', App.money(sal), App.pct(sal, total) + '% of total') + kpi('bi-receipt', 'ic-amber', 'Other expense', App.money(total - sal)) + kpi('bi-calendar3', 'ic-blue', 'Avg per day', App.money(days ? total / days : 0), days + ' days with expense'));
+        killCharts();
+        const cats = {}; list.forEach(e => { cats[e.category] = (cats[e.category] || 0) + e.amount; });
+        const ck = Object.keys(cats).sort((a, b) => cats[b] - cats[a]);
+        $('#extra').html(`<div class="row g-3 mb-3"><div class="col-lg-5"><div class="card h-100"><div class="card-header"><h5>By category</h5></div><div class="card-body"><canvas id="c1" height="220"></canvas></div></div></div>
+          <div class="col-lg-7"><div class="card h-100"><div class="card-header"><h5>Category summary</h5></div><div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>Category</th><th class="amt">Entries</th><th class="amt">Amount</th><th class="amt">Share</th></tr></thead><tbody>${ck.map(c => `<tr><td>${App.esc(c)}</td><td class="amt">${list.filter(e => e.category === c).length}</td><td class="amt fw-semi">${App.money(cats[c])}</td><td class="amt">${App.pct(cats[c], total)}%</td></tr>`).join('')}</tbody><tfoot><tr><th>Total</th><th class="amt">${list.length}</th><th class="amt">${App.money(total)}</th><th></th></tr></tfoot></table></div></div></div></div>`);
+        if (ck.length) chart('c1', { type: 'doughnut', data: { labels: ck, datasets: [{ data: ck.map(c => cats[c]), backgroundColor: ['#7C3AED', '#2563EB', '#F59E0B', '#0D9488', '#DC2626', '#16A34A', '#64748B', '#DB2777', '#0EA5E9'] }] }, options: { plugins: { legend: { position: 'right' } }, cutout: '60%' } });
+        const rows = list.concat(voids).sort((a, b) => a.date.localeCompare(b.date));
+        table([{ t: 'Date' }, { t: 'Voucher' }, { t: 'Category' }, { t: 'Remarks' }, { t: 'Via' }, { t: 'Entered By' }, { t: 'Status' }, { t: 'Amount', cls: 'amt' }],
+          rows.map(e => [{ d: App.date(e.date), s: e.date }, `<span class="mono small">${e.id}</span>`, App.esc(e.category), App.esc(e.remarks), App.esc(e.channel), App.esc(e.by),
+            e.v ? { d: `<span class="badge bs-danger" title="${App.esc(e.v.reason + (e.v.note ? ' – ' + e.v.note : ''))}"><i class="bi bi-x-octagon me-1"></i>${e.v.type === 'Salary' ? 'Unpaid (reversed)' : 'Void'}</span><div class="small text-muted">${App.esc(e.v.reason)} · ${App.esc(e.v.by)}</div>`, s: 'Void' } : { d: App.statusBadge('Paid'), s: 'Paid' },
+            e.v ? { d: `<span class="text-decoration-line-through text-muted">${App.money(e.amount)}</span>`, s: 0 } : money(e.amount)]),
+          ['', '', '', '', '', '', 'Total (paid)', App.money(total)], { createdRow: (row, d) => { if (d[6] && d[6].s === 'Void') row.classList.add('row-voided'); } });
+        if (voids.length) $('#summary').append(kpi('bi-x-octagon', 'ic-red', 'Voided / reversed', voids.length, App.money(S.sum(voids, e => e.amount)) + ' not counted'));
+      }
+    },
+    salary: {
+      desc: 'Salary paid per staff for a range of months, with bonus, deduction and unpaid months.',
+      filters: ['mFrom', 'mTo', 'desig', 'apply'],
+      init: () => { $('#fMFrom').val(0); $('#fMTo').val(S.CUR_MONTH); },
+      run() {
+        const a = +v('fMFrom'), b = +v('fMTo'), keys = []; for (let m = a; m <= b; m++) keys.push(S.ymKey(S.YEAR, m));
+        const list = S.staff.filter(s => !v('fDesig') || s.designation === v('fDesig')).map(s => {
+          const due = keys.filter(k => s.joinDate <= S.monthEnd(k) && (s.status === 'Active' || S.salaryPaid(s.id, k)) && S.salaryForMonth(s, k));
+          const pays = due.map(k => S.salaryPaid(s.id, k)).filter(Boolean);
+          const unpaid = due.filter(k => !S.salaryPaid(s.id, k));
+          const rev = S.voidLog.filter(x => x.type === 'Salary' && x.party.indexOf('(' + s.id + ')') >= 0 && keys.some(k => x.detail === 'Salary ' + S.ymLabel(k)));
+          return { s, pays, unpaid, rev, basic: S.sum(pays, p => p.basic), bonus: S.sum(pays, p => p.bonus), ded: S.sum(pays, p => p.deduction), net: S.sum(pays, p => p.net), owed: S.sum(unpaid, k => S.salaryForMonth(s, k).amount) };
+        }).filter(x => x.pays.length || x.unpaid.length);
+        const T = f => S.sum(list, f);
+        $('#summary').html(kpi('bi-people', 'ic-blue', 'Staff', list.length) + kpi('bi-wallet', 'ic-green', 'Net paid', App.money(T(x => x.net)), `basic ${App.money(T(x => x.basic))}`) + kpi('bi-gift', 'ic-violet', 'Bonus', App.money(T(x => x.bonus)), `deduction ${App.money(T(x => x.ded))}`) + kpi('bi-hourglass-split', 'ic-red', 'Unpaid', App.money(T(x => x.owed)), T(x => x.unpaid.length) + ' staff-months'));
+        killCharts();
+        table([{ t: 'ID' }, { t: 'Staff' }, { t: 'Designation' }, { t: 'Current Salary', cls: 'amt' }, { t: 'Months Paid' }, { t: 'Basic', cls: 'amt' }, { t: 'Bonus', cls: 'amt' }, { t: 'Deduction', cls: 'amt' }, { t: 'Net Paid', cls: 'amt' }, { t: 'Unpaid Months' }, { t: 'Reversed (void)' }, { t: 'Unpaid', cls: 'amt' }],
+          list.map(x => [`<span class="mono">${x.s.id}</span>`, { d: App.person(x.s, x.s.phone), s: x.s.name }, App.esc(x.s.designation), money((S.currentSalary(x.s) || {}).amount || 0), x.pays.length, money(x.basic), money(x.bonus), money(x.ded), { d: `<b>${App.money(x.net)}</b>`, s: x.net }, x.unpaid.map(k => S.mShort[+k.slice(5) - 1]).join(', ') || '—', { d: x.rev.length ? x.rev.map(r => `<span class="badge bs-danger" title="${App.esc(r.reason + ' · ' + r.by + ' · ' + App.dateTime(r.at))}">${App.esc(r.detail.replace('Salary ', ''))} · ${App.money(r.amount)}</span>`).join(' ') : '—', s: x.rev.length }, { d: x.owed ? `<span class="text-danger fw-semi">${App.money(x.owed)}</span>` : '—', s: x.owed }]),
+          ['', '', '', '', T(x => x.pays.length), App.money(T(x => x.basic)), App.money(T(x => x.bonus)), App.money(T(x => x.ded)), App.money(T(x => x.net)), '', T(x => x.rev.length) ? T(x => x.rev.length) + ' reversed' : '—', App.money(T(x => x.owed))]);
+      }
+    },
+    'income-expense': {
+      desc: 'Month-wise fee collection against expenditure, and the surplus or deficit.',
+      filters: ['mFrom', 'mTo', 'apply'],
+      init: () => { $('#fMFrom').val(0); $('#fMTo').val(S.CUR_MONTH); },
+      run() {
+        const a = +v('fMFrom'), b = +v('fMTo'), exp = S.expenses(), rc = S.receipts.filter(r => r.total > 0), rows = [];
+        for (let m = a; m <= b; m++) {
+          const k = S.ymKey(S.YEAR, m), inc = S.sum(rc.filter(r => r.date.startsWith(k)), r => r.total), ex = exp.filter(e => e.date.startsWith(k));
+          const sal = S.sum(ex.filter(e => e.category === 'Salary'), e => e.amount), oth = S.sum(ex, e => e.amount) - sal;
+          rows.push({ k, m, inc, sal, oth, exp: sal + oth, net: inc - sal - oth });
+        }
+        const T = f => S.sum(rows, f);
+        $('#summary').html(kpi('bi-cash-stack', 'ic-green', 'Fee income', App.money(T(r => r.inc))) + kpi('bi-journal-minus', 'ic-red', 'Expenditure', App.money(T(r => r.exp)), `salary ${App.money(T(r => r.sal))}`) + kpi(T(r => r.net) >= 0 ? 'bi-graph-up-arrow' : 'bi-graph-down-arrow', T(r => r.net) >= 0 ? 'ic-teal' : 'ic-red', T(r => r.net) >= 0 ? 'Surplus' : 'Deficit', App.money(Math.abs(T(r => r.net)))) + kpi('bi-percent', 'ic-blue', 'Expense ratio', App.pct(T(r => r.exp), T(r => r.inc)) + '%', 'of income'));
+        killCharts();
+        $('#extra').html('<div class="card mb-3"><div class="card-header"><h5>Income vs expense</h5></div><div class="card-body"><canvas id="c1" height="90"></canvas></div></div>');
+        chart('c1', { type: 'bar', data: { labels: rows.map(r => S.mShort[r.m]), datasets: [{ label: 'Fee income', data: rows.map(r => r.inc), backgroundColor: '#16A34A' }, { label: 'Salary', data: rows.map(r => r.sal), backgroundColor: '#7C3AED', stack: 'e' }, { label: 'Other expense', data: rows.map(r => r.oth), backgroundColor: '#F59E0B', stack: 'e' }] }, options: { scales: { y: { ticks: { callback: x => '৳' + (x / 1000) + 'k' } } } } });
+        table([{ t: 'Month' }, { t: 'Fee Income', cls: 'amt' }, { t: 'Salary', cls: 'amt' }, { t: 'Other Expense', cls: 'amt' }, { t: 'Total Expense', cls: 'amt' }, { t: 'Surplus / Deficit', cls: 'amt' }],
+          rows.map(r => [{ d: S.ymLabel(r.k), s: r.m }, money(r.inc), money(r.sal), money(r.oth), money(r.exp), { d: `<b class="${r.net >= 0 ? 'text-success' : 'text-danger'}">${r.net < 0 ? '− ' : ''}${App.money(Math.abs(r.net))}</b>`, s: r.net }]),
+          ['Total', App.money(T(r => r.inc)), App.money(T(r => r.sal)), App.money(T(r => r.oth)), App.money(T(r => r.exp)), App.money(T(r => r.net))], { paging: false });
+      }
+    },
+    'att-student': {
+      desc: 'Student attendance for a period: present, late, absent and leave days, and the attendance %.',
+      filters: ['dFrom', 'dTo', 'cls', 'sec', 'attView', 'minPct', 'apply'],
+      init: () => { $('#fDFrom').val(`${S.YEAR}-${S.pad(S.CUR_MONTH)}-01`); const al = S.userClasses(); if (al.length) $('#fCls').html(App.options([...new Set(al.map(x => x.split('|')[0]))])); },
+      run() {
+        const al = S.userClasses(), days = S.schoolDays(v('fDFrom'), v('fDTo')), max = +v('fPct');
+        const st = S.students.filter(s => S.isActive(s) && S.sessionOf(s) === S.YEAR && stuMatch(s) && (!al.length || al.includes(s.cls + '|' + s.section)));
+        const cnt = s => { const c = { P: 0, L: 0, A: 0, V: 0, n: 0 }; days.forEach(d => { const sh = S.studentSheet(d, s.cls, s.section), x = sh && sh.marks[s.id]; if (x) { c[x]++; c.n++; } }); c.pct = c.n ? Math.round((c.P + c.L) / c.n * 100) : 0; return c; };
+        killCharts();
+        if (v('fAView') === 'date') {
+          const rows = days.map(d => { const c = { P: 0, L: 0, A: 0, V: 0, n: 0, sheets: 0 }; const seen = new Set(); st.forEach(s => { const sh = S.studentSheet(d, s.cls, s.section), x = sh && sh.marks[s.id]; if (sh) seen.add(s.cls + s.section); if (x) { c[x]++; c.n++; } }); c.sheets = seen.size; return { d, c }; });
+          const T = k => S.sum(rows, r => r.c[k]);
+          $('#summary').html(kpi('bi-calendar-check', 'ic-blue', 'School days', days.length) + kpi('bi-check-circle', 'ic-green', 'Avg attendance', App.pct(T('P') + T('L'), T('n')) + '%') + kpi('bi-x-circle', 'ic-red', 'Absent (total)', T('A')) + kpi('bi-clock-history', 'ic-amber', 'Late (total)', T('L')));
+          return table([{ t: 'Date' }, { t: 'Sheets taken' }, { t: 'Marked' }, { t: 'Present' }, { t: 'Late' }, { t: 'Absent' }, { t: 'Leave' }, { t: 'Attendance %', cls: 'amt' }],
+            rows.map(r => [{ d: App.date(r.d), s: r.d }, r.c.sheets, r.c.n, r.c.P, r.c.L, `<span class="text-danger">${r.c.A}</span>`, r.c.V, { d: r.c.n ? App.pct(r.c.P + r.c.L, r.c.n) + '%' : '<span class="text-muted">not taken</span>', s: r.c.n ? App.pct(r.c.P + r.c.L, r.c.n) : -1 }]),
+            ['Total', '', T('n'), T('P'), T('L'), T('A'), T('V'), App.pct(T('P') + T('L'), T('n')) + '%']);
+        }
+        const list = st.map(s => ({ s, c: cnt(s) })).filter(x => x.c.pct <= max).sort((a, b) => a.c.pct - b.c.pct);
+        const low = list.filter(x => x.c.n && x.c.pct < 75).length, avg = list.length ? Math.round(S.sum(list, x => x.c.pct) / list.length) : 0;
+        $('#summary').html(kpi('bi-people', 'ic-blue', 'Students', list.length) + kpi('bi-calendar-check', 'ic-teal', 'School days', days.length, App.date(v('fDFrom')) + ' – ' + App.date(v('fDTo'))) + kpi('bi-check-circle', 'ic-green', 'Avg attendance', avg + '%') + kpi('bi-exclamation-triangle', 'ic-red', 'Below 75%', low));
+        table([{ t: 'ID' }, { t: 'Student' }, { t: 'Class' }, { t: 'Roll' }, { t: 'Days' }, { t: 'Present' }, { t: 'Late' }, { t: 'Absent' }, { t: 'Leave' }, { t: 'Attendance %', cls: 'amt' }],
+          list.map(x => [`<span class="mono">${x.s.id}</span>`, { d: App.person(x.s, App.esc(x.s.phone)), s: x.s.name }, { d: App.classLabel(x.s), s: S.classes.indexOf(x.s.cls) }, x.s.roll, x.c.n, x.c.P, x.c.L, { d: x.c.A ? `<span class="text-danger fw-semi">${x.c.A}</span>` : 0, s: x.c.A }, x.c.V, { d: `<b class="${x.c.pct < 75 ? 'text-danger' : 'text-success'}">${x.c.pct}%</b>`, s: x.c.pct }]));
+      }
+    },
+    void: {
+      desc: 'Every payment reversed because it was entered by mistake: fee receipts, salary and expenses, with reason and who did it.',
+      filters: ['dFrom', 'dTo', 'voidType', 'apply'],
+      run() {
+        const list = S.voidLog.filter(x => { const d = x.at.slice(0, 10); return d >= (v('fDFrom') || '0') && d <= (v('fDTo') || '9') && (!v('fVType') || x.type === v('fVType')); }).slice().reverse();
+        const T = t => S.sum(list.filter(x => !t || x.type === t), x => x.amount);
+        $('#summary').html(kpi('bi-arrow-counterclockwise', 'ic-red', 'Reversals', list.length, App.money(T()) + ' total') + kpi('bi-receipt', 'ic-blue', 'Fee receipts', list.filter(x => x.type === 'Fee receipt').length, App.money(T('Fee receipt'))) + kpi('bi-wallet', 'ic-violet', 'Salary', list.filter(x => x.type === 'Salary').length, App.money(T('Salary'))) + kpi('bi-journal-minus', 'ic-amber', 'Expenses', list.filter(x => x.type === 'Expense').length, App.money(T('Expense'))));
+        killCharts();
+        table([{ t: 'Voided At' }, { t: 'Type' }, { t: 'Reference' }, { t: 'Student / Staff / Category' }, { t: 'Details' }, { t: 'Original Date' }, { t: 'Reason' }, { t: 'By' }, { t: 'Amount', cls: 'amt' }],
+          list.map(x => [{ d: App.dateTime(x.at), s: x.at }, App.badge(x.type, x.type === 'Fee receipt' ? 'info' : x.type === 'Salary' ? 'violet' : 'warning'), x.type === 'Fee receipt' ? `<a class="mono" href="../receipt.html?no=${x.ref}" target="_blank">${x.ref}</a>` : `<span class="mono">${App.esc(x.ref)}</span>`, App.esc(x.party), `<span class="small">${App.esc(x.detail || '')}</span>`, { d: App.date(x.date), s: x.date }, App.esc(x.reason) + (x.note ? `<div class="small text-muted">${App.esc(x.note)}</div>` : ''), App.esc(x.by), money(x.amount)]),
+          ['', '', '', '', '', '', '', 'Total', App.money(T())]);
+      }
+    },
+    'att-staff': {
+      desc: 'Teacher and staff attendance for a period, with late arrivals.',
+      filters: ['dFrom', 'dTo', 'desig', 'attView', 'apply'],
+      init: () => { $('#fDFrom').val(`${S.YEAR}-${S.pad(S.CUR_MONTH)}-01`); },
+      run() {
+        const days = S.schoolDays(v('fDFrom'), v('fDTo'));
+        const st = S.staff.filter(s => s.status === 'Active' && (!v('fDesig') || s.designation === v('fDesig')));
+        killCharts();
+        if (v('fAView') === 'date') {
+          const rows = days.map(d => { const sh = S.staffSheet(d), c = { P: 0, L: 0, A: 0, V: 0, n: 0 }; st.forEach(s => { const x = sh && sh.marks[s.id]; if (x) { c[x]++; c.n++; } }); return { d, c, by: sh ? sh.by : '' }; });
+          const T = k => S.sum(rows, r => r.c[k]);
+          $('#summary').html(kpi('bi-calendar-check', 'ic-blue', 'Working days', days.length) + kpi('bi-check-circle', 'ic-green', 'Avg attendance', App.pct(T('P') + T('L'), T('n')) + '%') + kpi('bi-x-circle', 'ic-red', 'Absent (total)', T('A')) + kpi('bi-clock-history', 'ic-amber', 'Late (total)', T('L')));
+          return table([{ t: 'Date' }, { t: 'Taken by' }, { t: 'Present' }, { t: 'Late' }, { t: 'Absent' }, { t: 'Leave' }, { t: 'Attendance %', cls: 'amt' }],
+            rows.map(r => [{ d: App.date(r.d), s: r.d }, App.esc(r.by) || '<span class="text-muted">not taken</span>', r.c.P, r.c.L, r.c.A, r.c.V, { d: r.c.n ? App.pct(r.c.P + r.c.L, r.c.n) + '%' : '—', s: r.c.n ? App.pct(r.c.P + r.c.L, r.c.n) : -1 }]),
+            ['Total', '', T('P'), T('L'), T('A'), T('V'), App.pct(T('P') + T('L'), T('n')) + '%']);
+        }
+        const list = st.map(s => { const c = { P: 0, L: 0, A: 0, V: 0, n: 0 }; const tms = []; days.forEach(d => { const sh = S.staffSheet(d), x = sh && sh.marks[s.id]; if (x) { c[x]++; c.n++; if (sh.times && sh.times[s.id]) tms.push(sh.times[s.id]); } }); c.pct = c.n ? Math.round((c.P + c.L) / c.n * 100) : 0; const avgIn = tms.length ? (() => { const mins = S.sum(tms, t => +t.slice(0, 2) * 60 + +t.slice(3)) / tms.length; return S.pad(Math.floor(mins / 60)) + ':' + S.pad(Math.round(mins % 60)); })() : '—'; return { s, c, avgIn }; });
+        $('#summary').html(kpi('bi-people', 'ic-blue', 'Staff', list.length) + kpi('bi-calendar-check', 'ic-teal', 'Working days', days.length) + kpi('bi-check-circle', 'ic-green', 'Avg attendance', (list.length ? Math.round(S.sum(list, x => x.c.pct) / list.length) : 0) + '%') + kpi('bi-clock-history', 'ic-amber', 'Late arrivals', S.sum(list, x => x.c.L)));
+        table([{ t: 'ID' }, { t: 'Staff' }, { t: 'Designation' }, { t: 'Days' }, { t: 'Present' }, { t: 'Late' }, { t: 'Absent' }, { t: 'Leave' }, { t: 'Avg In-time' }, { t: 'Attendance %', cls: 'amt' }],
+          list.map(x => [`<span class="mono">${x.s.id}</span>`, { d: App.person(x.s, x.s.phone), s: x.s.name }, App.esc(x.s.designation), x.c.n, x.c.P, { d: x.c.L ? `<span class="text-warning-emphasis fw-semi">${x.c.L}</span>` : 0, s: x.c.L }, { d: x.c.A ? `<span class="text-danger fw-semi">${x.c.A}</span>` : 0, s: x.c.A }, x.c.V, x.avgIn, { d: `<b class="${x.c.pct < 80 ? 'text-danger' : 'text-success'}">${x.c.pct}%</b>`, s: x.c.pct }]));
+      }
     }
   };
 
+  $('#pLogo').html(App.logo(64));
   const rep = reports[R] || reports.due;
   $('#rTitle').text(document.body.dataset.title);
   $('#rDesc').text(rep.desc);

@@ -69,8 +69,9 @@ Use subtle, fast motion (150–500ms, ease-out `cubic-bezier(.22,.61,.36,1)`), b
 - Respect `prefers-reduced-motion`, which turns all motion off. Disable animations when printing.
 
 ## 5. Users and Login
-- **index.html** is a login card with an **Admin / Student** toggle.
-  - Admin: `admin` / `123456`.
+- **index.html** is a login card with an **Admin / Staff** and **Student** toggle.
+  - Admin / Staff: `admin` / `123456`, or any user made in **Users & Access**: `selina` (Manager), `karim` (Accountant), `rahima` and `kamrul` (Teachers), all with password `123456`. `SMS.login()` checks the username, the password, and that the user is active, stores `sms_user`, and sends the user to their home menu.
+  - Each user sees only the menus the admin gave them (`user.menus`). `SMS.can(pageId)` guards each page; a denied page shows an **Access denied** card. Pages that are not in the menu inherit their parent's permission, for example student-profile from students.
   - Student: a Student ID such as `20260904`, with the password `123456`.
   - Save the role and the raw student ID in localStorage, then redirect to `admin/dashboard.html` or `student/dashboard.html`.
 - Student IDs use the format `YYYY + class index (2 digits) + serial (2 digits)`. For example, `20260904` is the 4th student of Class 7 in 2026.
@@ -352,6 +353,85 @@ Each report has a filter bar, a DataTable, Excel export and Print, and summary t
 | `waiver` | Waiver Report | Date, receipt, student, fee head, period, reason, details, by, amount. Filter by reason |
 | `promotion` | Promotion Report | Promoted vs blocked, and overrides with their reasons |
 
+| `expense` | Expenditure Report | Date range and category. A by-category doughnut chart and a summary table |
+| `salary` | Salary Report | Month range and designation. Months paid, basic, bonus, deduction, net, and unpaid months |
+| `income-expense` | Income vs Expense | Month-wise fee income against salary and other expense, with the surplus or deficit and a chart |
+| `att-student` | Student Attendance | Date range, class and section. Person-wise or date-wise, attendance % (below 75% in red) |
+| `att-staff` | Staff Attendance | Date range and designation. Person-wise (with average in-time) or date-wise |
+
+### 8.10.1 Staff, Salary, Expenditure, Attendance, Users (`assets/js/hr.js`)
+- **Staff** (`staff.html`):
+  - Fields: ID `EMP-001`, name, designation (Teacher, Accountant, Manager, Peon, Guard, Other, plus **+ New**), subject (teachers only), phone, email, joining date, status and address.
+  - `salaries[] = {amount, effective, note}`. **Revise salary** adds a revision with an effective date.
+  - The salary of a month is the revision in effect on the month's last day (`salaryForMonth`).
+- **Salary Payment** (`salary.html`):
+  - Choose the month, then per staff: salary (with its effective date), bonus, deduction, note and net.
+  - **Pay Selected** takes a date, channel and voucher, and saves `salaryPayments`. **Each payment also adds an Expenditure entry** (category Salary, `auto: true`, linked by `expenseId` / `salaryId`).
+  - Paid rows show a printable payslip.
+- **Expenditure** (`expenses.html`):
+  - The form takes a date (not in the future), category, a whole-taka amount, remarks (required), channel and voucher. Quick chips include "Cha · ৳50".
+  - Filters: date range, category, and Manual / Auto. Manual rows can be edited or deleted. Auto salary rows are locked and link to Salary Payment.
+  - Categories can be added with **+ New**.
+- **Student Attendance** (`attendance-student.html`):
+  - One sheet per date + class + section, with statuses P / A / L / V.
+  - **All present / All absent**, live counts, and this-month % per student. Shows "Taken by … at …".
+  - Off days (Friday, Saturday and holidays) are blocked. Teachers see only their assigned classes.
+- **Staff Attendance** (`attendance-staff.html`): one sheet per date, status plus in-time (after 08:00 sets Late).
+- **Users & Access** (`users.html`):
+  - Fields: link to staff, name, username, password, role (Admin / Manager / Accountant / Teacher / Custom templates), and Active.
+  - A **menu checklist grouped by sidebar section**, plus classes for attendance when Student Attendance is ticked.
+  - Rules: at least one active Admin must remain, and you cannot remove your own Users & Access menu.
+  - **Sign in as** (demo).
+
+### 8.10.2 Holiday Calendar & Teacher Portal
+- **Holiday Calendar** (`admin/holidays.html`):
+  - A month grid (Sat–Fri). Click a date to add, edit or remove a holiday; a "To" date adds a range and skips Fridays and Saturdays.
+  - Fields: title and type (Govt. holiday, Religious, School vacation, Exam break, Other). The year list is grouped, and can be exported.
+  - Stored in `holidays_v2`. `S.isOffDay(d)` = weekend or holiday, and blocks student and staff attendance. `S.offReason(d)` gives the label.
+- **Teacher Portal** (`teacher/`, top navbar like the student portal):
+  - `SMS.login` sends the Teacher role there. A teacher who opens an admin page is redirected to the portal.
+  - **Dashboard:** a **Give My Attendance** button (`S.markStaff(today, staffId, P|L, time, self)`, Late after 08:00), KPIs, today's status for my class, my month calendar and upcoming holidays.
+  - **Class Attendance:** the same sheet as the admin page, limited to `S.teacherClasses(user)` (Staff → Class Teacher of, plus the user's extra classes).
+  - **My Class:** the student list with today's status and the month %, plus a student view with an attendance calendar.
+  - **Holidays:** read-only.
+  - **My Profile:** own details only, an attendance calendar with month navigation, salary payments with payslips, and change password.
+- Admin keeps full access: any class, any teacher's attendance, and holiday editing.
+- Modals are moved under `<body>` at start-up, so the animated `.content` wrapper cannot trap them under the backdrop. This fixed the Payslip modal not showing.
+
+### 8.10.3 Void / Unpay (Admin only)
+- `App.voidDialog()` asks for a reason (`S.VOID_REASONS`, with a note required for Other). Every reversal is written to `S.voidLog` (`void_log`), and the report is `reports.html?r=void`.
+- **Fee receipt:**
+  - `S.voidReceipt(no)` stores the void in `receipt_voids`. The receipt leaves `S.receipts`, so ledgers, collections, dashboards and reports drop it, but it stays in `S.allReceipts`, and its dues return.
+  - `receipt.html` shows a red **VOID** stamp and a note saying who voided it and why. The Void button appears only for a signed-in Admin.
+  - Receipt numbers come from `allReceipts`, so a number is never reused.
+- **Salary:** `S.unpaySalary(id)` removes the payment and its auto expense; seeded payments are tracked in `salary_void`.
+- **Expense:** `S.voidExpense(id)` works only for manual entries; salary expenses are reversed through Unpay.
+
+### 8.10.4 Exam & Result (`assets/js/exam.js`, menu section "Exam & Result")
+- **Data:**
+  - `exam_subjects` holds a class → [{code, name}] list, seeded: Play–KG Bangla/English/Math/Drawing; Class 1–2 + Religion; Class 3–5 + Science/Social Science; Class 6–10 + ICT.
+  - `exam_terms` holds [{id, name, date, status Open|Closed, published, classes[] (empty = all)}], seeded 1st Term, 2nd Term (Half-yearly), Annual Exam.
+  - `exam_full` holds term|class|subject → {full, pass} (default 100/33, or 50/17 for Play–KG; full 0 = not examined).
+  - `subject_teachers` holds class|subject → staffId.
+  - `exam_marks` holds term|class|subject → {marks:{sid: number|'AB'}, by, at}; the closed terms are seeded.
+- **Grading (BD GPA-5):** 80 A+ 5 · 70 A 4 · 60 A- 3.5 · 50 B 3 · 40 C 2 · 33 D 1 · else F 0.
+  - Marks below the pass mark, or AB, count as F, and any F makes GPA 0 / Failed.
+  - A missing mark makes the result Incomplete (Pending).
+  - Merit position is by GPA, then total marks, for both class and section.
+- **exam-setup.html:** tabs Subjects & Teachers (class list + subject table with teacher select, add/rename/reorder/remove, copy to classes) | Exam Terms (add/edit/delete, Open/Closed and Published switches, entry progress) | Full Marks (term + class grid, set-all, save & copy) | Teacher-wise overview.
+- **marks-entry.html (admin)** and **teacher/marks.html (Teacher Portal):**
+  - Term/class/subject/section filters, a roster with mark inputs (number ≤ full, or AB), and live grade and result.
+  - KPIs: full/pass, entered, passed, average. Also: Mark blanks absent, an unsaved-changes guard, and Excel export.
+  - `S.canEnterMarks(cls, code)`: Admin, Manager or any user with the marks-entry menu; a teacher only for subjects tagged to them, and only while the term is Open.
+- **results.html:**
+  - Tabulation by term/class/section with filters and search; marks and grade per subject, total, %, GPA, grade, positions and status. The top 3 get a trophy.
+  - KPIs: students, pass rate, A+, 1st position. Also a subject-wise summary and a pending-sheet alert with teacher names.
+  - Export, print tabulation and print all result cards.
+- **result-card.html** (`?term=&sid=` or `?term=&cls=&sec=`, term `ALL` = combined progress report):
+  - An A4 card with logo header, student info, class teacher, subject table (full, pass, obtained, letter grade, GP), and totals.
+  - Below that: a GPA / grade / result / position boxes row, remarks, grading scale and three signature lines.
+  - Class mode prints one card per page.
+
 ### 8.11 Settings
 - **School Profile:** name, short name, logo, address, phone, email and the receipt footer.
 - Also: Academic Years, Classes & Sections, Categories, Payment Channels and Admin Users.
@@ -386,11 +466,16 @@ Each report has a filter bar, a DataTable, Excel export and Print, and summary t
 /admin/adhoc-upload.html
 /admin/collection.html      (?id=)
 /admin/promotion.html
-/admin/reports.html         (?r=due|outstanding|students|coll-student|coll-class|channel|promotion)
+/admin/reports.html         (?r=due|outstanding|students|coll-student|coll-class|channel|waiver|promotion|expense|salary|income-expense|att-student|att-staff)
+/admin/staff.html, salary.html, expenses.html, attendance-student.html, attendance-staff.html, users.html, holidays.html
+/admin/exam-setup.html, marks-entry.html, results.html, result-card.html
+/teacher/dashboard.html, attendance.html, students.html, marks.html, holidays.html, profile.html
 /admin/settings.html
 /student/dashboard.html, fees.html, payments.html, profile.html
 /assets/css/style.css
 /assets/js/data.js          dummy data, fee rules, resolution engine, ledger, persistence
+/assets/js/hr.js            staff, salary, expenditure, attendance, users & menu permissions (extends SMS)
+/assets/js/exam.js          subjects, terms, full marks, subject teachers, marks, GPA & positions (extends SMS)
 /assets/js/app.js           helpers, layout renderers, DataTables/Select2/export utilities
 /README.md                  how to run, logins, feature notes
 ```

@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Exam Setup · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="admin" data-page="exam-setup" data-title="Exam Setup" data-crumb="Exam & Result">
+<div class="main">
+  <div class="content">
+<div class="page-head">
+      <div><h2>Exam Setup</h2><p>Class-wise subjects, subject teachers, exam terms and the full mark of every subject in every term.</p></div>
+    </div>
+
+    <div class="card">
+      <div class="card-header p-0 px-2">
+        <ul class="nav nav-tabs-line">
+          <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tSub"><i class="bi bi-book me-1"></i>Subjects &amp; Teachers</button></li>
+          <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tTerm"><i class="bi bi-calendar2-week me-1"></i>Exam Terms <span class="badge bs-info ms-1" id="termCount"></span></button></li>
+          <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tFull"><i class="bi bi-123 me-1"></i>Full Marks</button></li>
+          <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tTeach"><i class="bi bi-person-badge me-1"></i>Teacher-wise</button></li>
+        </ul>
+      </div>
+      <div class="tab-content">
+        <!-- subjects -->
+        <div class="tab-pane fade show active" id="tSub">
+          <div class="row g-0">
+            <div class="col-lg-3 border-end"><div class="list-group list-group-flush" id="clsList"></div></div>
+            <div class="col-lg-9 p-3">
+              <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                <h5 class="mb-0" id="subTitle"></h5>
+                <div class="ms-auto d-flex gap-2">
+                  <button class="btn btn-outline-primary btn-sm" id="btnCopy"><i class="bi bi-files me-1"></i>Copy to other classes</button>
+                </div>
+              </div>
+              <div class="table-responsive"><table class="table align-middle mb-2" id="subTbl">
+                <thead><tr><th style="width:40px">#</th><th>Subject</th><th style="width:90px">Code</th><th>Subject teacher</th><th class="text-end" style="width:90px"></th></tr></thead><tbody></tbody>
+              </table></div>
+              <div class="input-group" style="max-width:520px">
+                <input class="form-control" id="newSub" placeholder="New subject, e.g. General Knowledge" list="subSuggest">
+                <datalist id="subSuggest"></datalist>
+                <button class="btn btn-primary" id="btnAddSub"><i class="bi bi-plus-lg me-1"></i>Add subject</button>
+              </div>
+              <div class="small text-muted mt-2"><i class="bi bi-info-circle me-1"></i>A teacher tagged to a subject can enter that subject's marks for this class from the Teacher Portal.</div>
+            </div>
+          </div>
+        </div>
+        <!-- terms -->
+        <div class="tab-pane fade" id="tTerm">
+          <div class="p-3">
+            <div class="d-flex mb-3"><div class="text-muted small">Exams held in session <b id="yr"></b>. A <b>Closed</b> term is read-only for teachers; results are shown to students only when <b>Published</b>.</div>
+              <button class="btn btn-primary btn-sm ms-auto" id="btnAddTerm"><i class="bi bi-plus-lg me-1"></i>Add exam term</button></div>
+            <div class="table-responsive"><table class="table align-middle" id="termTbl">
+              <thead><tr><th>Exam</th><th>Exam date</th><th>Classes</th><th>Marks entry</th><th>Published</th><th>Entry progress</th><th class="text-end"></th></tr></thead><tbody></tbody>
+            </table></div>
+          </div>
+        </div>
+        <!-- full marks -->
+        <div class="tab-pane fade" id="tFull">
+          <div class="p-3">
+            <div class="row g-2 align-items-end mb-3">
+              <div class="col-sm-4 col-lg-3"><label class="form-label">Exam term</label><select class="form-select" id="fTerm"></select></div>
+              <div class="col-sm-4 col-lg-3"><label class="form-label">Class</label><select class="form-select" id="fCls"></select></div>
+              <div class="col-sm-4 col-lg-6 d-flex gap-2 flex-wrap">
+                <div class="input-group input-group-sm w-auto"><span class="input-group-text">Set all full marks</span><input type="number" class="form-control" id="allFull" style="width:80px" min="0" placeholder="100"><button class="btn btn-outline-primary" id="btnAllFull">Apply</button></div>
+              </div>
+            </div>
+            <div class="table-responsive"><table class="table align-middle" id="fullTbl">
+              <thead><tr><th>Subject</th><th style="width:150px">Full mark</th><th style="width:150px">Pass mark</th><th>Status</th></tr></thead><tbody></tbody>
+              <tfoot><tr class="fw-bold"><td>Total</td><td id="fTot"></td><td></td><td></td></tr></tfoot>
+            </table></div>
+            <div class="d-flex gap-2 align-items-center">
+              <button class="btn btn-primary" id="btnSaveFull"><i class="bi bi-check2 me-1"></i>Save full marks</button>
+              <button class="btn btn-outline-secondary" id="btnCopyFull"><i class="bi bi-files me-1"></i>Save &amp; copy to other classes</button>
+              <span class="small text-muted ms-2">Full mark 0 = subject not examined in this term. Pass mark default 33%.</span>
+            </div>
+          </div>
+        </div>
+        <!-- teacher-wise -->
+        <div class="tab-pane fade" id="tTeach">
+          <div class="p-3"><div class="row g-3" id="teachGrid"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/hr.js"></script>
+<script src="../assets/js/exam.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS;
+  const teachers = () => S.staff.filter(s => s.designation === 'Teacher' && s.status !== 'Inactive');
+  const tName = id => { const s = S.findStaff(id); return s ? s.name : ''; };
+  let cur = S.classes[2];
+  $('#yr').text(S.YEAR);
+  $('#subSuggest').html(Object.values(S.SUBJ).concat(['General Knowledge', 'Physical Education', 'Arabic', 'Higher Mathematics', 'Physics', 'Chemistry', 'Biology', 'Agriculture', 'Home Science']).map(n => `<option value="${n}">`).join(''));
+
+  /* ---------- subjects & teachers ---------- */
+  function renderClasses() {
+    $('#clsList').html(S.classes.map(c => {
+      const subs = S.examSubjects(c), tagged = subs.filter(x => S.subjectTeacher(c, x.code)).length;
+      return `<button class="list-group-item list-group-item-action d-flex align-items-center ${c === cur ? 'active' : ''}" data-cls="${c}">
+        <span class="fw-semi">${c}</span><span class="ms-auto small ${c === cur ? '' : 'text-muted'}">${subs.length} subjects${tagged < subs.length ? ` · <span class="${c === cur ? '' : 'text-danger'}">${subs.length - tagged} untagged</span>` : ''}</span></button>`;
+    }).join(''));
+  }
+  function renderSubjects() {
+    const subs = S.examSubjects(cur), opts = teachers();
+    $('#subTitle').html(`${cur} <span class="text-muted fw-normal small">· ${subs.length} subjects</span>`);
+    $('#subTbl tbody').html(subs.map((x, i) => {
+      const t = S.subjectTeacher(cur, x.code);
+      return `<tr data-code="${x.code}"><td class="text-muted">${i + 1}</td>
+        <td><input class="form-control form-control-sm sub-name" value="${App.esc(x.name)}" aria-label="Subject name"></td>
+        <td><span class="badge bs-secondary">${x.code}</span></td>
+        <td><select class="form-select form-select-sm sub-t" aria-label="Subject teacher"><option value="">— Not tagged —</option>${opts.map(s => `<option value="${s.id}" ${s.id === t ? 'selected' : ''}>${App.esc(s.name)} (${s.id}${s.subject ? ' · ' + App.esc(s.subject) : ''})</option>`).join('')}</select></td>
+        <td class="text-end text-nowrap"><button class="btn btn-light btn-xs up" title="Move up" ${i ? '' : 'disabled'}><i class="bi bi-arrow-up"></i></button>
+          <button class="btn btn-light btn-xs del" title="Remove"><i class="bi bi-trash text-danger"></i></button></td></tr>`;
+    }).join('') || '<tr><td colspan="5" class="text-center text-muted py-4">No subjects yet. Add one below.</td></tr>');
+  }
+  const refreshSub = () => { renderClasses(); renderSubjects(); renderTeach(); renderFull(); renderTerms(); };
+  $('#clsList').on('click', '[data-cls]', function () { cur = this.dataset.cls; renderClasses(); renderSubjects(); });
+  $('#subTbl').on('change', '.sub-name', function () {
+    const code = $(this).closest('tr').data('code'), name = this.value.trim(), list = S.examSubjects(cur);
+    if (!name) { this.value = S.subjectName(cur, code); return; }
+    list.find(x => x.code === code).name = name; S.saveSubjects(cur, list); App.toast('Subject renamed'); renderTeach();
+  });
+  $('#subTbl').on('change', '.sub-t', function () {
+    const code = $(this).closest('tr').data('code');
+    S.setSubjectTeacher(cur, code, this.value);
+    App.toast(this.value ? `${S.subjectName(cur, code)} → ${tName(this.value)}` : 'Teacher removed');
+    renderClasses(); renderTeach();
+  });
+  $('#subTbl').on('click', '.up', function () {
+    const code = $(this).closest('tr').data('code'), list = S.examSubjects(cur).slice(), i = list.findIndex(x => x.code === code);
+    [list[i - 1], list[i]] = [list[i], list[i - 1]]; S.saveSubjects(cur, list); renderSubjects();
+  });
+  $('#subTbl').on('click', '.del', function () {
+    const code = $(this).closest('tr').data('code'), name = S.subjectName(cur, code);
+    const has = S.terms.some(t => { const sh = S.markSheet(t.id, cur, code); return sh && !sh.seeded; });
+    App.confirm(`Remove ${name} from ${cur}?`, has ? 'Marks have been entered for this subject. They are kept, but the subject will not appear on mark sheets or result cards.' : 'The subject will not appear on mark sheets or result cards.', 'Remove', 'warning').then(r => {
+      if (!r.isConfirmed) return;
+      S.saveSubjects(cur, S.examSubjects(cur).filter(x => x.code !== code)); S.setSubjectTeacher(cur, code, '');
+      App.toast('Subject removed'); refreshSub();
+    });
+  });
+  function addSubject() {
+    const name = $('#newSub').val().trim();
+    if (!name) return $('#newSub').trigger('focus');
+    if (S.examSubjects(cur).some(x => x.name.toLowerCase() === name.toLowerCase())) return App.toast(`${name} is already in ${cur}`, 'warning');
+    const known = Object.keys(S.SUBJ).find(k => S.SUBJ[k].toLowerCase() === name.toLowerCase());
+    const code = known && !S.examSubjects(cur).some(x => x.code === known) ? known : S.subjectCode(cur, name);
+    S.saveSubjects(cur, S.examSubjects(cur).concat({ code, name }));
+    $('#newSub').val(''); App.toast(`${name} added to ${cur}`); refreshSub();
+  }
+  $('#btnAddSub').on('click', addSubject);
+  $('#newSub').on('keydown', e => { if (e.key === 'Enter') addSubject(); });
+  $('#btnCopy').on('click', () => {
+    Swal.fire({
+      title: `Copy ${cur} subjects`, confirmButtonText: 'Copy', showCancelButton: true, confirmButtonColor: '#1E3A8A',
+      html: `<div class="text-start small"><p>The subject list of <b>${cur}</b> (${S.examSubjects(cur).map(x => x.name).join(', ')}) will replace the list of the classes you choose.</p>
+        <div class="d-flex flex-wrap gap-2">${S.classes.filter(c => c !== cur).map(c => `<label class="form-check"><input type="checkbox" class="form-check-input cp" value="${c}"> ${c}</label>`).join('')}</div>
+        <label class="form-check mt-2"><input type="checkbox" class="form-check-input" id="cpT" checked> Copy subject teachers too</label></div>`,
+      preConfirm: () => { const l = $('.cp:checked').map((_, e) => e.value).get(); if (!l.length) return Swal.showValidationMessage('Choose at least one class'); return { l, t: $('#cpT').prop('checked') }; }
+    }).then(r => {
+      if (!r.isConfirmed) return;
+      const src = S.examSubjects(cur);
+      r.value.l.forEach(c => {
+        S.examSubjects(c).forEach(x => { if (!src.some(y => y.code === x.code)) S.setSubjectTeacher(c, x.code, ''); });
+        S.saveSubjects(c, src.map(x => Object.assign({}, x)));
+        if (r.value.t) src.forEach(x => S.setSubjectTeacher(c, x.code, S.subjectTeacher(cur, x.code)));
+      });
+      App.toast(`Copied to ${r.value.l.length} class${r.value.l.length > 1 ? 'es' : ''}`); refreshSub();
+    });
+  });
+
+  /* ---------- exam terms ---------- */
+  function renderTerms() {
+    $('#termCount').text(S.terms.length);
+    $('#termTbl tbody').html(S.terms.map(t => {
+      let done = 0, total = 0;
+      S.classes.filter(c => S.termFor(t, c)).forEach(c => S.examSubjects(c).filter(x => S.examined(t.id, c, x.code)).forEach(x => { total++; const p = S.sheetProgress(t.id, c, x.code); if (p.total && p.done >= p.total) done++; }));
+      const pct = App.pct(done, total);
+      return `<tr data-id="${t.id}"><td><div class="fw-semi">${App.esc(t.name)}</div><div class="small text-muted">${t.id}</div></td>
+        <td>${App.date(t.date)}</td>
+        <td class="small">${t.classes && t.classes.length ? t.classes.join(', ') : '<span class="text-muted">All classes</span>'}</td>
+        <td><div class="form-check form-switch m-0"><input class="form-check-input t-open" type="checkbox" ${t.status === 'Open' ? 'checked' : ''} aria-label="Marks entry open"> <span class="small">${t.status === 'Open' ? App.badge('Open', 'success') : App.badge('Closed', 'secondary')}</span></div></td>
+        <td><div class="form-check form-switch m-0"><input class="form-check-input t-pub" type="checkbox" ${t.published ? 'checked' : ''} aria-label="Published"> <span class="small">${t.published ? App.badge('Published', 'primary') : App.badge('Not published', 'warning')}</span></div></td>
+        <td style="min-width:160px"><div class="d-flex align-items-center gap-2"><div class="progress flex-grow-1" style="height:6px"><div class="progress-bar ${pct === 100 ? 'bg-success' : ''}" style="width:${pct}%"></div></div><span class="small text-muted text-nowrap">${done}/${total} sheets</span></div></td>
+        <td class="text-end text-nowrap"><button class="btn btn-light btn-xs edit" title="Edit"><i class="bi bi-pencil"></i></button>
+          <button class="btn btn-light btn-xs del" title="Delete"><i class="bi bi-trash text-danger"></i></button></td></tr>`;
+    }).join('') || '<tr><td colspan="7" class="text-center text-muted py-4">No exam terms. Add the first one.</td></tr>');
+  }
+  function editTerm(t) {
+    Swal.fire({
+      title: t ? 'Edit exam term' : 'Add exam term', confirmButtonText: 'Save', showCancelButton: true, confirmButtonColor: '#1E3A8A', width: 620,
+      html: `<div class="text-start small">
+        <label class="form-label">Exam name</label><input id="tName" class="form-control mb-2" value="${t ? App.esc(t.name) : ''}" placeholder="e.g. 3rd Term, Pre-test, Model Test">
+        <div class="row g-2"><div class="col-6"><label class="form-label">Exam date</label><input type="date" id="tDate" class="form-control" value="${t ? t.date : S.TODAY_ISO}"></div>
+        <div class="col-6"><label class="form-label">Marks entry</label><select id="tStatus" class="form-select"><option ${!t || t.status === 'Open' ? 'selected' : ''}>Open</option><option ${t && t.status === 'Closed' ? 'selected' : ''}>Closed</option></select></div></div>
+        <label class="form-label mt-2">Classes <span class="text-muted">(none ticked = all classes)</span></label>
+        <div class="d-flex flex-wrap gap-2">${S.classes.map(c => `<label class="form-check"><input type="checkbox" class="form-check-input tc" value="${c}" ${t && t.classes.includes(c) ? 'checked' : ''}> ${c}</label>`).join('')}</div>
+        ${t ? '' : '<label class="form-check mt-2"><input type="checkbox" class="form-check-input" id="tCopy" checked> Use the full marks of the latest term</label>'}</div>`,
+      preConfirm: () => {
+        const name = $('#tName').val().trim();
+        if (!name) return Swal.showValidationMessage('Enter the exam name');
+        if (S.terms.some(x => x !== t && x.name.toLowerCase() === name.toLowerCase())) return Swal.showValidationMessage('An exam with this name already exists');
+        return { name, date: $('#tDate').val(), status: $('#tStatus').val(), classes: $('.tc:checked').map((_, e) => e.value).get(), copy: $('#tCopy').prop('checked') };
+      }
+    }).then(r => {
+      if (!r.isConfirmed) return;
+      const v = r.value;
+      if (t) Object.assign(t, { name: v.name, date: v.date, status: v.status, classes: v.classes });
+      else {
+        const nt = { id: S.nextTermId(), name: v.name, date: v.date, status: v.status, published: false, classes: v.classes }, last = S.terms[S.terms.length - 1];
+        S.terms.push(nt);
+        if (v.copy && last) S.classes.forEach(c => S.examSubjects(c).forEach(x => { const f = S.fullMark(last.id, c, x.code); S.setFullMark(nt.id, c, x.code, f.full, f.pass); }));
+      }
+      S.saveTerms(); App.toast(t ? 'Exam term updated' : 'Exam term added'); renderTerms(); fillTerms();
+    });
+  }
+  $('#btnAddTerm').on('click', () => editTerm());
+  $('#termTbl').on('click', '.edit', function () { editTerm(S.findTerm($(this).closest('tr').data('id'))); });
+  $('#termTbl').on('change', '.t-open', function () { const t = S.findTerm($(this).closest('tr').data('id')); t.status = this.checked ? 'Open' : 'Closed'; S.saveTerms(); App.toast(`${t.name}: marks entry ${t.status.toLowerCase()}`); renderTerms(); });
+  $('#termTbl').on('change', '.t-pub', function () { const t = S.findTerm($(this).closest('tr').data('id')); t.published = this.checked; S.saveTerms(); App.toast(`${t.name} ${t.published ? 'published' : 'unpublished'}`); renderTerms(); });
+  $('#termTbl').on('click', '.del', function () {
+    const t = S.findTerm($(this).closest('tr').data('id'));
+    App.confirm(`Delete ${t.name}?`, 'The term and its full-mark settings are removed from every list. Entered marks stay in storage and come back if a term with the same ID is added again.', 'Delete', 'warning').then(r => {
+      if (!r.isConfirmed) return;
+      S.terms.splice(S.terms.indexOf(t), 1); S.saveTerms(); App.toast('Exam term deleted'); renderTerms(); fillTerms();
+    });
+  });
+
+  /* ---------- full marks ---------- */
+  function fillTerms() {
+    const v = $('#fTerm').val();
+    $('#fTerm').html(S.terms.map(t => `<option value="${t.id}">${App.esc(t.name)}</option>`).join(''));
+    if (v && S.findTerm(v)) $('#fTerm').val(v); else $('#fTerm').val((S.terms.find(t => t.status === 'Open') || S.terms[0] || {}).id);
+    fillFullCls();
+  }
+  function fillFullCls() {
+    const t = S.findTerm($('#fTerm').val()), v = $('#fCls').val();
+    const list = t ? S.classes.filter(c => S.termFor(t, c)) : [];
+    $('#fCls').html(list.map(c => `<option>${c}</option>`).join(''));
+    if (list.includes(v)) $('#fCls').val(v);
+    renderFull();
+  }
+  function renderFull() {
+    const tid = $('#fTerm').val(), cls = $('#fCls').val();
+    if (!tid || !cls) { $('#fullTbl tbody').html('<tr><td colspan="4" class="text-center text-muted py-4">Add an exam term first.</td></tr>'); $('#fTot').text(''); return; }
+    $('#fullTbl tbody').html(S.examSubjects(cls).map(x => {
+      const f = S.fullMark(tid, cls, x.code), p = S.sheetProgress(tid, cls, x.code);
+      return `<tr data-code="${x.code}"><td class="fw-semi">${App.esc(x.name)} <span class="badge bs-secondary ms-1">${x.code}</span></td>
+        <td><input type="number" class="form-control form-control-sm fm" min="0" max="1000" value="${f.full}" aria-label="Full mark"></td>
+        <td><input type="number" class="form-control form-control-sm pm" min="0" value="${f.pass}" aria-label="Pass mark"></td>
+        <td class="small">${f.full ? (p.done ? `${App.badge(p.done >= p.total ? 'Marks entered' : `${p.done}/${p.total} entered`, p.done >= p.total ? 'success' : 'warning')}` : '<span class="text-muted">No marks yet</span>') : App.badge('Not examined', 'secondary')}</td></tr>`;
+    }).join(''));
+    total();
+  }
+  const total = () => $('#fTot').text(App.num($('.fm').get().reduce((a, e) => a + (+e.value || 0), 0)));
+  $('#fullTbl').on('input', '.fm', function () { const $p = $(this).closest('tr').find('.pm'); $p.val(Math.round((+this.value || 0) * 0.33)); total(); });
+  $('#fTerm').on('change', fillFullCls); $('#fCls').on('change', renderFull);
+  $('#btnAllFull').on('click', () => { const v = $('#allFull').val(); if (v === '') return; $('.fm').val(+v).trigger('input'); });
+  function readFull() {
+    const rows = $('#fullTbl tbody tr[data-code]').get().map(tr => ({ code: tr.dataset.code, full: +$(tr).find('.fm').val() || 0, pass: +$(tr).find('.pm').val() || 0 }));
+    const bad = rows.find(r => r.full < 0 || r.pass < 0 || r.pass > r.full);
+    if (bad) { App.toast(`${S.subjectName($('#fCls').val(), bad.code)}: pass mark must be between 0 and the full mark`, 'error'); return null; }
+    return rows;
+  }
+  $('#btnSaveFull').on('click', () => {
+    const rows = readFull(); if (!rows) return;
+    const tid = $('#fTerm').val(), cls = $('#fCls').val();
+    rows.forEach(r => S.setFullMark(tid, cls, r.code, r.full, r.pass));
+    App.toast(`Full marks saved · ${cls}`); renderFull(); renderTerms();
+  });
+  $('#btnCopyFull').on('click', () => {
+    const rows = readFull(); if (!rows) return;
+    const tid = $('#fTerm').val(), cls = $('#fCls').val(), t = S.findTerm(tid);
+    Swal.fire({
+      title: 'Copy full marks', confirmButtonText: 'Save & copy', showCancelButton: true, confirmButtonColor: '#1E3A8A',
+      html: `<div class="text-start small"><p>Same-named subjects of the chosen classes get the full and pass marks of <b>${cls}</b> in <b>${App.esc(t.name)}</b>.</p>
+        <div class="d-flex flex-wrap gap-2">${S.classes.filter(c => c !== cls && S.termFor(t, c)).map(c => `<label class="form-check"><input type="checkbox" class="form-check-input cp" value="${c}"> ${c}</label>`).join('')}</div></div>`,
+      preConfirm: () => { const l = $('.cp:checked').map((_, e) => e.value).get(); if (!l.length) return Swal.showValidationMessage('Choose at least one class'); return l; }
+    }).then(r => {
+      if (!r.isConfirmed) return;
+      rows.forEach(x => S.setFullMark(tid, cls, x.code, x.full, x.pass));
+      r.value.forEach(c => rows.forEach(x => { if (S.examSubjects(c).some(y => y.code === x.code)) S.setFullMark(tid, c, x.code, x.full, x.pass); }));
+      App.toast(`Saved and copied to ${r.value.length} class${r.value.length > 1 ? 'es' : ''}`); renderFull(); renderTerms();
+    });
+  });
+
+  /* ---------- teacher-wise ---------- */
+  function renderTeach() {
+    $('#teachGrid').html(teachers().map(s => {
+      const list = S.teacherSubjects(s.id);
+      return `<div class="col-md-6 col-xl-4"><div class="border rounded-3 p-3 h-100">
+        <div class="d-flex align-items-center gap-2 mb-2">${App.avatar(s.name, 36)}<div><div class="fw-semi">${App.esc(s.name)}</div><div class="small text-muted">${s.id}${s.subject ? ' · ' + App.esc(s.subject) : ''}${s.classTeacherOf ? ' · Class teacher ' + s.classTeacherOf.replace('|', '-') : ''}</div></div><span class="ms-auto badge bs-info">${list.length}</span></div>
+        <div class="d-flex flex-wrap gap-1">${list.map(x => `<span class="badge bs-secondary fw-normal">${x.cls} · ${App.esc(x.name)}</span>`).join('') || '<span class="small text-muted">No subject tagged</span>'}</div></div></div>`;
+    }).join(''));
+  }
+
+  renderClasses(); renderSubjects(); renderTerms(); fillTerms(); renderTeach();
+});
+</script>
+</body>
+</html>

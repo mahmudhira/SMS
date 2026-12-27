@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Staff · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="admin" data-page="staff" data-title="Staff" data-crumb="Staff & Accounts">
+<div class="main">
+  <div class="content">
+<div class="page-head">
+      <div><h2>Staff</h2><p>Teachers, accountant, manager, peon and other staff, with salary and the date each salary takes effect.</p></div>
+      <div class="d-flex gap-2">
+        <button class="btn btn-outline-primary" id="btnExport"><i class="bi bi-download me-1"></i>Export</button>
+        <button class="btn btn-primary" id="btnAdd"><i class="bi bi-person-plus me-1"></i>Add Staff</button>
+      </div>
+    </div>
+
+    <div class="row g-3 mb-3" id="kpis"></div>
+
+    <div class="filter-bar">
+      <div class="row g-2 align-items-end">
+        <div class="col-6 col-md-3"><label class="form-label">Designation</label><select class="form-select" id="fDesig"></select></div>
+        <div class="col-6 col-md-3"><label class="form-label">Status</label><select class="form-select" id="fStatus"><option value="Active">Active</option><option value="Inactive">Inactive</option><option value="">All</option></select></div>
+      </div>
+    </div>
+
+    <div class="card"><div class="table-responsive">
+      <table class="table table-hover" id="tbl" style="width:100%">
+        <thead><tr><th>ID</th><th>Staff</th><th>Designation</th><th>Class Teacher</th><th>Joined</th><th class="amt">Current Salary</th><th>Effective From</th><th>Login</th><th>Status</th><th class="no-export text-end">Actions</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div></div>
+
+<!-- add / edit staff -->
+<div class="modal fade" id="staffModal" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
+  <form id="staffForm" novalidate>
+    <div class="modal-header"><h5 class="modal-title" id="smTitle">Add Staff</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <div class="row g-3">
+        <div class="col-md-3"><label class="form-label">Staff ID</label><input class="form-control mono" id="sId" readonly></div>
+        <div class="col-md-5"><label class="form-label">Full Name <span class="req">*</span></label><input class="form-control" id="sName" required></div>
+        <div class="col-md-4"><label class="form-label">Designation <span class="req">*</span> <a href="#" class="small ms-1" id="newDesig">+ New</a></label><select class="form-select" id="sDesig" required></select></div>
+        <div class="col-md-4 subj-box"><label class="form-label">Subject</label><select class="form-select" id="sSubject"></select></div>
+        <div class="col-md-4 subj-box"><label class="form-label">Class Teacher of</label><select class="form-select" id="sClassT"></select><div class="form-text" id="ctHint"></div></div>
+        <div class="col-md-4"><label class="form-label">Gender</label><select class="form-select" id="sGender"><option>Male</option><option>Female</option></select></div>
+        <div class="col-md-4"><label class="form-label">Phone <span class="req">*</span></label><input class="form-control mono" id="sPhone" pattern="01[3-9][0-9]{8}" required><div class="invalid-feedback">11 digits starting with 01</div></div>
+        <div class="col-md-6"><label class="form-label">Email</label><input type="email" class="form-control" id="sEmail"></div>
+        <div class="col-md-3"><label class="form-label">Joining Date <span class="req">*</span></label><input type="date" class="form-control" id="sJoin" required></div>
+        <div class="col-md-3"><label class="form-label">Status</label><select class="form-select" id="sStatus"><option>Active</option><option>Inactive</option></select></div>
+        <div class="col-12"><label class="form-label">Address</label><input class="form-control" id="sAddress"></div>
+      </div>
+      <div class="form-section-title mt-4"><i class="bi bi-wallet"></i>Salary</div>
+      <div class="row g-3" id="salNew">
+        <div class="col-md-4"><label class="form-label">Monthly Salary (৳) <span class="req">*</span></label><input type="number" class="form-control" id="sSalary" min="1" step="1"><div class="invalid-feedback">Enter a whole amount above 0</div></div>
+        <div class="col-md-4"><label class="form-label">Effective Date <span class="req">*</span></label><input type="date" class="form-control" id="sEff"><div class="invalid-feedback">Cannot be before the joining date</div></div>
+        <div class="col-md-4 d-flex align-items-end"><div class="small text-muted">Salary from this date onward. Raise it later with <b>Revise salary</b>.</div></div>
+      </div>
+      <div id="salEdit" class="d-flex align-items-center gap-3 flex-wrap" style="display:none!important">
+        <div><div class="small text-muted">Current salary</div><div class="fs-5 fw-bold" id="sCur"></div></div>
+        <div class="small text-muted" id="sCurSince"></div>
+        <button type="button" class="btn btn-soft btn-sm ms-auto" id="btnRevise"><i class="bi bi-graph-up-arrow me-1"></i>Revise salary</button>
+      </div>
+    </div>
+    <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary" id="smSave"><i class="bi bi-check2 me-1"></i>Save</button></div>
+  </form>
+</div></div></div>
+
+<!-- salary history / revision -->
+<div class="modal fade" id="salModal" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title">Salary · <span id="hName"></span></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <div class="table-responsive"><table class="table table-sm">
+      <thead><tr><th>Effective From</th><th class="amt">Monthly Salary</th><th class="amt">Change</th><th>Note</th><th></th></tr></thead><tbody id="hBody"></tbody></table></div>
+    <form id="revForm" class="border rounded p-3 bg-light" novalidate>
+      <div class="fw-semi mb-2"><i class="bi bi-plus-circle me-1"></i>New salary revision</div>
+      <div class="row g-2 align-items-end">
+        <div class="col-md-3"><label class="form-label">New Salary (৳)</label><input type="number" class="form-control" id="rAmt" min="1" step="1" required></div>
+        <div class="col-md-3"><label class="form-label">Effective Date</label><input type="date" class="form-control" id="rEff" required></div>
+        <div class="col-md-4"><label class="form-label">Note</label><input class="form-control" id="rNote" placeholder="e.g. Annual increment"></div>
+        <div class="col-md-2 d-grid"><button class="btn btn-primary">Add</button></div>
+      </div>
+      <div class="small text-muted mt-2" id="rHint">Salary of a month = the revision in effect on the last day of that month. Months already paid are not changed.</div>
+    </form>
+  </div>
+</div></div></div>
+  </div>
+</div>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/hr.js"></script>
+<script src="../assets/js/exam.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS;
+  const smodal = new bootstrap.Modal('#staffModal'), hmodal = new bootstrap.Modal('#salModal');
+  let ed = null, cur = null;
+  const fillDesig = keep => { $('#sDesig').html(App.options(S.designations)); if (keep) $('#sDesig').val(keep); $('#fDesig').html(App.options(S.designations, { all: 'All' })); };
+  fillDesig();
+  $('#sSubject').html(App.options(S.subjects, { all: '—' }));
+  const CT = [].concat(...S.classes.map(c => S.sections.map(s => c + '|' + s)));
+  const ctOwner = (k, except) => S.staff.find(x => x.classTeacherOf === k && x.status === 'Active' && x.id !== except);
+  const fillCT = except => $('#sClassT').html('<option value="">— none —</option>' + CT.map(k => { const o = ctOwner(k, except); return `<option value="${k}">${k.replace('|', '-')}${o ? ' · ' + App.esc(o.name) : ''}</option>`; }).join(''));
+  const userOf = s => S.users.find(u => u.staffId === s.id);
+
+  function kpis() {
+    const act = S.staff.filter(s => s.status === 'Active');
+    const bill = S.sum(act, s => (S.currentSalary(s) || {}).amount || 0);
+    const k = (ic, c, l, v, sub) => `<div class="col-6 col-xl-3"><div class="card h-100"><div class="card-body kpi"><div class="kpi-icon ${c}"><i class="bi ${ic}"></i></div><div><div class="kpi-label">${l}</div><div class="kpi-value">${v}</div><div class="kpi-sub">${sub}</div></div></div></div></div>`;
+    $('#kpis').html(k('bi-people', 'ic-blue', 'Active Staff', act.length, `${S.staff.length - act.length} inactive`) +
+      k('bi-easel', 'ic-teal', 'Teachers', act.filter(s => s.designation === 'Teacher').length, 'active') +
+      k('bi-wallet', 'ic-green', 'Monthly Salary Bill', App.money(bill), 'current salaries') +
+      k('bi-person-gear', 'ic-violet', 'Other Staff', act.filter(s => s.designation !== 'Teacher').length, S.designations.filter(d => d !== 'Teacher').join(', ')));
+  }
+  const rows = () => S.staff.filter(s => (!$('#fDesig').val() || s.designation === $('#fDesig').val()) && (!$('#fStatus').val() || s.status === $('#fStatus').val()));
+  const dt = App.dt('#tbl', {
+    data: rows(), order: [[0, 'asc']],
+    columns: [
+      { data: 'id', render: d => `<span class="mono fw-semi">${d}</span>` },
+      { data: 'name', render: (d, t, s) => t === 'display' ? App.person(s, s.phone) : d },
+      { data: 'designation', render: (d, t, s) => t === 'display' ? App.badge(d, d === 'Teacher' ? 'info' : d === 'Manager' ? 'violet' : d === 'Accountant' ? 'teal' : 'secondary') + (s.subject ? `<div class="small text-muted">${App.esc(s.subject)}</div>` : '') : d },
+      { data: 'classTeacherOf', defaultContent: '', render: (d, t) => d ? (t === 'display' ? `<span class="badge bs-teal">${d.replace('|', '-')}</span>` : d) : (t === 'display' ? '<span class="text-muted">—</span>' : '') },
+      { data: 'joinDate', render: (d, t) => t === 'display' ? App.date(d) : d },
+      { data: null, className: 'amt', render: (d, t, s) => { const c = S.currentSalary(s); return t === 'display' ? `<b>${App.money(c ? c.amount : 0)}</b>` : (c ? c.amount : 0); } },
+      { data: null, render: (d, t, s) => { const c = S.currentSalary(s), up = (s.salaries || []).find(x => x.effective > S.TODAY_ISO); return t === 'display' ? (c ? App.date(c.effective) : '—') + (up ? `<div class="small text-primary">${App.money(up.amount)} from ${App.date(up.effective)}</div>` : '') + `<div class="small text-muted">${s.salaries.length} revision${s.salaries.length > 1 ? 's' : ''}</div>` : (c ? c.effective : ''); } },
+      { data: null, render: (d, t, s) => { const u = userOf(s); return u ? `<span class="mono small">${App.esc(u.username)}</span><div class="small text-muted">${App.esc(u.role)}</div>` : `<a class="small" href="users.html?staff=${s.id}">Create user</a>`; } },
+      { data: 'status', render: d => App.statusBadge(d) },
+      { data: null, orderable: false, className: 'text-end text-nowrap', render: (d, t, s) => `<button class="btn btn-light btn-xs edit" data-id="${s.id}" title="Edit"><i class="bi bi-pencil"></i></button> <button class="btn btn-soft btn-xs sal" data-id="${s.id}" title="Salary history / revise"><i class="bi bi-wallet"></i> Salary</button>` }
+    ]
+  });
+  const reload = () => { dt.clear().rows.add(rows()).draw(); kpis(); };
+  kpis();
+  $('#fDesig,#fStatus').on('change', reload);
+  $('#btnExport').on('click', () => App.exportDT(dt, 'staff_list.xlsx', 'Staff'));
+
+  const syncSubj = () => $('.subj-box').toggle($('#sDesig').val() === 'Teacher');
+  $('#sDesig').on('change', syncSubj);
+  $('#sJoin').on('change', () => { if (!ed && (!$('#sEff').val() || $('#sEff').val() < $('#sJoin').val())) $('#sEff').val($('#sJoin').val()); });
+
+  function openForm(s) {
+    ed = s || null;
+    const f = $('#staffForm')[0]; f.reset(); $(f).removeClass('was-validated'); $('#sSalary,#sEff').removeClass('is-invalid');
+    $('#smTitle').text(ed ? 'Edit Staff · ' + ed.name : 'Add Staff');
+    $('#sId').val(ed ? ed.id : S.nextStaffId());
+    fillCT(ed && ed.id); $('#sClassT').val(ed ? ed.classTeacherOf || '' : ''); $('#ctHint').text('');
+    if (ed) {
+      $('#sName').val(ed.name); $('#sDesig').val(ed.designation); $('#sSubject').val(ed.subject || ''); $('#sGender').val(ed.gender);
+      $('#sPhone').val(ed.phone); $('#sEmail').val(ed.email); $('#sJoin').val(ed.joinDate); $('#sStatus').val(ed.status); $('#sAddress').val(ed.address);
+      const c = S.currentSalary(ed);
+      $('#sCur').text(App.money(c ? c.amount : 0)); $('#sCurSince').text(c ? 'effective from ' + App.date(c.effective) + ' · ' + ed.salaries.length + ' revision(s)' : '');
+    } else { $('#sJoin').val(S.TODAY_ISO); $('#sEff').val(S.TODAY_ISO); $('#sDesig').val('Teacher'); }
+    $('#salNew').toggle(!ed); $('#salEdit').attr('style', ed ? '' : 'display:none!important');
+    syncSubj(); smodal.show();
+  }
+  $('#btnAdd').on('click', () => openForm());
+  $(document).on('click', '.edit', function () { openForm(S.findStaff($(this).data('id'))); });
+
+  $('#newDesig').on('click', e => {
+    e.preventDefault();
+    Swal.fire({ title: 'New designation', input: 'text', inputPlaceholder: 'e.g. Librarian', showCancelButton: true, confirmButtonColor: '#1E3A8A',
+      inputValidator: v => !v.trim() ? 'Enter a name' : S.designations.some(d => d.toLowerCase() === v.trim().toLowerCase()) ? 'Already exists' : null })
+      .then(r => { if (!r.isConfirmed) return; const d = r.value.trim(); S.saveDesignations(S.designations.concat([d])); fillDesig(d); syncSubj(); App.toast(d + ' added'); });
+  });
+
+  $('#staffForm').on('submit', function (e) {
+    e.preventDefault();
+    $(this).addClass('was-validated');
+    let ok = this.checkValidity();
+    if (!ed) {
+      const amt = $('#sSalary').val(), eff = $('#sEff').val();
+      const badAmt = !/^\d+$/.test(amt) || +amt < 1, badEff = !eff || eff < $('#sJoin').val();
+      $('#sSalary').toggleClass('is-invalid', badAmt); $('#sEff').toggleClass('is-invalid', badEff);
+      ok = ok && !badAmt && !badEff;
+    }
+    if (!ok) return App.toast('Please fix the highlighted fields', 'error');
+    const ctk = $('#sDesig').val() === 'Teacher' ? $('#sClassT').val() : '', prevOwner = ctk && ctOwner(ctk, ed && ed.id);
+    if (prevOwner && !window.confirm(`${prevOwner.name} is class teacher of ${ctk.replace('|', '-')}. Move it to this teacher?`)) return;
+    if (prevOwner) { prevOwner.classTeacherOf = ''; S.saveStaff(prevOwner); }
+    const o = Object.assign({}, ed || {}, {
+      id: $('#sId').val(), name: $('#sName').val().trim(), designation: $('#sDesig').val(), subject: $('#sDesig').val() === 'Teacher' ? $('#sSubject').val() : '', classTeacherOf: $('#sDesig').val() === 'Teacher' ? $('#sClassT').val() : '',
+      gender: $('#sGender').val(), phone: $('#sPhone').val().trim(), email: $('#sEmail').val().trim(), joinDate: $('#sJoin').val(), status: $('#sStatus').val(), address: $('#sAddress').val().trim()
+    });
+    if (!ed) o.salaries = [{ amount: +$('#sSalary').val(), effective: $('#sEff').val(), note: 'Joining salary' }];
+    S.saveStaff(o); smodal.hide(); reload();
+    App.toast(ed ? 'Staff updated' : `${o.name} added (${o.id})`);
+  });
+
+  /* ---------- salary history / revision ---------- */
+  function renderHist() {
+    const list = cur.salaries.slice().sort((a, b) => a.effective.localeCompare(b.effective));
+    const now = S.currentSalary(cur);
+    $('#hName').text(`${cur.name} (${cur.designation})`);
+    $('#hBody').html(list.map((x, i) => {
+      const prev = list[i - 1], ch = prev ? x.amount - prev.amount : 0;
+      const tag = x === now ? App.badge('Current', 'success') : x.effective > S.TODAY_ISO ? App.badge('Upcoming', 'info') : '';
+      const paid = S.salaryPayments.some(p => p.staffId === cur.id && S.monthEnd(p.month) >= x.effective);
+      return `<tr><td>${App.date(x.effective)} ${tag}</td><td class="amt fw-semi">${App.money(x.amount)}</td><td class="amt ${ch > 0 ? 'text-success' : ch < 0 ? 'text-danger' : 'text-muted'}">${prev ? (ch > 0 ? '+' : '') + App.money(ch) + ` <small>(${App.pct(ch, prev.amount)}%)</small>` : '—'}</td><td class="small">${App.esc(x.note || '')}</td>
+        <td class="text-end">${i && !paid ? `<button class="btn btn-light btn-xs del-rev" data-eff="${x.effective}" title="Remove"><i class="bi bi-trash"></i></button>` : ''}</td></tr>`;
+    }).join(''));
+    $('#rEff').attr('min', cur.joinDate);
+  }
+  $(document).on('click', '.sal', function () { cur = S.findStaff($(this).data('id')); $('#revForm')[0].reset(); $('#rEff').val(S.TODAY_ISO); renderHist(); hmodal.show(); });
+  $('#revForm').on('submit', function (e) {
+    e.preventDefault();
+    const amt = $('#rAmt').val(), eff = $('#rEff').val();
+    if (!/^\d+$/.test(amt) || +amt < 1) return App.toast('Enter a whole salary amount', 'error');
+    if (!eff || eff < cur.joinDate) return App.toast('Effective date must be on or after the joining date', 'error');
+    if (cur.salaries.some(x => x.effective === eff)) return App.toast('A revision already exists on ' + App.date(eff), 'error');
+    const paidAfter = S.salaryPayments.filter(p => p.staffId === cur.id && S.monthEnd(p.month) >= eff);
+    const old = S.salaryOn(cur, eff);
+    App.confirm('Revise salary?', `<b>${App.esc(cur.name)}</b>: ${App.money(old ? old.amount : 0)} → <b>${App.money(+amt)}</b> from <b>${App.date(eff)}</b>.${paidAfter.length ? `<div class="alert alert-warning small mt-2 mb-0">${paidAfter.length} month(s) after this date are already paid and stay as paid.</div>` : ''}`, 'Save revision').then(ok => {
+      if (!ok) return;
+      cur.salaries.push({ amount: +amt, effective: eff, note: $('#rNote').val().trim() });
+      S.saveStaff(cur); renderHist(); reload(); this.reset(); $('#rEff').val(S.TODAY_ISO);
+      App.toast('Salary revised');
+    });
+  });
+  $(document).on('click', '.del-rev', function () {
+    const eff = $(this).data('eff');
+    cur.salaries = cur.salaries.filter(x => x.effective !== eff); S.saveStaff(cur); renderHist(); reload(); App.toast('Revision removed');
+  });
+});
+</script>
+</body>
+</html>

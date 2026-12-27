@@ -9,6 +9,15 @@
   const App = w.App = {};
   const body = document.body;
 
+  /* ---------- school logo ---------- */
+  const appSrc = (document.querySelector('script[src$="assets/js/app.js"]') || { getAttribute: () => 'assets/js/app.js' }).getAttribute('src');
+  App.BASE = appSrc.replace('assets/js/app.js', '');                       // '' on root pages, '../' inside admin/ student/ teacher/
+  App.absUrl = u => new URL(u, location.href).href;
+  /** Logo URL: an uploaded logo (Settings) or the bundled one; big = print quality. */
+  App.logoUrl = big => S.school.logo || App.BASE + 'assets/img/logo-' + (big ? 512 : 160) + '.webp';
+  App.logo = (size = 40, cls = '') => `<img src="${App.logoUrl(size > 90)}" alt="${String(S.school.name).replace(/"/g, '')} logo" class="school-logo ${cls}" width="${size}" height="${size}">`;
+  (function () { const l = document.createElement('link'); l.rel = 'icon'; l.href = App.logoUrl(false); document.head.appendChild(l); })();
+
   /* ---------- formatting ---------- */
   App.money = n => '৳ ' + Math.round(Number(n) || 0).toLocaleString('en-IN');
   App.num = n => Math.round(Number(n) || 0).toLocaleString('en-IN');
@@ -20,7 +29,7 @@
 
   App.badge = (text, tone) => `<span class="badge bs-${tone}">${App.esc(text)}</span>`;
   App.statusBadge = st => {
-    const map = { Paid: 'success', Clear: 'success', Eligible: 'success', Active: 'success', Promoted: 'teal', Partial: 'warning', Due: 'danger', Overdue: 'danger', Blocked: 'danger', Waived: 'secondary', Upcoming: 'info', Inactive: 'secondary', Override: 'violet' };
+    const map = { Paid: 'success', Clear: 'success', Eligible: 'success', Active: 'success', Promoted: 'teal', Partial: 'warning', Due: 'danger', Overdue: 'danger', Blocked: 'danger', Waived: 'secondary', Upcoming: 'info', Inactive: 'secondary', Override: 'violet', Void: 'danger', Voided: 'danger', Reversed: 'danger' };
     return App.badge(st, map[st] || 'secondary');
   };
   const typeMeta = {
@@ -130,41 +139,69 @@
     if (!opts.keep) $el.val(null).trigger('change');
   };
 
+  /** "Void" badge with the reason as a tooltip (for voided receipts). */
+  App.voidBadge = info => `<span class="badge bs-danger" title="${App.esc((info.reason || '') + (info.note ? ' – ' + info.note : '') + ' · by ' + (info.by || '') + ' · ' + App.dateTime(info.at))}"><i class="bi bi-x-octagon me-1"></i>Void</span>`;
+  /** Ask for a void reason (admin). Resolves { reason, note } or null. */
+  App.voidDialog = (title, html, btn) => Swal.fire({
+    title, icon: 'warning', showCancelButton: true, confirmButtonText: btn || 'Void', confirmButtonColor: '#DC2626', focusCancel: true,
+    html: `<div class="text-start small">${html}<label class="form-label mt-3">Reason <span class="text-danger">*</span></label><select id="vdReason" class="form-select mb-2">${S.VOID_REASONS.map(r => `<option>${r}</option>`).join('')}</select>
+      <label class="form-label">Note</label><input id="vdNote" class="form-control" placeholder="What happened?"><div class="text-muted mt-2"><i class="bi bi-shield-lock me-1"></i>Recorded in the Void / Reversal Log with your name.</div></div>`,
+    preConfirm: () => { const reason = $('#vdReason').val(), note = $('#vdNote').val().trim(); if (reason === 'Other' && !note) { Swal.showValidationMessage('Write a note for "Other"'); return false; } return { reason, note }; }
+  }).then(r => r.isConfirmed ? r.value : null);
+  /** Void a fee receipt after asking for the reason. Resolves the voided receipt or null. */
+  App.voidReceipt = no => {
+    const r = S.findReceipt(no), s = r && S.findStudent(r.sid);
+    if (!r || S.receiptVoid(no)) return Promise.resolve(null);
+    if (!S.isAdmin()) { App.toast('Only an Admin can void a payment', 'error'); return Promise.resolve(null); }
+    return App.voidDialog('Void receipt ' + no + '?', `<div class="alert alert-danger py-2 mb-0"><b>${App.esc(s ? s.name : r.sid)}</b> · ${App.money(r.total)}${r.waiver ? ' + waiver ' + App.money(r.waiver) : ''}<br>${r.items.map(i => App.esc(i.name + ' ' + i.period)).join(', ')}<br><small>These fees become <b>due again</b>. The receipt stays on record marked VOID.</small></div>`, 'Void receipt')
+      .then(v => { if (!v) return null; const x = S.voidReceipt(no, v.reason, v.note, S.currentUserName()); App.toast('Receipt ' + no + ' voided'); return x; });
+  };
+
+  /** Payslip HTML for a salary payment. */
+  App.payslip = (p, s) => `<div class="d-flex align-items-center gap-3 mb-3 pb-2 border-bottom"><img src="${App.absUrl(App.logoUrl(true))}" alt="logo" width="64" height="64" style="border-radius:50%;object-fit:contain">
+      <div class="flex-grow-1"><h5 class="mb-0">${App.esc(S.school.name)}</h5><div class="small text-muted">${App.esc(S.school.address)}</div></div>
+      <div class="text-end"><div class="badge text-bg-primary">PAYSLIP</div><div class="small text-muted">${S.ymLabel(p.month)}</div></div></div>
+    <table class="table table-sm small"><tr><th>Staff</th><td>${App.esc(s.name)} (${s.id})</td></tr><tr><th>Designation</th><td>${App.esc(s.designation)}${s.subject ? ' · ' + App.esc(s.subject) : ''}</td></tr>
+    <tr><th>Basic salary</th><td class="text-end">${App.money(p.basic)}</td></tr><tr><th>Bonus</th><td class="text-end">${App.money(p.bonus)}</td></tr><tr><th>Deduction</th><td class="text-end">− ${App.money(p.deduction)}</td></tr>
+    <tr class="table-light"><th>Net paid</th><td class="text-end fw-bold">${App.money(p.net)}</td></tr>
+    <tr><th>Paid on</th><td>${App.date(p.date)} · ${App.esc(p.channel)}</td></tr><tr><th>Expense entry</th><td>${App.esc(p.expenseId)}</td></tr>${p.note ? `<tr><th>Note</th><td>${App.esc(p.note)}</td></tr>` : ''}<tr><th>Paid by</th><td>${App.esc(p.by)}</td></tr></table>
+    <div class="d-flex justify-content-between small text-muted mt-4"><span>Received by ______________</span><span>Authorised by ______________</span></div>`;
+  /** Print a piece of HTML in a clean window (payslips, slips). */
+  App.printHtml = (html, title) => {
+    const w = window.open('', '_blank');
+    if (!w) return App.toast('Allow pop-ups to print', 'warning');
+    w.document.write('<html><head><title>' + App.esc(title || 'Print') + '</title><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"></head><body class="p-4" style="max-width:640px;margin:auto">' + html + '<scr' + 'ipt>setTimeout(function(){print()},500)</scr' + 'ipt></body></html>');
+    w.document.close();
+  };
+  /** Month calendar. cell(iso) → { cls, html, title } for each day. Week starts Saturday (Bangladesh school week). */
+  App.calendar = (y, m, cell) => {
+    const first = new Date(y, m, 1), days = new Date(y, m + 1, 0).getDate();
+    const order = [6, 0, 1, 2, 3, 4, 5], names = ['Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+    const lead = order.indexOf(first.getDay());
+    let html = `<div class="cal"><div class="cal-head">${names.map((n, i) => `<div class="${i === 0 || i === 6 ? 'we' : ''}">${n}</div>`).join('')}</div><div class="cal-grid">`;
+    for (let i = 0; i < lead; i++) html += '<div class="cal-cell empty"></div>';
+    for (let d = 1; d <= days; d++) {
+      const k = `${y}-${S.pad(m + 1)}-${S.pad(d)}`, c = cell ? cell(k) || {} : {};
+      html += `<div class="cal-cell ${c.cls || ''} ${k === S.TODAY_ISO ? 'today' : ''}" data-date="${k}" title="${App.esc(c.title || '')}"><div class="cal-d">${d}</div>${c.html || ''}</div>`;
+    }
+    return html + '</div></div>';
+  };
+
   /* ---------- layout: admin ---------- */
-  const adminMenu = [
-    { h: 'Main' },
-    { id: 'dashboard', t: 'Dashboard', i: 'bi-grid-1x2', href: 'dashboard.html' },
-    { id: 'collection', t: 'Fee Collection', i: 'bi-cash-coin', href: 'collection.html' },
-    { h: 'Students' },
-    { id: 'students', t: 'Student List', i: 'bi-people', href: 'students.html' },
-    { id: 'student-form', t: 'Add Student', i: 'bi-person-plus', href: 'student-form.html' },
-    { id: 'student-bulk', t: 'Bulk Add Students', i: 'bi-file-earmark-spreadsheet', href: 'student-bulk.html' },
-    { id: 'promotion', t: 'Promotion', i: 'bi-arrow-up-circle', href: 'promotion.html' },
-    { h: 'Fees Setup' },
-    { id: 'components', t: 'Fee Components', i: 'bi-boxes', href: 'components.html' },
-    { id: 'fee-config', t: 'Fee Configuration', i: 'bi-sliders', href: 'fee-config.html' },
-    { id: 'payable-months', t: 'Payable Months', i: 'bi-calendar3', href: 'payable-months.html' },
-    { id: 'adhoc-upload', t: 'Adhoc Fee Upload', i: 'bi-file-earmark-arrow-up', href: 'adhoc-upload.html' },
-    { h: 'Reports' },
-    { id: 'report-due', t: 'Due List', i: 'bi-exclamation-octagon', href: 'reports.html?r=due' },
-    { id: 'report-outstanding', t: 'Total Outstanding', i: 'bi-pie-chart', href: 'reports.html?r=outstanding' },
-    { id: 'report-students', t: 'Student List', i: 'bi-person-lines-fill', href: 'reports.html?r=students' },
-    { id: 'report-coll-student', t: 'Collection · Student', i: 'bi-receipt', href: 'reports.html?r=coll-student' },
-    { id: 'report-coll-class', t: 'Collection · Class', i: 'bi-building', href: 'reports.html?r=coll-class' },
-    { id: 'report-channel', t: 'Channel Summary', i: 'bi-wallet2', href: 'reports.html?r=channel' },
-    { id: 'report-waiver', t: 'Waiver Report', i: 'bi-dash-circle', href: 'reports.html?r=waiver' },
-    { id: 'report-promotion', t: 'Promotion Report', i: 'bi-graph-up-arrow', href: 'reports.html?r=promotion' },
-    { h: 'System' },
-    { id: 'settings', t: 'Settings', i: 'bi-gear', href: 'settings.html' }
-  ];
+  /* menu items come from SMS.MENU (hr.js); each user only sees the menus the admin gave them */
+  const visibleMenu = u => {
+    const items = S.MENU.filter(m => m.h || S.can(m.id, u));
+    return items.filter((m, i) => !m.h || (items[i + 1] && !items[i + 1].h));      // drop empty section headers
+  };
+  App.homeOf = u => { const id = S.can('dashboard', u) ? 'dashboard' : (u.menus || []).find(x => S.menuItem(x)); const m = id && S.menuItem(id); return m ? m.href : '../index.html'; };
 
   function renderAdmin() {
-    const page = body.dataset.page;
-    const nav = adminMenu.map(m => m.h ? `<div class="sb-head">${m.h}</div>` :
+    const page = body.dataset.page, me = S.currentUser();
+    const nav = visibleMenu(me).map(m => m.h ? `<div class="sb-head">${m.h}</div>` :
       `<a class="sb-link ${m.id === page ? 'active' : ''}" href="${m.href}" title="${m.t}"><i class="bi ${m.i}"></i><span>${m.t}</span></a>`).join('');
     $('body').prepend(`
       <aside class="sidebar" aria-label="Main navigation">
-        <div class="sb-brand"><div class="sb-logo">${App.esc(S.school.short)}</div><div class="sb-text"><strong>${App.esc(S.school.name)}</strong><small>School Management</small></div></div>
+        <div class="sb-brand"><div class="sb-logo">${App.logo(40)}</div><div class="sb-text"><strong>${App.esc(S.school.name)}</strong><small>School Management</small></div></div>
         <nav class="sb-nav">${nav}</nav>
         <div class="sb-foot sb-text"><i class="bi bi-calendar-check me-1"></i>Academic Year ${S.YEAR}</div>
       </aside><div class="sb-backdrop"></div>`);
@@ -190,18 +227,32 @@
             </div>
           </div>
           <div class="dropdown">
-            <a href="#" class="tb-user" data-bs-toggle="dropdown">${App.avatar('Admin User', 34)}<div class="d-none d-md-block lh-sm"><div class="fw-semi">Admin User</div><small class="text-muted">Super Admin</small></div><i class="bi bi-chevron-down small text-muted"></i></a>
+            <a href="#" class="tb-user" data-bs-toggle="dropdown">${App.avatar(me.name, 34)}<div class="d-none d-md-block lh-sm"><div class="fw-semi">${App.esc(me.name)}</div><small class="text-muted">${me.role === 'Admin' ? 'Super Admin' : App.esc(me.role)} · ${App.esc(me.username)}</small></div><i class="bi bi-chevron-down small text-muted"></i></a>
             <ul class="dropdown-menu dropdown-menu-end">
-              <li><a class="dropdown-item" href="settings.html"><i class="bi bi-gear me-2"></i>Settings</a></li>
-              <li><a class="dropdown-item" href="#" id="resetDemo"><i class="bi bi-arrow-counterclockwise me-2"></i>Reset demo data</a></li>
+              <li class="px-3 py-1 small text-muted">${me.menus.length} menu${me.menus.length === 1 ? '' : 's'} allowed</li>
+              ${S.can('settings', me) ? '<li><a class="dropdown-item" href="settings.html"><i class="bi bi-gear me-2"></i>Settings</a></li>' : ''}
+              ${S.can('users', me) ? '<li><a class="dropdown-item" href="users.html"><i class="bi bi-shield-lock me-2"></i>Users &amp; Access</a></li>' : ''}
+              ${me.role === 'Admin' ? '<li><a class="dropdown-item" href="#" id="resetDemo"><i class="bi bi-arrow-counterclockwise me-2"></i>Reset demo data</a></li>' : ''}
               <li><hr class="dropdown-divider"></li>
-              <li><a class="dropdown-item text-danger" href="../index.html"><i class="bi bi-box-arrow-right me-2"></i>Logout</a></li>
+              <li><a class="dropdown-item text-danger js-logout" href="../index.html"><i class="bi bi-box-arrow-right me-2"></i>Logout</a></li>
             </ul>
           </div>
         </div>
       </header>`);
     $('.main').append(`<footer class="app-footer d-flex justify-content-between no-print"><span>© ${S.YEAR} ${App.esc(S.school.name)}</span><span>School Management System v1.0</span></footer>`);
 
+    if (!S.can('collection', me)) $('.tb-search, .tb-notify').remove();
+    $('.crumb a').first().attr('href', App.homeOf(me));
+    // page guard: a user without this menu sees an access-denied card instead of the page
+    if (!S.can(page, me)) {
+      $('.content').html(`<div class="card mx-auto mt-4" style="max-width:520px"><div class="card-body text-center p-5">
+        <div class="kpi-icon ic-red mx-auto mb-3" style="width:64px;height:64px;font-size:1.8rem"><i class="bi bi-shield-lock"></i></div>
+        <h4>Access denied</h4><p class="text-muted">${App.esc(me.name)} (${App.esc(me.role)}) does not have access to this page. Ask the admin to add it from <b>Users &amp; Access</b>.</p>
+        <a class="btn btn-primary" href="${App.homeOf(me)}"><i class="bi bi-house me-1"></i>Go to my home</a></div></div>`);
+      App.denied = true;
+      $.holdReady(true);            // keep the page script from running on the removed content
+    }
+    $(document).on('click', '.js-logout', () => S.logout());
     if (localStorage.getItem('sms_ui_collapsed') === '1') body.classList.add('sb-collapsed');
     $('#sbToggle').on('click', () => {
       if (window.innerWidth < 992) body.classList.toggle('sb-open');
@@ -231,7 +282,7 @@
     $('body').prepend(`
       <nav class="navbar navbar-expand-lg stu-nav">
         <div class="container-xl">
-          <a class="navbar-brand" href="dashboard.html"><span class="sb-logo" style="width:34px;height:34px">${App.esc(S.school.short)}</span><span>Student Portal</span></a>
+          <a class="navbar-brand" href="dashboard.html">${App.logo(36)}<span>Student Portal</span></a>
           <button class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#stuNav" aria-label="Menu"><i class="bi bi-list text-white fs-4"></i></button>
           <div class="collapse navbar-collapse" id="stuNav">
             <ul class="navbar-nav mx-auto gap-1">${links.map(l => `<li class="nav-item"><a class="nav-link ${l.id === page ? 'active' : ''}" href="${l.href}"><i class="bi ${l.i} me-1"></i>${l.t}</a></li>`).join('')}</ul>
@@ -249,7 +300,51 @@
     $('body').append(`<footer class="text-center text-muted small py-4 no-print">© ${S.YEAR} ${App.esc(S.school.name)} · Student Portal</footer>`);
   }
 
-  if (body.dataset.role === 'admin') renderAdmin();
+  /* ---------- layout: teacher portal ---------- */
+  function renderTeacher() {
+    const me = S.currentUser(), st = S.findStaff(me.staffId);
+    if (!localStorage.getItem('sms_user') || me.role !== 'Teacher') {       // only signed-in teachers
+      if (me.role === 'Teacher' || !localStorage.getItem('sms_user')) { location.replace('../index.html'); } 
+      else { $('.content').html('<div class="alert alert-warning m-4">The Teacher Portal is for teacher users. <a href="../admin/' + App.esc(S.menuItem(S.can('dashboard', me) ? 'dashboard' : me.menus[0]).href) + '">Go to the admin panel</a></div>'); $.holdReady(true); }
+      return;
+    }
+    App.me = me; App.myStaff = st;
+    const page = body.dataset.page;
+    const links = [
+      { id: 'dashboard', t: 'Dashboard', i: 'bi-house', href: 'dashboard.html' },
+      { id: 'attendance', t: 'Class Attendance', i: 'bi-person-check', href: 'attendance.html' },
+      { id: 'students', t: 'My Class', i: 'bi-people', href: 'students.html' },
+      { id: 'marks', t: 'Marks Entry', i: 'bi-pencil-square', href: 'marks.html' },
+      { id: 'holidays', t: 'Holidays', i: 'bi-calendar-event', href: 'holidays.html' },
+      { id: 'profile', t: 'My Profile', i: 'bi-person', href: 'profile.html' }
+    ];
+    $('body').prepend(`
+      <nav class="navbar navbar-expand-lg stu-nav">
+        <div class="container-xl">
+          <a class="navbar-brand" href="dashboard.html">${App.logo(36)}<span>Teacher Portal</span></a>
+          <button class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#tNav" aria-label="Menu"><i class="bi bi-list text-white fs-4"></i></button>
+          <div class="collapse navbar-collapse" id="tNav">
+            <ul class="navbar-nav mx-auto gap-1">${links.map(l => `<li class="nav-item"><a class="nav-link ${l.id === page ? 'active' : ''}" href="${l.href}"><i class="bi ${l.i} me-1"></i>${l.t}</a></li>`).join('')}</ul>
+            <div class="dropdown">
+              <a href="#" class="d-flex align-items-center gap-2 text-white" data-bs-toggle="dropdown">${App.avatar(me.name, 34)}<div class="lh-sm d-none d-lg-block"><div class="fw-semi">${App.esc(me.name)}</div><small style="color:#94A3B8">${st ? App.esc(st.designation) + (st.classTeacherOf ? ' · Class teacher ' + App.esc(st.classTeacherOf.replace('|', '-')) : '') : 'Teacher'}</small></div><i class="bi bi-chevron-down small"></i></a>
+              <ul class="dropdown-menu dropdown-menu-end">
+                <li><a class="dropdown-item" href="profile.html"><i class="bi bi-person me-2"></i>My Profile</a></li>
+                <li><hr class="dropdown-divider"></li>
+                <li><a class="dropdown-item text-danger js-logout" href="../index.html"><i class="bi bi-box-arrow-right me-2"></i>Logout</a></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </nav>`);
+    $('body').append(`<footer class="text-center text-muted small py-4 no-print">© ${S.YEAR} ${App.esc(S.school.name)} · Teacher Portal</footer>`);
+    $(document).on('click', '.js-logout', () => S.logout());
+  }
+
+  // modals must live directly under <body>: the animated .content wrapper would trap them under the backdrop
+  $('.content .modal, main .modal').appendTo('body');
+  if (body.dataset.role === 'admin' && S.currentUser().role === 'Teacher' && localStorage.getItem('sms_user')) { location.replace('../teacher/dashboard.html'); $.holdReady(true); }
+  else if (body.dataset.role === 'admin') renderAdmin();
+  if (body.dataset.role === 'teacher') renderTeacher();
   if (body.dataset.role === 'student') renderStudent();
 
   $(document).on('click', '#resetDemo', e => {

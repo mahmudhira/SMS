@@ -131,6 +131,8 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <!-- App -->
 <script src="../assets/js/data.js"></script>
+<script src="../assets/js/hr.js"></script>
+<script src="../assets/js/exam.js"></script>
 <script src="../assets/js/app.js"></script>
 <script>
 $(function () {
@@ -138,15 +140,16 @@ $(function () {
   let stu = null, led = null, recvTouched = false;
   const todayKey = `${S.YEAR}-${S.pad(S.CUR_MONTH + 1)}-${S.pad(S.TODAY.getDate())}`;
 
-  $('#chanBox').html(S.channels.map((c, i) => `<div class="col"><input type="radio" class="btn-check" name="chan" id="ch-${c.id}" value="${c.id}" ${i === 0 ? 'checked' : ''}><label class="choice-card channel-opt" for="ch-${c.id}" style="color:${c.color}"><i class="bi ${c.icon}"></i>${c.id}</label></div>`).join(''));
+  $('#chanBox').html(S.channels.map((c, i) => `<div class="col"><input type="radio" class="btn-check" name="chan" id="ch-${c.id}" value="${c.id}" ${c.id === 'Cash' ? 'checked' : ''}><label class="choice-card channel-opt" for="ch-${c.id}" style="color:${c.color}"><i class="bi ${c.icon}"></i>${c.id}</label></div>`).join(''));
   App.studentPicker($('#stuPick'), { placeholder: 'Or search by name / phone…' });
 
   function renderToday() {
-    const list = S.receipts.filter(r => r.date.startsWith(todayKey)).reverse();
-    $('#todayTotal').text(App.money(S.sum(list, r => r.total)));
-    $('#todayList').html(list.map(r => { const s = S.findStudent(r.sid); return `<li class="list-group-item d-flex justify-content-between"><div><a href="../receipt.html?no=${r.no}" target="_blank" class="mono">${r.no}</a><div class="text-muted">${App.esc(s.name)} · ${r.date.slice(11)}</div></div><div class="text-end"><div class="fw-semi">${App.money(r.total)}</div>${App.channelBadge(r.channel)}</div></li>`; }).join('') || '<li class="list-group-item text-muted text-center py-3">No collections yet today</li>');
+    const list = S.allReceipts.filter(r => r.date.startsWith(todayKey)).reverse();
+    $('#todayTotal').text(App.money(S.sum(list.filter(r => !S.receiptVoid(r.no)), r => r.total)));
+    $('#todayList').html(list.map(r => { const s = S.findStudent(r.sid); return `<li class="list-group-item d-flex justify-content-between"><div><a href="../receipt.html?no=${r.no}" target="_blank" class="mono">${r.no}</a><div class="text-muted">${App.esc(s.name)} · ${r.date.slice(11)}</div></div><div class="text-end"><div class="fw-semi">${S.receiptVoid(r.no) ? `<span class="text-decoration-line-through text-muted">${App.money(r.total)}</span>` : App.money(r.total)}</div>${S.receiptVoid(r.no) ? App.voidBadge(S.receiptVoid(r.no)) : App.channelBadge(r.channel)}${S.isAdmin() && !S.receiptVoid(r.no) ? ` <button class="btn btn-link btn-sm p-0 text-danger void-r" data-no="${r.no}" title="Void (paid by mistake)"><i class="bi bi-x-octagon"></i></button>` : ''}</div></li>`; }).join('') || '<li class="list-group-item text-muted text-center py-3">No collections yet today</li>');
   }
   renderToday();
+  $(document).on('click', '.void-r', function () { App.voidReceipt($(this).data('no')).then(x => { if (!x) return; renderToday(); if (stu && stu.id === x.sid) load(x.sid); }); });
 
   function load(id) {
     const s = S.findStudent(id);
