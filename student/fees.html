@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Fees · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="student" data-page="fees">
+<main class="content container-xl">
+  <div class="page-head">
+    <div><h2>My Fees</h2><p>Month-wise fee ledger for the academic year.</p></div>
+    <div class="d-flex gap-2">
+      <select class="form-select" id="year" style="width:auto"></select>
+      <select class="form-select" id="status" style="width:auto"><option value="">All items</option><option>Due</option><option>Partial</option><option>Paid</option><option>Waived</option><option>Upcoming</option></select>
+    </div>
+  </div>
+
+  <div class="row g-3 mb-3" id="compCards"></div>
+
+  <div class="card">
+    <div class="table-responsive">
+      <table class="table table-hover">
+        <thead><tr><th>Period</th><th>Fee Head</th><th class="amt">Amount</th><th class="amt">Paid</th><th class="amt">Due</th><th>Status</th></tr></thead>
+        <tbody id="body"></tbody>
+        <tfoot id="foot"></tfoot>
+      </table>
+    </div>
+  </div>
+</main>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS, s = App.currentStudent();
+  const sess = S.sessions(s).slice().reverse();
+  $('#year').html(sess.map(x => `<option value="${x.year}">${x.year} · ${App.esc(x.cls)}</option>`).join(''));
+  let l;
+  function cards() {
+  l = S.ledger(s.id, +$('#year').val());
+  const byComp = {};
+  l.items.forEach(i => { const cn = S.comp(i.comp).name; const b = byComp[cn] = byComp[cn] || { amount: 0, paid: 0, type: i.type }; b.amount += i.amount; b.paid += i.paid + (i.waived || 0); });
+  $('#compCards').html(Object.keys(byComp).map(n => { const b = byComp[n], pc = App.pct(b.paid, b.amount); return `<div class="col-6 col-lg"><div class="card h-100"><div class="card-body"><div class="d-flex justify-content-between mb-1"><span class="fw-semi">${App.esc(n)}</span>${App.typeBadge(b.type)}</div><div class="small text-muted">Paid ${App.money(b.paid)} of ${App.money(b.amount)}</div><div class="progress my-2"><div class="progress-bar" style="width:${pc}%"></div></div><div class="small ${b.amount - b.paid ? 'text-danger fw-semi' : 'text-success'}">${b.amount - b.paid ? 'Due ' + App.money(b.amount - b.paid) : 'Fully paid'}</div></div></div></div>`; }).join(''));
+  }
+
+  function render() {
+    const f = $('#status').val();
+    const items = l.items.concat(l.upcoming).filter(i => !f || i.status === f);
+    let last = -1, html = '';
+    items.forEach(i => {
+      if (i.ym !== last) { last = i.ym; const mi = items.filter(x => x.ym === i.ym); html += `<tr class="month-row"><td colspan="4"><i class="bi bi-calendar3 me-1"></i>${S.months[i.month]} ${i.year}${i.upcoming ? ' <span class="badge bs-info">Upcoming</span>' : ''}</td><td class="amt">${S.sum(mi, x => x.due) ? App.money(S.sum(mi, x => x.due)) : ''}</td><td></td></tr>`; }
+      html += `<tr><td class="small text-muted">${App.esc(i.period)}</td><td>${App.esc(i.name)}${i.remark ? `<div class="small text-muted">${App.esc(i.remark)}</div>` : ''}</td><td class="amt">${App.money(i.amount)}</td><td class="amt text-success">${App.money(i.paid)}${i.waived ? `<div class="small text-success">waived ${App.money(i.waived)}</div>` : ''}</td><td class="amt ${i.due ? 'text-danger fw-semi' : ''}">${App.money(i.due)}</td><td>${App.statusBadge(i.status)}${i.overdue ? ' <span class="badge bs-danger-outline">Overdue</span>' : ''}</td></tr>`;
+    });
+    $('#body').html(html || '<tr><td colspan="6" class="empty-state"><i class="bi bi-inbox"></i>No items</td></tr>');
+    $('#foot').html(`<tr><th colspan="2">Total</th><th class="amt">${App.money(S.sum(items, i => i.amount))}</th><th class="amt">${App.money(S.sum(items, i => i.paid))}</th><th class="amt text-danger">${App.money(S.sum(items, i => i.due))}</th><th></th></tr>`);
+  }
+  cards(); render();
+  $('#status').on('change', render);
+  $('#year').on('change', () => { cards(); render(); });
+});
+</script>
+</body>
+</html>

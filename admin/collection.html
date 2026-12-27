@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fee Collection · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="admin" data-page="collection" data-title="Fee Collection" data-crumb="Cash Counter">
+<div class="main">
+  <div class="content">
+    <div class="search-hero">
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <i class="bi bi-cash-coin fs-4"></i><h5 class="text-white mb-0">Cash Counter</h5>
+        <span class="small ms-auto opacity-75">Tip: scan or type the Student ID and press Enter</span>
+      </div>
+      <div class="row g-2">
+        <div class="col-md-4"><input class="form-control mono" id="sidInput" placeholder="Student ID e.g. 20260904" autocomplete="off" autofocus></div>
+        <div class="col-md-6"><select id="stuPick"></select></div>
+        <div class="col-md-2 d-grid"><button class="btn btn-accent" id="btnFind"><i class="bi bi-search me-1"></i>Find</button></div>
+      </div>
+    </div>
+
+    <div id="emptyState" class="card"><div class="empty-state"><i class="bi bi-person-badge"></i><div class="fw-semi text-dark">Search a student to start collecting</div><div class="small">Due breakdown and payment panel will appear here.</div></div></div>
+
+    <div class="row g-3" id="workArea" style="display:none">
+      <div class="col-xl-8">
+        <!-- Student summary -->
+        <div class="card mb-3"><div class="card-body">
+          <div class="d-flex flex-wrap gap-3 align-items-center">
+            <div id="sAvatar"></div>
+            <div class="flex-grow-1">
+              <div class="d-flex align-items-center gap-2"><h4 class="mb-0" id="sName"></h4><span id="sCat"></span></div>
+              <div class="small text-muted mt-1" id="sMeta"></div>
+              <div class="small mt-1" id="sGuard"></div>
+            </div>
+            <div class="text-end">
+              <div class="small-caps">Total Due</div>
+              <div class="due-big" id="sDue"></div>
+              <div class="small text-muted" id="sDueSub"></div>
+            </div>
+          </div>
+          <div class="d-flex gap-2 mt-3 flex-wrap">
+            <a class="btn btn-light btn-sm" id="lnkProfile"><i class="bi bi-person me-1"></i>Profile</a>
+            <a class="btn btn-light btn-sm" id="lnkLedger" target="_blank"><i class="bi bi-clock-history me-1"></i>Payment history</a>
+            <span class="ms-auto small text-muted align-self-center" id="sLast"></span>
+          </div>
+        </div></div>
+
+        <!-- Due breakdown: months (rows) x fee heads (columns) -->
+        <div class="card">
+          <div class="card-header flex-wrap gap-2"><h5>Due Breakdown</h5>
+            <span class="small text-muted d-none d-md-inline"><i class="bi bi-sort-numeric-down me-1"></i>Months are collected in order · old sessions' paid months are in <a href="#" id="lnkHist">payment history</a></span>
+            <div class="ms-auto d-flex gap-2">
+              <button class="btn btn-light btn-sm" id="selDue">All due</button>
+              <button class="btn btn-light btn-sm" id="selOverdue">Overdue</button>
+              <button class="btn btn-light btn-sm" id="selNone">Clear</button>
+            </div>
+          </div>
+          <div class="table-responsive">
+            <table class="table table-hover due-matrix mb-0" id="dueTbl">
+              <thead id="dueHead"></thead>
+              <tbody id="dueBody"></tbody>
+              <tfoot id="dueFoot"></tfoot>
+            </table>
+          </div>
+          <div class="card-footer bg-white small text-muted d-flex flex-wrap gap-3">
+            <span><span class="cell-due">৳</span> due</span>
+            <span><i class="bi bi-check-circle-fill text-success"></i> paid</span>
+            <span><span class="badge bs-info">Advance</span> next months – tick to collect in advance</span>
+            <span><span class="text-success fw-semi">W</span> waived</span>
+            <span><span class="part-dot"></span> partly paid (paid amount shown below)</span>
+            <span>— not charged</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Payment panel -->
+      <div class="col-xl-4">
+        <div class="pay-panel">
+          <div class="card mb-3">
+            <div class="card-header"><h5><i class="bi bi-wallet2 me-1"></i>Payment</h5></div>
+            <div class="card-body">
+              <div class="pay-row"><span>Selected dues</span><span class="fw-semi" id="pSel">৳ 0</span></div>
+              <div class="pay-row"><span>Waiver <small class="text-muted">(whole taka)</small></span><div class="input-group input-group-sm" style="width:130px"><span class="input-group-text text-success">−৳</span><input type="number" min="0" step="1" inputmode="numeric" class="form-control text-end" id="pWaive" value="0"></div></div>
+              <div id="waiveReasonBox" class="waive-reason" style="display:none">
+                <label class="form-label mb-1">Waiver reason <span class="req">*</span></label>
+                <select class="form-select form-select-sm mb-1" id="wReason"></select>
+                <textarea class="form-control form-control-sm" id="wNote" rows="2" placeholder="Details / approved by (required for 'Other')"></textarea>
+              </div>
+              <div class="pay-row"><span>Late fine <a href="#" class="small" id="autoFine">auto</a></span><div class="input-group input-group-sm" style="width:130px"><span class="input-group-text">+৳</span><input type="number" min="0" class="form-control text-end" id="pFine" value="0"></div></div>
+              <hr class="my-2">
+              <div class="pay-row"><span class="fw-semi">Net Payable</span><span class="pay-total" id="pNet">৳ 0</span></div>
+              <div class="small text-muted text-end mb-1" id="pFormula"></div>
+              <label class="form-label mt-2">Amount Received</label>
+              <div class="input-group input-group-lg mb-1"><span class="input-group-text">৳</span><input type="number" min="0" class="form-control text-end fw-bold" id="pRecv"></div>
+              <div class="small mb-3" id="pBalance"></div>
+
+              <label class="form-label">Payment Channel</label>
+              <div class="row g-1 mb-2" id="chanBox"></div>
+              <div id="refBox" style="display:none" class="mb-2"><label class="form-label">Transaction / Reference No.</label><input class="form-control mono" id="pRef" placeholder="e.g. TXN8K2L9..."></div>
+              <label class="form-label">Remarks</label>
+              <input class="form-control mb-3" id="pRemark" placeholder="Optional">
+              <div class="d-grid"><button class="btn btn-primary btn-lg" id="btnCollect"><i class="bi bi-printer me-1"></i>Collect & Print</button></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header"><h5>Today's Collections</h5><span class="ms-auto fw-bold text-success" id="todayTotal"></span></div>
+            <ul class="list-group list-group-flush small" id="todayList" style="max-height:260px;overflow:auto"></ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS;
+  let stu = null, led = null, recvTouched = false;
+  const todayKey = `${S.YEAR}-${S.pad(S.CUR_MONTH + 1)}-${S.pad(S.TODAY.getDate())}`;
+
+  $('#chanBox').html(S.channels.map((c, i) => `<div class="col"><input type="radio" class="btn-check" name="chan" id="ch-${c.id}" value="${c.id}" ${i === 0 ? 'checked' : ''}><label class="choice-card channel-opt" for="ch-${c.id}" style="color:${c.color}"><i class="bi ${c.icon}"></i>${c.id}</label></div>`).join(''));
+  App.studentPicker($('#stuPick'), { placeholder: 'Or search by name / phone…' });
+
+  function renderToday() {
+    const list = S.receipts.filter(r => r.date.startsWith(todayKey)).reverse();
+    $('#todayTotal').text(App.money(S.sum(list, r => r.total)));
+    $('#todayList').html(list.map(r => { const s = S.findStudent(r.sid); return `<li class="list-group-item d-flex justify-content-between"><div><a href="../receipt.html?no=${r.no}" target="_blank" class="mono">${r.no}</a><div class="text-muted">${App.esc(s.name)} · ${r.date.slice(11)}</div></div><div class="text-end"><div class="fw-semi">${App.money(r.total)}</div>${App.channelBadge(r.channel)}</div></li>`; }).join('') || '<li class="list-group-item text-muted text-center py-3">No collections yet today</li>');
+  }
+  renderToday();
+
+  function load(id) {
+    const s = S.findStudent(id);
+    if (!s) { App.toast('No student found with ID ' + id, 'error'); return; }
+    stu = s; led = S.ledger(s.id); recvTouched = false;
+    history.replaceState(null, '', '?id=' + s.id);
+    $('#sidInput').val(s.id);
+    $('#emptyState').hide(); $('#workArea').hide().fadeIn(250); $('#workArea .card').removeClass('anim-done anim-in'); App.animateIn('#workArea');
+    $('#sAvatar').html(App.avatar(s.name, 64, s.photo));
+    $('#sName').text(s.name);
+    $('#sCat').html(App.badge(s.category, 'info'));
+    $('#sMeta').html(`<span class="mono fw-semi text-dark">ID ${s.id}</span> · ${App.classLabel(s)} · Roll ${s.roll} · <span class="badge bs-primary">Session ${led.session}</span>${led.arrear ? ` <span class="badge bs-danger">Prev. session due ${App.money(led.arrear)}</span>` : ''}`);
+    $('#sGuard').html(`<i class="bi bi-person me-1 text-muted"></i>${App.esc(s.guardian)} <i class="bi bi-telephone ms-2 me-1 text-muted"></i>${s.phone}`);
+    $('#sDue').text(App.money(led.due));
+    $('#sDueSub').text(`${led.dueItems.length} pending items · Paid ${App.money(led.paid)} in session ${led.session}`);
+    $('#lnkProfile').attr('href', 'student-profile.html?id=' + s.id);
+    $('#lnkLedger').attr('href', 'student-profile.html?id=' + s.id + '#history').removeAttr('target');
+    const last = S.receiptsOf(s.id).filter(r => r.total > 0).slice(-1)[0];
+    $('#sLast').html(last ? `Last payment: <b>${App.money(last.total)}</b> on ${App.date(last.date)} via ${App.esc(last.channel)}` : 'No payment yet');
+
+    renderMatrix();
+    $('#pFine,#pWaive').val(0); $('#pRef,#pRemark,#wNote').val(''); $('#wReason').val('');
+    $('#ch-Cash').prop('checked', true).trigger('change');
+    calc();
+  }
+
+  $('#wReason').html('<option value="">Select a reason…</option>' + App.options(S.waiveReasons));
+
+  /* ----- month x fee-head matrix ----- */
+  let cols = [], rows = [];            // cols: components charged this year; rows: one per charge month
+  function renderMatrix() {
+    const order = S.components.map(c => c.id);
+    // this session's months up to today + unpaid months of earlier sessions + this session's future months (advance)
+    const all = led.items.concat(led.upcoming);
+    cols = [...new Set(all.map(i => i.comp))].sort((a, b) => order.indexOf(a) - order.indexOf(b)).map(id => S.comp(id));
+    const yms = [...new Set(all.map(i => i.ym))].sort((a, b) => a - b);
+    rows = yms.map(ym => {
+      const items = all.filter(i => i.ym === ym);
+      const due = S.sum(items, i => i.due);
+      const upcoming = items[0].upcoming, arrear = !!items[0].arrear;
+      return { ym, m: items[0].month, y: items[0].year, items, due, upcoming, arrear, overdue: items.some(i => i.overdue),
+        status: due <= 0 ? 'Paid' : items.some(i => i.paid || i.waived) ? 'Partial' : upcoming ? 'Upcoming' : 'Due' };
+    });
+    $('#dueHead').html(`<tr><th style="width:36px"><input type="checkbox" class="form-check-input" id="chkAll" title="Select all unpaid months"></th><th>Period</th>
+      ${cols.map(c => `<th class="amt">${App.esc(c.name)}<div class="fw-normal text-muted" style="font-size:.65rem;text-transform:none">${c.type === 'adhoc' ? 'adhoc' : c.type}</div></th>`).join('')}
+      <th class="amt">Total Due</th><th>Status</th></tr>`);
+    $('#dueBody').html(rows.map((r, n) => {
+      const cells = cols.map(c => {
+        const its = r.items.filter(i => i.comp === c.id);
+        if (!its.length) return '<td class="amt text-muted">—</td>';
+        const amt = S.sum(its, i => i.amount), due = S.sum(its, i => i.due), paid = S.sum(its, i => i.paid), waived = S.sum(its, i => i.waived);
+        const tip = App.esc(its.map(i => `${i.name}: ${App.money(i.amount)}${i.paid ? ' · paid ' + App.money(i.paid) : ''}${i.waived ? ' · waived ' + App.money(i.waived) : ''}`).join('\n'));
+        if (due <= 0) return `<td class="amt cell-paid" title="${tip}"><span class="text-muted">${App.money(amt)}</span> ${waived && !paid ? '<span class="text-success fw-semi">W</span>' : '<i class="bi bi-check-circle-fill text-success"></i>'}</td>`;
+        return `<td class="amt" title="${tip}"><span class="cell-due">${App.money(due)}</span>${paid || waived ? `<div class="cell-sub">${paid ? 'paid ' + App.money(paid) : ''}${waived ? ' W ' + App.money(waived) : ''}</div>` : ''}</td>`;
+      }).join('');
+      const paidRow = r.due <= 0;
+      return `<tr class="${paidRow ? 'row-paid' : ''}${r.upcoming ? ' row-upcoming' : ''}${r.arrear ? ' row-arrear' : ''}" data-n="${n}">
+        <td>${paidRow ? '<i class="bi bi-check-circle-fill text-success fs-5" title="Paid"></i>' : `<input type="checkbox" class="form-check-input row-chk" data-n="${n}" ${r.upcoming ? '' : 'checked'}>`}</td>
+        <td class="fw-semi">${S.mShort[r.m]} ${r.y}${r.arrear ? ' <span class="badge bs-danger-outline">Prev. session</span>' : r.upcoming ? ' <span class="badge bs-info">Advance</span>' : ''}</td>
+        ${cells}
+        <td class="amt fw-bold ${paidRow ? 'text-success' : 'text-danger'}">${paidRow ? '<i class="bi bi-check2-all"></i> Paid' : App.money(r.due)}</td>
+        <td>${App.statusBadge(r.status)}${r.overdue ? ' <span class="badge bs-danger-outline" title="Past due date"><i class="bi bi-alarm"></i></span>' : ''}</td></tr>`;
+    }).join('') || `<tr><td colspan="${cols.length + 4}"><div class="empty-state"><i class="bi bi-receipt"></i><div class="fw-semi">No charges this year</div></div></td></tr>`);
+    if (!led.dueItems.length && rows.length && !led.upcoming.length) $('#dueBody').append(`<tr><td colspan="${cols.length + 4}" class="text-center text-success py-3 fw-semi"><i class="bi bi-patch-check me-1"></i>All dues are cleared – nothing to collect.</td></tr>`);
+  }
+  const checkedRows = () => $('.row-chk:checked').map((_, e) => rows[+$(e).data('n')]).get();
+  const selected = () => [].concat(...checkedRows().map(r => r.items.filter(i => i.due > 0)));
+
+  // sequence rule: a month can only be collected together with every earlier unpaid month
+  function enforceSequence(changed) {
+    const n = +$(changed).data('n');
+    if (changed.checked) $('.row-chk').each((_, e) => { if (+$(e).data('n') < n) e.checked = true; });
+    else $('.row-chk').each((_, e) => { if (+$(e).data('n') > n) e.checked = false; });
+  }
+
+  const waiverAmt = () => Math.max(0, Math.floor(+$('#pWaive').val() || 0));
+  function calc() {
+    if (!led) return;
+    const sel = selected(), chk = checkedRows();
+    const total = S.sum(sel, i => i.due);
+    const disc = waiverAmt(), fine = Math.max(0, +$('#pFine').val() || 0);
+    const net = Math.max(0, total - disc + fine);           // Net payable = selected dues − waiver + fine
+    $('#pWaive').toggleClass('is-invalid', disc > total);
+    $('#waiveReasonBox').toggle(disc > 0);
+    $('#pSel').text(App.money(total)); App.flash('#pSel');
+    $('#pNet').text(App.money(net));
+    $('#pFormula').html(disc || fine ? `${App.money(total)}${disc ? ` <span class="text-success">− ${App.money(disc)} waiver</span>` : ''}${fine ? ` + ${App.money(fine)} fine` : ''}` : '');
+    $('#dueBody tr').removeClass('row-sel'); chk.forEach(r => $(`#dueBody tr[data-n=${rows.indexOf(r)}]`).addClass('row-sel'));
+    $('#dueFoot').html(rows.length ? `<tr><th></th><th>Selected <span class="fw-normal text-muted">(${chk.length} month${chk.length === 1 ? '' : 's'})</span></th>
+      ${cols.map(c => { const v = S.sum(sel.filter(i => i.comp === c.id), i => i.due); return `<th class="amt">${v ? App.money(v) : '—'}</th>`; }).join('')}
+      <th class="amt text-primary">${App.money(total)}</th><th></th></tr>` : '');
+    if (!recvTouched) $('#pRecv').val(net);
+    const recv = +$('#pRecv').val() || 0;
+    $('#pBalance').html(!sel.length ? '' : recv > net ? `<span class="text-success"><i class="bi bi-arrow-return-left me-1"></i>Return change: <b>${App.money(recv - net)}</b></span>` :
+      recv < net ? `<span class="text-warning"><i class="bi bi-exclamation-triangle me-1"></i>Partial payment – remaining <b>${App.money(net - recv)}</b> stays due (oldest months settled first)</span>` :
+        '<span class="text-success"><i class="bi bi-check-circle me-1"></i>Full payment</span>');
+    const all = $('.row-chk').length;
+    $('#chkAll').prop('checked', all && chk.length === all).prop('indeterminate', chk.length > 0 && chk.length < all);
+    $('#btnCollect').prop('disabled', !sel.length);
+  }
+
+  $('#btnFind').on('click', () => load($('#sidInput').val()));
+  $('#sidInput').on('keydown', e => { if (e.key === 'Enter') load(e.target.value); });
+  $('#stuPick').on('select2:select', e => load(e.params.data.id));
+  $(document).on('change', '.row-chk', function () { enforceSequence(this); calc(); });
+  $(document).on('change', '#chkAll', function () { $('.row-chk').prop('checked', this.checked); calc(); });
+  $('#selNone').on('click', () => { $('.row-chk').prop('checked', false); calc(); });
+  $('#selOverdue').on('click', () => { $('.row-chk').each((_, e) => { e.checked = rows[+$(e).data('n')].overdue; }); calc(); });
+  $('#selDue').on('click', () => { $('.row-chk').each((_, e) => { e.checked = !rows[+$(e).data('n')].upcoming; }); calc(); });
+  $('#pFine,#pWaive').on('input', calc);
+  $(document).on('click', '#lnkHist', e => { e.preventDefault(); if (stu) location.href = 'student-profile.html?id=' + stu.id + '#history'; });
+  // waiver is whole taka only
+  $('#pWaive').on('keydown', e => { if (['.', ',', '-', 'e', 'E', '+'].includes(e.key)) e.preventDefault(); })
+    .on('paste', function () { setTimeout(() => { this.value = String(this.value).replace(/[^0-9]/g, ''); calc(); }); });
+  $('#pRecv').on('input', () => { recvTouched = true; calc(); });
+  $('#autoFine').on('click', e => {
+    e.preventDefault();
+    const f = S.sum(selected().filter(i => i.overdue), i => S.comp(i.comp).lateFine || 0);
+    $('#pFine').val(f); calc();
+    App.toast(f ? `Late fine ${App.money(f)} applied` : 'No late fine applicable', f ? 'success' : 'info');
+  });
+  $(document).on('change', 'input[name=chan]', function () { $('#refBox').toggle(this.value !== 'Cash'); });
+
+  $('#btnCollect').on('click', () => {
+    const sel = selected();
+    const total = S.sum(sel, i => i.due);
+    const disc = waiverAmt(), fine = Math.max(0, +$('#pFine').val() || 0);
+    const net = total - disc + fine;
+    const recv = +$('#pRecv').val() || 0;
+    const chan = $('input[name=chan]:checked').val();
+    const reason = $('#wReason').val(), note = $('#wNote').val().trim();
+    if (disc > total) { $('#pWaive').trigger('focus'); return App.toast('Waiver cannot be more than the selected dues', 'error'); }
+    if (disc > 0 && !reason) { $('#wReason').trigger('focus'); return App.toast('Select a waiver reason', 'error'); }
+    if (disc > 0 && reason === 'Other' && !note) { $('#wNote').trigger('focus'); return App.toast('Write the waiver details', 'error'); }
+    if (recv <= 0 && !disc) return App.toast('Enter the amount received', 'error');
+    if (recv > 0 && chan !== 'Cash' && !$('#pRef').val().trim()) return App.toast('Reference number is required for ' + chan, 'error');
+
+    const kept = Math.min(recv, net);
+    // waiver is taken off the latest selected months first; cash then pays from the oldest month (fine kept separately)
+    const wv = new Map();
+    let wPool = disc;
+    sel.slice().reverse().forEach(i => { const w = Math.min(i.due, wPool); wPool -= w; wv.set(i, w); });
+    let pool = Math.max(0, kept - fine);
+    const items = [];
+    sel.forEach(i => {
+      const w = wv.get(i) || 0;
+      const a = Math.min(i.due - w, pool); pool -= a;
+      if (a > 0 || w > 0) items.push({ key: i.key, comp: i.comp, name: i.name, period: i.period, amount: a, waive: w });
+    });
+
+    App.confirm('Confirm collection', `<div class="text-start"><div class="d-flex justify-content-between"><span>Student</span><b>${App.esc(stu.name)}</b></div>
+      <div class="d-flex justify-content-between"><span>Months</span><b>${checkedRows().map(r => S.mShort[r.m] + ' ' + String(r.y).slice(2)).join(', ')}</b></div>
+      <div class="d-flex justify-content-between"><span>Selected dues</span><b>${App.money(total)}</b></div>
+      <div class="d-flex justify-content-between"><span>Channel</span><b>${kept > 0 ? chan : '—'}</b></div>
+      ${disc ? `<div class="d-flex justify-content-between text-success"><span>Waived (${App.esc(reason)})</span><b>${App.money(disc)}</b></div>` : ''}
+      <div class="d-flex justify-content-between"><span>Net payable</span><b>${App.money(net)}</b></div>
+      <div class="d-flex justify-content-between fs-5 mt-2"><span>Collect</span><b class="text-primary">${App.money(kept)}</b></div>
+      ${recv > net ? `<div class="text-success small text-end">Return change ${App.money(recv - net)}</div>` : ''}</div>`, kept > 0 ? 'Collect' : 'Waive').then(ok => {
+      if (!ok) return;
+      const r = S.addReceipt({ sid: stu.id, items, fine, discount: 0, waiver: disc, waiveReason: disc ? reason : '', waiveNote: disc ? note : '', total: kept, channel: kept > 0 ? chan : 'Waiver', ref: kept > 0 ? $('#pRef').val().trim() : '', remarks: $('#pRemark').val(), by: 'Admin' });
+      renderToday();
+      Swal.fire({ icon: 'success', title: r.total ? 'Payment collected' : 'Fees waived', html: `Receipt <b class="mono">${r.no}</b><br>${r.total ? App.money(r.total) + ' via ' + r.channel : ''}${r.waiver ? `<div class="text-success">Waived ${App.money(r.waiver)} · ${App.esc(r.waiveReason)}</div>` : ''}`, showDenyButton: true, confirmButtonText: '<i class="bi bi-printer"></i> Print Receipt', denyButtonText: 'New Collection', confirmButtonColor: '#1E3A8A', denyButtonColor: '#0D9488' })
+        .then(res => {
+          if (res.isConfirmed) window.open('../receipt.html?no=' + r.no, '_blank');
+          if (res.isDenied) { $('#workArea').hide(); $('#emptyState').show(); $('#sidInput').val('').focus(); $('#stuPick').val(null).trigger('change'); history.replaceState(null, '', location.pathname); stu = led = null; }
+          else load(stu.id);
+        });
+    });
+  });
+
+  if (App.qs('id')) load(App.qs('id'));
+});
+</script>
+</body>
+</html>

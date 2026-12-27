@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="admin" data-page="dashboard" data-title="Dashboard" data-crumb="Overview">
+<div class="main">
+  <div class="content">
+    <div class="page-head">
+      <div>
+        <h2>Welcome back, Admin 👋</h2>
+        <p>Here is the fee overview for <span id="todayLbl"></span>.</p>
+      </div>
+      <div class="d-flex gap-2 flex-wrap">
+        <a href="collection.html" class="btn btn-primary"><i class="bi bi-cash-coin me-1"></i>Collect Fee</a>
+        <a href="student-form.html" class="btn btn-outline-primary"><i class="bi bi-person-plus me-1"></i>Add Student</a>
+        <a href="adhoc-upload.html" class="btn btn-soft"><i class="bi bi-file-earmark-arrow-up me-1"></i>Upload Adhoc</a>
+      </div>
+    </div>
+
+    <!-- KPI cards -->
+    <div class="row g-3 mb-3" id="kpis"></div>
+
+    <div class="row g-3 mb-3">
+      <div class="col-xl-8">
+        <div class="card h-100">
+          <div class="card-header"><h5>Monthly Collection · <span id="yearLbl"></span></h5><span class="ms-auto small text-muted">Amount in BDT</span></div>
+          <div class="card-body"><canvas id="chMonthly" height="110"></canvas></div>
+        </div>
+      </div>
+      <div class="col-xl-4">
+        <div class="card h-100">
+          <div class="card-header"><h5>Collection by Component</h5></div>
+          <div class="card-body d-flex align-items-center justify-content-center"><canvas id="chComp" style="max-height:270px"></canvas></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="row g-3">
+      <div class="col-xl-5">
+        <div class="card h-100">
+          <div class="card-header"><h5>Class-wise Outstanding Due</h5><a href="reports.html?r=outstanding" class="ms-auto small">Details</a></div>
+          <div class="card-body"><canvas id="chClass" height="260"></canvas></div>
+        </div>
+      </div>
+      <div class="col-xl-4">
+        <div class="card h-100">
+          <div class="card-header"><h5>Recent Collections</h5><a href="reports.html?r=coll-student" class="ms-auto small">View all</a></div>
+          <div class="table-responsive">
+            <table class="table table-hover table-sm"><tbody id="recentBody"></tbody></table>
+          </div>
+        </div>
+      </div>
+      <div class="col-xl-3">
+        <div class="card h-100">
+          <div class="card-header"><h5>Top Due Students</h5><a href="reports.html?r=due" class="ms-auto small">Due list</a></div>
+          <ul class="list-group list-group-flush" id="topDue"></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS;
+  const todayKey = `${S.YEAR}-${S.pad(S.CUR_MONTH + 1)}-${S.pad(S.TODAY.getDate())}`;
+  const monthKey = `${S.YEAR}-${S.pad(S.CUR_MONTH + 1)}`;
+  $('#todayLbl').text(App.date(S.TODAY));
+  $('#yearLbl').text(S.YEAR);
+
+  const ledgers = S.students.map(s => ({ s, l: S.ledger(s.id) }));
+  const outstanding = S.sum(ledgers, x => x.l.due);
+  const withDue = ledgers.filter(x => x.l.due > 0);
+  const todayR = S.receipts.filter(r => r.total > 0 && r.date.startsWith(todayKey));
+  const monthR = S.receipts.filter(r => r.total > 0 && r.date.startsWith(monthKey));
+  const payable = S.sum(ledgers, x => x.l.payable);
+
+  const kpi = (icon, cls, label, value, sub) => `<div class="col-sm-6 col-xl"><div class="card h-100"><div class="card-body kpi">
+      <div class="kpi-icon ${cls}"><i class="bi ${icon}"></i></div>
+      <div><div class="kpi-label">${label}</div><div class="kpi-value">${value}</div><div class="kpi-sub">${sub}</div></div></div></div></div>`;
+  $('#kpis').html(
+    kpi('bi-people', 'ic-blue', 'Active Students', S.students.filter(S.isActive).length, `${S.students.filter(s => !S.isActive(s)).length} inactive · ${S.classes.length} classes`) +
+    kpi('bi-cash-stack', 'ic-green', "Today's Collection", App.money(S.sum(todayR, r => r.total)), `${todayR.length} receipts`) +
+    kpi('bi-calendar2-check', 'ic-teal', 'This Month', App.money(S.sum(monthR, r => r.total)), `${S.months[S.CUR_MONTH]} ${S.YEAR}`) +
+    kpi('bi-exclamation-triangle', 'ic-red', 'Total Outstanding', App.money(outstanding), `${100 - App.pct(outstanding, payable)}% collected`) +
+    kpi('bi-person-exclamation', 'ic-amber', 'Students with Due', withDue.length, `${App.pct(withDue.length, S.students.length)}% of students`)
+  );
+
+  Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
+  Chart.defaults.color = '#6B7280';
+  const byMonth = S.months.map((_, m) => S.sum(S.receipts.filter(r => +r.date.slice(5, 7) === m + 1), r => r.total));
+  new Chart('chMonthly', {
+    type: 'bar',
+    data: { labels: S.mShort, datasets: [{ label: 'Collection', data: byMonth, backgroundColor: byMonth.map((_, i) => i === S.CUR_MONTH ? '#0D9488' : '#1E3A8A'), borderRadius: 6, maxBarThickness: 34 }] },
+    options: { plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => App.money(c.raw) } } }, scales: { y: { grid: { color: '#EEF1F6' }, ticks: { callback: v => '৳' + (v / 1000) + 'k' } }, x: { grid: { display: false } } } }
+  });
+
+  const compTotals = {};
+  S.receipts.forEach(r => r.items.forEach(i => { const nm = S.comp(i.comp) ? S.comp(i.comp).name : i.name; compTotals[nm] = (compTotals[nm] || 0) + i.amount; }));
+  const cNames = Object.keys(compTotals);
+  new Chart('chComp', {
+    type: 'doughnut',
+    data: { labels: cNames, datasets: [{ data: cNames.map(n => compTotals[n]), backgroundColor: ['#1E3A8A', '#0D9488', '#7C3AED', '#F59E0B', '#DB2777', '#0284C7', '#16A34A'], borderWidth: 2 }] },
+    options: { cutout: '68%', plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, usePointStyle: true } }, tooltip: { callbacks: { label: c => c.label + ': ' + App.money(c.raw) } } } }
+  });
+
+  const classDue = S.classes.map(c => S.sum(ledgers.filter(x => x.s.cls === c), x => x.l.due));
+  new Chart('chClass', {
+    type: 'bar',
+    data: { labels: S.classes, datasets: [{ data: classDue, backgroundColor: '#EF4444', borderRadius: 4, maxBarThickness: 16 }] },
+    options: { indexAxis: 'y', plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => App.money(c.raw) } } }, scales: { x: { grid: { color: '#EEF1F6' }, ticks: { callback: v => '৳' + (v / 1000) + 'k' } }, y: { grid: { display: false } } } }
+  });
+
+  $('#recentBody').html(S.receipts.filter(r => r.total > 0).slice(-8).reverse().map(r => {
+    const s = S.findStudent(r.sid);
+    return `<tr><td>${App.person(s, `${r.no} · ${App.dateTime(r.date)}`)}</td><td class="amt"><div class="fw-semi">${App.money(r.total)}</div><small>${App.channelBadge(r.channel)}</small></td></tr>`;
+  }).join(''));
+
+  $('#topDue').html(withDue.sort((a, b) => b.l.due - a.l.due).slice(0, 7).map(x =>
+    `<li class="list-group-item d-flex align-items-center gap-2">${App.person(x.s, `${App.esc(x.s.cls)}-${x.s.section} · ${x.s.id}`)}
+      <div class="ms-auto text-end"><div class="fw-bold text-danger">${App.money(x.l.due)}</div><a href="collection.html?id=${x.s.id}" class="small">Collect</a></div></li>`).join(''));
+});
+</script>
+</body>
+</html>

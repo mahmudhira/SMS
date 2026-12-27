@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fee Components · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="admin" data-page="components" data-title="Fee Components" data-crumb="Fees Setup">
+<div class="main">
+  <div class="content">
+    <div class="page-head">
+      <div><h2>Fee Components</h2><p>Define every fee head and how often it is charged.</p></div>
+      <button class="btn btn-primary" id="btnAdd"><i class="bi bi-plus-lg me-1"></i>Add Component</button>
+    </div>
+
+    <div class="row g-3 mb-3" id="typeCards"></div>
+
+    <div class="card">
+      <div class="table-responsive">
+        <table class="table table-hover" id="tbl">
+          <thead><tr><th>Code</th><th>Component</th><th>Type</th><th>Charged In</th><th>Due Day</th><th class="amt">Late Fine</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Add / Edit modal -->
+<div class="modal fade" id="compModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <form class="modal-content" id="compForm" novalidate>
+      <div class="modal-header"><h5 class="modal-title" id="mTitle">Add Component</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <div class="row g-3">
+          <div class="col-md-8"><label class="form-label">Component Name <span class="req">*</span></label><input class="form-control" id="cName" placeholder="e.g. Tuition Fee" required></div>
+          <div class="col-md-4"><label class="form-label">Code <span class="req">*</span></label><input class="form-control text-uppercase mono" id="cCode" maxlength="5" placeholder="TUI" required></div>
+
+          <div class="col-12">
+            <label class="form-label">Component Type <span class="req">*</span></label>
+            <div class="row g-2" id="typeChoices"></div>
+          </div>
+
+          <!-- dynamic sections -->
+          <div class="col-12 dyn dyn-periodic">
+            <label class="form-label">Charge in these months <span class="req">*</span></label>
+            <div id="cMonths"></div>
+            <div class="form-text">Example: Exam Fee → January, June, November.</div>
+          </div>
+          <div class="col-12 dyn dyn-onetime">
+            <label class="form-label">Charge on</label>
+            <div class="d-flex gap-3">
+              <div class="form-check"><input class="form-check-input" type="radio" name="otWhen" id="otAdm" checked><label class="form-check-label" for="otAdm">Admission (new students)</label></div>
+              <div class="form-check"><input class="form-check-input" type="radio" name="otWhen" id="otDate"><label class="form-check-label" for="otDate">Specific date</label></div>
+            </div>
+          </div>
+          <div class="col-12 dyn dyn-adhoc">
+            <div class="alert alert-warning d-flex gap-2 mb-0 py-2"><i class="bi bi-info-circle"></i><div>Adhoc amounts are not configured here. Assign them per student from <a href="adhoc-upload.html" class="fw-semi">Adhoc Fee Upload</a> (Excel or manual entry).</div></div>
+          </div>
+          <div class="col-md-4 dyn dyn-onetime dyn-monthly dyn-periodic"><label class="form-label">Due day of month</label><input type="number" min="1" max="31" class="form-control" id="cDue" value="10"></div>
+          <div class="col-md-4 dyn dyn-monthly dyn-periodic"><label class="form-label">Late fine (per period)</label><div class="input-group"><span class="input-group-text">৳</span><input type="number" min="0" class="form-control" id="cFine" value="0"></div></div>
+          <div class="col-md-4 d-flex align-items-end"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="cActive" checked><label class="form-check-label" for="cActive">Active</label></div></div>
+          <div class="col-12"><label class="form-label">Description</label><textarea class="form-control" id="cDesc" rows="2"></textarea></div>
+        </div>
+      </div>
+      <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary" type="submit"><i class="bi bi-check2 me-1"></i>Save Component</button></div>
+    </form>
+  </div>
+</div>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS;
+  const comps = S.components;
+  const types = [
+    ['onetime', 'Charged once, e.g. Admission Fee.'],
+    ['monthly', 'Every payable month, e.g. Tuition Fee.'],
+    ['periodic', 'Only in selected months, e.g. Exam Fee.'],
+    ['adhoc', 'Amount set per student via Excel / manual.']
+  ];
+  $('#typeChoices').html(types.map(([t, d]) => {
+    const m = App.typeMeta[t];
+    return `<div class="col-6 col-md-3"><input type="radio" class="btn-check" name="cType" id="t-${t}" value="${t}"><label class="choice-card" for="t-${t}"><div class="cc-icon ${m.cls}"><i class="bi ${m.icon}"></i></div><div class="cc-title">${m.label}</div><div class="cc-desc">${d}</div></label></div>`;
+  }).join(''));
+
+  function render() {
+    $('#typeCards').html(types.map(([t, d]) => {
+      const m = App.typeMeta[t], n = comps.filter(c => c.type === t).length;
+      return `<div class="col-6 col-xl-3"><div class="card h-100"><div class="card-body kpi"><div class="kpi-icon ${m.cls}"><i class="bi ${m.icon}"></i></div><div><div class="kpi-label">${m.label}</div><div class="kpi-value">${n}</div><div class="kpi-sub">${d}</div></div></div></div></div>`;
+    }).join(''));
+    $('#tbl tbody').html(comps.map(c => `<tr>
+      <td class="mono fw-semi">${App.esc(c.code)}</td>
+      <td><div class="fw-semi">${App.esc(c.name)}</div><small class="text-muted">${App.esc(c.desc || '')}</small></td>
+      <td>${App.typeBadge(c.type)}</td>
+      <td>${c.type === 'periodic' ? c.months.map(m => `<span class="chip">${S.mShort[m]}</span>`).join('') : c.type === 'monthly' ? '<span class="text-muted small">Payable months</span>' : c.type === 'onetime' ? '<span class="text-muted small">On admission</span>' : '<span class="text-muted small">Per upload</span>'}</td>
+      <td>${c.type === 'adhoc' ? '—' : c.dueDay}</td>
+      <td class="amt">${c.lateFine ? App.money(c.lateFine) : '—'}</td>
+      <td><div class="form-check form-switch mb-0"><input class="form-check-input act" type="checkbox" data-id="${c.id}" ${c.active ? 'checked' : ''}></div></td>
+      <td class="text-end text-nowrap"><button class="btn btn-light btn-xs edit" data-id="${c.id}"><i class="bi bi-pencil"></i> Edit</button> <button class="btn btn-light btn-xs text-danger del" data-id="${c.id}"><i class="bi bi-trash"></i></button></td></tr>`).join(''));
+  }
+  render();
+
+  const showType = t => { $('.dyn').hide(); $('.dyn-' + t).show(); };
+  $(document).on('change', 'input[name=cType]', function () { showType(this.value); });
+
+  let editing = null;
+  const modal = new bootstrap.Modal('#compModal');
+  function open(c) {
+    editing = c;
+    $('#mTitle').text(c ? 'Edit Component' : 'Add Component');
+    $('#compForm')[0].reset(); $('#compForm').removeClass('was-validated');
+    $('#cName').val(c ? c.name : ''); $('#cCode').val(c ? c.code : '');
+    $('#cDue').val(c ? c.dueDay : 10); $('#cFine').val(c ? c.lateFine : 0);
+    $('#cActive').prop('checked', c ? c.active : true); $('#cDesc').val(c ? c.desc : '');
+    const t = c ? c.type : 'monthly';
+    $('#t-' + t).prop('checked', true); showType(t);
+    $('#cMonths').html(App.monthGrid('cm', c ? c.months : []));
+    modal.show();
+  }
+  $('#btnAdd').on('click', () => open(null));
+  $(document).on('click', '.edit', function () { open(comps.find(c => c.id === +$(this).data('id'))); });
+  $(document).on('change', '.act', function () {
+    comps.find(c => c.id === +$(this).data('id')).active = this.checked;
+    S.saveComponents(comps); App.toast(this.checked ? 'Component activated' : 'Component deactivated');
+  });
+  $(document).on('click', '.del', function () {
+    const c = comps.find(x => x.id === +$(this).data('id'));
+    App.confirm('Delete component?', `<b>${App.esc(c.name)}</b> will be removed. Existing receipts are kept.`, 'Delete', 'warning').then(ok => {
+      if (!ok) return;
+      comps.splice(comps.indexOf(c), 1); S.saveComponents(comps); render(); App.toast('Component deleted');
+    });
+  });
+  $('#compForm').on('submit', function (e) {
+    e.preventDefault();
+    this.classList.add('was-validated');
+    const type = $('input[name=cType]:checked').val();
+    const months = App.checkedMonths('cm');
+    if (!this.checkValidity()) return;
+    if (type === 'periodic' && !months.length) { App.toast('Select at least one month', 'error'); return; }
+    const obj = { code: $('#cCode').val().toUpperCase(), name: $('#cName').val(), type, months: type === 'periodic' ? months : [], dueDay: +$('#cDue').val() || 0, lateFine: +$('#cFine').val() || 0, active: $('#cActive').is(':checked'), desc: $('#cDesc').val() };
+    if (editing) Object.assign(editing, obj);
+    else comps.push(Object.assign({ id: Math.max(0, ...comps.map(c => c.id)) + 1 }, obj));
+    S.saveComponents(comps); render(); modal.hide();
+    App.toast(editing ? 'Component updated' : 'Component added');
+  });
+});
+</script>
+</body>
+</html>

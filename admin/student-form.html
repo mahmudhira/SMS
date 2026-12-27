@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Add Student · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="admin" data-page="student-form" data-title="Add Student" data-crumb="Students">
+<div class="main">
+  <div class="content">
+    <div class="page-head">
+      <div><h2 id="formTitle">Add New Student</h2><p>Search a student to update their details, or fill the form to add a new one. Fields marked <span class="text-danger">*</span> are required.</p></div>
+      <div class="d-flex gap-2"><a href="student-bulk.html" class="btn btn-soft"><i class="bi bi-file-earmark-excel me-1"></i>Bulk Add</a><a href="students.html" class="btn btn-light"><i class="bi bi-arrow-left me-1"></i>Back to list</a></div>
+    </div>
+
+    <!-- Find a student to update -->
+    <div class="search-hero mb-3">
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <i class="bi bi-person-gear fs-4"></i><h5 class="text-white mb-0">Find student to update</h5>
+        <span class="small ms-auto opacity-75">Type the Student ID and press Enter, or search by name / phone</span>
+      </div>
+      <div class="row g-2">
+        <div class="col-md-4"><input class="form-control mono" id="findId" placeholder="Student ID e.g. 20260904" autocomplete="off"></div>
+        <div class="col-md-5"><select id="findPick"></select></div>
+        <div class="col-6 col-md-auto d-grid"><button class="btn btn-accent" id="btnFind" type="button"><i class="bi bi-search me-1"></i>Find</button></div>
+        <div class="col-6 col-md d-grid"><button class="btn btn-light" id="btnNew" type="button"><i class="bi bi-person-plus me-1"></i>New student</button></div>
+      </div>
+    </div>
+
+    <!-- Current details of the loaded student -->
+    <div class="card mb-3 cur-card" id="curCard" style="display:none"><div class="card-body">
+      <div class="d-flex flex-wrap gap-3 align-items-center">
+        <div id="curAvatar"></div>
+        <div class="flex-grow-1">
+          <div class="d-flex flex-wrap align-items-center gap-2"><h5 class="mb-0" id="curName"></h5><span class="badge bs-warning"><i class="bi bi-pencil-square me-1"></i>Editing</span><span id="curStatus"></span></div>
+          <div class="small text-muted mt-1" id="curMeta"></div>
+          <div class="small mt-1" id="curGuard"></div>
+        </div>
+        <div class="d-flex gap-4 text-end">
+          <div><div class="small-caps">Session</div><div class="fw-bold" id="curSession"></div></div>
+          <div><div class="small-caps">Paid</div><div class="fw-bold text-success" id="curPaid"></div></div>
+          <div><div class="small-caps">Due</div><div class="fw-bold" id="curDue"></div></div>
+        </div>
+        <div class="d-flex flex-column gap-1">
+          <a class="btn btn-light btn-sm" id="curProfile"><i class="bi bi-person me-1"></i>Profile</a>
+          <a class="btn btn-accent btn-sm" id="curCollect"><i class="bi bi-cash-coin me-1"></i>Collect</a>
+        </div>
+      </div>
+      <div class="small mt-2 text-warning-emphasis" id="curChanges"></div>
+    </div></div>
+
+    <form id="stuForm" novalidate>
+      <div class="row g-3">
+        <div class="col-xl-8">
+          <!-- Basic -->
+          <div class="card mb-3"><div class="card-body">
+            <div class="form-section-title"><i class="bi bi-person-vcard"></i>Basic Information</div>
+            <div class="row g-3">
+              <div class="col-md-auto">
+                <label class="photo-up" id="photoBox" title="Upload photo"><input type="file" accept="image/*" id="photo" hidden><span class="text-center small"><i class="bi bi-camera fs-3 d-block"></i>Photo</span></label>
+              </div>
+              <div class="col">
+                <div class="row g-3">
+                  <div class="col-md-6"><label class="form-label">Student ID <span class="req">*</span></label>
+                    <div class="input-group"><input class="form-control mono" id="sid" required><button class="btn btn-outline-secondary" type="button" id="genId" title="Auto-generate"><i class="bi bi-magic"></i></button></div>
+                    <div class="form-text">Auto-generated from year + class. Editable.</div></div>
+                  <div class="col-md-6"><label class="form-label">Full Name <span class="req">*</span></label><input class="form-control" id="name" required><div class="invalid-feedback">Name is required.</div></div>
+                  <div class="col-md-4"><label class="form-label">Date of Birth</label><input type="date" class="form-control" id="dob"></div>
+                  <div class="col-md-4"><label class="form-label">Gender <span class="req">*</span></label><select class="form-select" id="gender"><option>Male</option><option>Female</option></select></div>
+                  <div class="col-md-4"><label class="form-label">Blood Group</label><select class="form-select" id="blood"><option value="">—</option><option>A+</option><option>A-</option><option>B+</option><option>B-</option><option>O+</option><option>O-</option><option>AB+</option><option>AB-</option></select></div>
+                </div>
+              </div>
+            </div>
+          </div></div>
+
+          <!-- Academic -->
+          <div class="card mb-3"><div class="card-body">
+            <div class="form-section-title"><i class="bi bi-mortarboard"></i>Academic Information</div>
+            <div class="row g-3">
+              <div class="col-md-4"><label class="form-label">Class <span class="req">*</span></label><select class="form-select" id="cls" required></select></div>
+              <div class="col-md-2"><label class="form-label">Section <span class="req">*</span></label><select class="form-select" id="section"></select></div>
+              <div class="col-md-2"><label class="form-label">Roll <span class="req">*</span></label><input type="number" min="1" class="form-control" id="roll" required></div>
+              <div class="col-md-4"><label class="form-label">Category <span class="req">*</span></label><select class="form-select" id="category"></select></div>
+              <div class="col-md-4"><label class="form-label">Session <span class="req">*</span></label><select class="form-select" id="session"></select><div class="form-text" id="sessHelp"></div></div>
+              <div class="col-md-4"><label class="form-label">Admission Date <span class="req">*</span></label><input type="date" class="form-control" id="admission" required></div>
+              <div class="col-md-4"><label class="form-label">Status</label><select class="form-select" id="status"><option>Active</option><option>Inactive</option></select></div>
+              <div class="col-md-4 inact-box" style="display:none"><label class="form-label">Inactive Reason <span class="req">*</span></label><select class="form-select" id="inactiveReason"></select></div>
+              <div class="col-md-8 inact-box" style="display:none"><label class="form-label">Inactive Note</label><input class="form-control" id="inactiveNote" placeholder="e.g. TC issued, moved to Chattogram"><div class="invalid-feedback">A note is required when the reason is "Other".</div></div>
+            </div>
+          </div></div>
+
+          <!-- Guardian -->
+          <div class="card mb-3"><div class="card-body">
+            <div class="form-section-title"><i class="bi bi-people"></i>Guardian Information</div>
+            <div class="row g-3">
+              <div class="col-md-5"><label class="form-label">Guardian Name <span class="req">*</span></label><input class="form-control" id="guardian" required></div>
+              <div class="col-md-3"><label class="form-label">Relation</label><select class="form-select" id="relation"><option>Father</option><option>Mother</option><option>Guardian</option><option>Brother</option><option>Uncle</option><option>Other</option></select></div>
+              <div class="col-md-4"><label class="form-label">Phone <span class="req">*</span></label><input class="form-control" id="phone" placeholder="01XXXXXXXXX" pattern="01[0-9]{9}" required><div class="invalid-feedback">Enter an 11-digit mobile number.</div></div>
+              <div class="col-md-5"><label class="form-label">Email</label><input type="email" class="form-control" id="email"></div>
+              <div class="col-md-7"><label class="form-label">Address</label><input class="form-control" id="address"></div>
+            </div>
+          </div></div>
+        </div>
+
+        <div class="col-xl-4">
+          <!-- Payable months -->
+          <div class="card mb-3"><div class="card-body">
+            <div class="form-section-title"><i class="bi bi-calendar3"></i>Payable Months <span class="badge bs-info ms-auto" id="pmYear"></span></div>
+            <div class="form-check form-switch mb-2">
+              <input class="form-check-input" type="checkbox" id="useDefault" checked>
+              <label class="form-check-label fw-semi" for="useDefault">Use class default</label>
+            </div>
+            <p class="small text-muted mb-2" id="pmHint"></p>
+            <div id="pmGrid"></div>
+          </div></div>
+
+          <!-- Fee overrides -->
+          <div class="card mb-3"><div class="card-body">
+            <div class="form-section-title"><i class="bi bi-sliders"></i>Student-specific Fee <span class="badge bs-violet ms-auto">Highest priority</span></div>
+            <p class="small text-muted">Leave blank to inherit from Category / Class / Default.</p>
+            <div id="ovr"></div>
+          </div></div>
+
+          <!-- Login -->
+          <div class="card mb-3"><div class="card-body">
+            <div class="form-section-title"><i class="bi bi-shield-lock"></i>Student Portal Login</div>
+            <label class="form-label">Password</label>
+            <div class="input-group"><input type="password" class="form-control" id="pwd" value="123456"><button class="btn btn-outline-secondary" type="button" id="showPwd"><i class="bi bi-eye"></i></button></div>
+            <div class="form-text">Username is the Student ID.</div>
+          </div></div>
+
+          <div class="d-grid gap-2">
+            <button class="btn btn-primary btn-lg" type="submit" id="btnSave"><i class="bi bi-check2-circle me-1"></i>Save Student</button>
+            <button class="btn btn-light" type="button" id="btnReset">Discard changes</button>
+          </div>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS;
+  let ed = null;                       // student being edited (null = adding a new one)
+  let photo = null, snapshot = '';
+  const FIELDS = ['name', 'dob', 'gender', 'blood', 'cls', 'section', 'roll', 'category', 'admission', 'status', 'inactiveReason', 'inactiveNote', 'guardian', 'relation', 'phone', 'email', 'address'];
+  const LABELS = { name: 'Name', dob: 'Date of birth', gender: 'Gender', blood: 'Blood group', cls: 'Class', section: 'Section', roll: 'Roll', category: 'Category', admission: 'Admission date', status: 'Status', inactiveReason: 'Inactive reason', inactiveNote: 'Inactive note', guardian: 'Guardian', relation: 'Relation', phone: 'Phone', email: 'Email', address: 'Address', pwd: 'Password', months: 'Payable months', ovr: 'Fee overrides', photo: 'Photo' };
+  const todayISO = `${S.YEAR}-${S.pad(S.CUR_MONTH + 1)}-${S.pad(S.TODAY.getDate())}`;
+
+  $('#cls').html(App.options(S.classes));
+  const sessOpts = (cur) => [S.YEAR, S.YEAR + 1].concat(cur && ![S.YEAR, S.YEAR + 1].includes(cur) ? [cur] : []).map(y => `<option value="${y}">${y}${y === S.YEAR ? ' · current' : y > S.YEAR ? ' · next session' : ''}</option>`).join('');
+  $('#session').html(sessOpts());
+  const curSess = () => +$('#session').val() || S.YEAR;
+  const syncSess = () => {
+    $('#pmYear').text(curSess());
+    $('#sessHelp').text(ed ? 'Changes only through Promotion.' : curSess() > S.YEAR ? `Admitted now for ${curSess()}: Jan–Dec ${curSess()} payable (advance).` : 'Running session.');
+  };
+  $('#section').html(App.options(S.sections));
+  $('#category').html(App.options(S.categories));
+  $('#status').html('<option>Active</option><option>Inactive</option>');
+  $('#inactiveReason').html(App.options(S.inactiveReasons));
+  const syncInactive = () => { const off = $('#status').val() === 'Inactive'; $('.inact-box').toggle(off); if (!off) { $('#inactiveReason').val(S.inactiveReasons[0]); $('#inactiveNote').val('').removeClass('is-invalid'); } };
+  $('#status').on('change', syncInactive);
+
+  function renderOverrides(vals) {
+    const stub = { cls: $('#cls').val(), category: $('#category').val() };
+    $('#ovr').html(S.components.filter(c => c.type !== 'adhoc' && c.active).map(c => {
+      const all = S.resolveFeeAll(c.id, stub);
+      const srcs = [...new Set(all.map(x => x.source))].join(' / ');
+      return `<div class="d-flex align-items-center gap-2 mb-2"><div class="flex-grow-1"><div class="fw-semi">${App.esc(c.name)}</div><small class="text-muted">Inherits ${App.feeText(all)} · ${srcs}</small>${c.type === 'periodic' ? '<div class="small text-warning">Override applies to every charge month</div>' : ''}</div>
+        <div class="input-group input-group-sm" style="width:130px"><span class="input-group-text">৳</span><input type="number" min="0" class="form-control text-end ovr" data-comp="${c.id}" value="${vals && vals[c.id] !== undefined ? vals[c.id] : ''}" placeholder="${all.length === 1 ? all[0].amount : 'month-wise'}"></div></div>`;
+    }).join(''));
+  }
+  function renderMonths(custom) {
+    const useDef = $('#useDefault').is(':checked');
+    const cm = S.classMonths[$('#cls').val()] || [];
+    $('#pmHint').html(useDef ? `Following <b>${App.esc($('#cls').val())}</b> default (${cm.length} months). Turn off to customise for this student.` : 'Select the months this student must pay monthly fees for.');
+    $('#pmGrid').html(App.monthGrid('pm', useDef ? cm : (custom || cm), { disabled: useDef, cols4: true }));
+    syncSess();
+  }
+  const curOverrides = () => { const o = {}; $('.ovr').each((_, e) => { if (e.value !== '') o[$(e).data('comp')] = +e.value; }); return o; };
+  const setPhoto = p => {
+    photo = p || null;
+    $('#photoBox').html('<input type="file" accept="image/*" id="photo" hidden>' + (photo ? `<img src="${photo}" alt="">` : '<span class="text-center small"><i class="bi bi-camera fs-3 d-block"></i>Photo</span>'));
+  };
+  // everything the admin can change, as comparable strings (to show / confirm changes)
+  const formState = () => {
+    const o = {}; FIELDS.forEach(k => { o[k] = String($('#' + k).val() == null ? '' : $('#' + k).val()); });
+    o.pwd = $('#pwd').val();
+    o.months = $('#useDefault').is(':checked') ? 'class default' : App.checkedMonths('pm').map(m => S.mShort[m]).join(', ');
+    o.ovr = JSON.stringify(curOverrides()); o.photo = photo ? 'set' : '';
+    return o;
+  };
+  const changedFields = () => { if (!ed || !snapshot) return []; const a = JSON.parse(snapshot), b = formState(); return Object.keys(b).filter(k => a[k] !== b[k]).map(k => ({ k, from: a[k], to: b[k] })); };
+
+  function showCurrent(s) {
+    const l = S.ledger(s.id);
+    $('#curAvatar').html(App.avatar(s.name, 56, s.photo));
+    $('#curName').text(s.name);
+    $('#curStatus').html(App.statusBadge(s.status || 'Active') + (s.status === 'Inactive' && s.inactiveReason ? ` <small class="text-muted">${App.esc(s.inactiveReason)}${s.completedYear ? ' · ' + s.completedYear : ''}${s.inactiveDate ? ' · since ' + App.date(s.inactiveDate) : ''}</small>` : ''));
+    $('#curMeta').html(`<span class="mono fw-semi text-dark">ID ${s.id}</span> · ${App.classLabel(s)} · Roll ${s.roll} · ${App.esc(s.category)} · Admitted ${App.date(s.admission)}`);
+    $('#curGuard').html(`<i class="bi bi-person me-1 text-muted"></i>${App.esc(s.guardian)} (${App.esc(s.relation || '')}) <i class="bi bi-telephone ms-2 me-1 text-muted"></i>${App.esc(s.phone)}${s.email ? ` <i class="bi bi-envelope ms-2 me-1 text-muted"></i>${App.esc(s.email)}` : ''}`);
+    $('#curSession').text(S.sessionOf(s));
+    $('#curPaid').text(App.money(l.paid));
+    $('#curDue').text(App.money(l.due)).toggleClass('text-danger', l.due > 0).toggleClass('text-success', !l.due);
+    $('#curProfile').attr('href', 'student-profile.html?id=' + s.id);
+    $('#curCollect').attr('href', 'collection.html?id=' + s.id);
+    $('#curChanges').empty();
+    $('#curCard').stop(true, true).hide().fadeIn(200);
+  }
+
+  /** Load a student into the form for updating. */
+  function loadStudent(id) {
+    const s = S.findStudent(id);
+    if (!s) { App.toast('No student found with ID ' + id, 'error'); $('#findId').trigger('focus').select(); return false; }
+    if (ed && ed.id !== s.id && changedFields().length && !window.confirm('Discard unsaved changes to ' + ed.name + '?')) return false;
+    ed = s;
+    $('#stuForm').removeClass('was-validated');
+    FIELDS.forEach(k => $('#' + k).val(s[k] == null ? '' : s[k]));
+    if (!$('#status').val()) $('#status').val('Active');
+    if (s.status !== 'Inactive' || !$('#inactiveReason').val()) $('#inactiveReason').val(s.status === 'Inactive' ? 'Left school' : S.inactiveReasons[0]);
+    $('.inact-box').toggle(s.status === 'Inactive');
+    $('#sid').val(s.id).prop('readonly', true);
+    $('#genId').prop('disabled', true);
+    $('#session').html(sessOpts(S.sessionOf(s))).val(S.sessionOf(s)).prop('disabled', true);
+    $('#pwd').val(s.password || '123456');
+    $('#useDefault').prop('checked', s.payableMode !== 'custom');
+    setPhoto(s.photo);
+    renderMonths(s.payableMonths);
+    renderOverrides(s.feeOverrides);
+    $('#formTitle').text('Update Student · ' + s.name);
+    $('.tb-title h1').text('Update Student');
+    $('#btnSave').html('<i class="bi bi-check2-circle me-1"></i>Update Student');
+    $('#findId').val(s.id);
+    history.replaceState(null, '', '?id=' + s.id);
+    showCurrent(s);
+    snapshot = JSON.stringify(formState());
+    App.animateIn && App.animateIn('#stuForm');
+    return true;
+  }
+
+  /** Empty form for a new admission. */
+  function newStudent() {
+    if (ed && changedFields().length && !window.confirm('Discard unsaved changes to ' + ed.name + '?')) return;
+    ed = null; snapshot = '';
+    $('#stuForm')[0].reset(); $('#stuForm').removeClass('was-validated');
+    $('#cls').val(S.classes[0]); $('#section').val(S.sections[0]); $('#category').val('General'); $('#status').val('Active'); syncInactive();
+    $('#admission').val(todayISO); $('#pwd').val('123456');
+    $('#session').html(sessOpts()).val(+App.qs('session') === S.YEAR + 1 ? S.YEAR + 1 : S.YEAR).prop('disabled', false);
+    $('#sid').prop('readonly', false).val(S.nextStudentId($('#cls').val(), curSess()));
+    $('#genId').prop('disabled', false);
+    $('#useDefault').prop('checked', true);
+    setPhoto(null);
+    renderMonths(); renderOverrides();
+    $('#formTitle').text('Add New Student');
+    $('.tb-title h1').text('Add Student');
+    $('#btnSave').html('<i class="bi bi-check2-circle me-1"></i>Save Student');
+    $('#curCard').hide(); $('#findId').val(''); $('#findPick').val(null).trigger('change');
+    history.replaceState(null, '', location.pathname);
+  }
+
+  /* search */
+  App.studentPicker($('#findPick'), { placeholder: 'Or search by name / phone…' });
+  $('#btnFind').on('click', () => { const v = $('#findId').val().trim(); if (!v) return App.toast('Enter a Student ID', 'warning'); loadStudent(v); });
+  $('#findId').on('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#btnFind').trigger('click'); } });
+  $('#findPick').on('select2:select', e => loadStudent(e.params.data.id));
+  $('#btnNew').on('click', newStudent);
+  $('#btnReset').on('click', () => { if (ed) loadStudent(ed.id); else newStudent(); App.toast('Changes discarded', 'info'); });
+  // live list of what has changed
+  $('#stuForm').on('input change', () => {
+    const ch = changedFields();
+    $('#curChanges').html(ch.length ? `<i class="bi bi-exclamation-circle me-1"></i><b>${ch.length} unsaved change${ch.length > 1 ? 's' : ''}:</b> ${ch.map(c => LABELS[c.k]).join(', ')}` : '');
+  });
+  window.addEventListener('beforeunload', e => { if (changedFields().length) { e.preventDefault(); e.returnValue = ''; } });
+
+  if (App.qs('id')) { if (!loadStudent(App.qs('id'))) newStudent(); } else newStudent();
+
+  $('#session').on('change', () => { if (!ed) $('#sid').val(S.nextStudentId($('#cls').val(), curSess())); syncSess(); });
+  $('#cls').on('change', () => { if (!ed) $('#sid').val(S.nextStudentId($('#cls').val(), curSess())); renderMonths(App.checkedMonths('pm')); renderOverrides(curOverrides()); });
+  $('#category').on('change', () => renderOverrides(curOverrides()));
+  $('#genId').on('click', () => $('#sid').val(S.nextStudentId($('#cls').val(), curSess())));
+  $('#useDefault').on('change', () => renderMonths(App.checkedMonths('pm')));
+  $('#showPwd').on('click', () => $('#pwd').attr('type', $('#pwd').attr('type') === 'password' ? 'text' : 'password'));
+  $(document).on('change', '#photo', function () {
+    const f = this.files[0]; if (!f) return;
+    const rd = new FileReader();
+    rd.onload = e => { setPhoto(e.target.result); $('#stuForm').trigger('change'); };
+    rd.readAsDataURL(f);
+  });
+
+  $('#stuForm').on('submit', function (e) {
+    e.preventDefault();
+    this.classList.add('was-validated');
+    if (!this.checkValidity()) { App.toast('Please fix the highlighted fields', 'error'); return; }
+    const id = $('#sid').val().trim();
+    if (!ed && S.findStudent(id)) { App.toast('Student ID already exists', 'error'); return; }
+    if (S.students.some(x => x.id !== id && x.cls === $('#cls').val() && x.section === $('#section').val() && +x.roll === +$('#roll').val() && S.sessionOf(x) === (ed ? S.sessionOf(ed) : curSess())))
+      { $('#roll').addClass('is-invalid').trigger('focus'); App.toast(`Roll ${$('#roll').val()} is already used in ${$('#cls').val()}-${$('#section').val()}`, 'error'); return; }
+    const off = $('#status').val() === 'Inactive';
+    if (off && $('#inactiveReason').val() === 'Other' && !$('#inactiveNote').val().trim()) { $('#inactiveNote').addClass('is-invalid').trigger('focus'); App.toast('Add a note for the inactive reason', 'error'); return; }
+    const useDef = $('#useDefault').is(':checked');
+    const changes = changedFields();
+    if (ed && !changes.length) { App.toast('Nothing has changed', 'info'); return; }
+    const obj = Object.assign({}, ed || {}, {
+      id, photo, password: $('#pwd').val() || '123456',
+      name: $('#name').val().trim(), dob: $('#dob').val(), gender: $('#gender').val(), blood: $('#blood').val(),
+      cls: $('#cls').val(), section: $('#section').val(), roll: +$('#roll').val(), category: $('#category').val(),
+      admission: $('#admission').val(), status: $('#status').val(),
+      guardian: $('#guardian').val(), relation: $('#relation').val(), phone: $('#phone').val(), email: $('#email').val(), address: $('#address').val(),
+      payableMode: useDef ? 'class' : 'custom', payableMonths: useDef ? null : App.checkedMonths('pm'),
+      feeOverrides: curOverrides()
+    });
+    if (!ed) { obj.session = curSess(); obj.admSession = obj.session; }
+    if (+String(obj.admission).slice(0, 4) > S.sessionOf(obj)) { $('#admission').addClass('is-invalid').trigger('focus'); App.toast('Admission date is after session ' + S.sessionOf(obj), 'error'); return; }
+    if (off) {
+      obj.inactiveReason = $('#inactiveReason').val(); obj.inactiveNote = $('#inactiveNote').val().trim();
+      if (!ed || ed.status !== 'Inactive') obj.inactiveDate = todayISO;
+      if (obj.inactiveReason === 'Completed Class 10') obj.completedYear = obj.completedYear || S.sessionOf(obj); else delete obj.completedYear;
+    } else ['inactiveReason', 'inactiveNote', 'inactiveDate', 'completedYear'].forEach(k => delete obj[k]);
+    if (ed) {
+      const show = v => v === '' ? '<i class="text-muted">empty</i>' : App.esc(v);
+      const rows = changes.map(c => `<tr><td class="text-start fw-semi">${LABELS[c.k]}</td><td class="text-start text-muted">${c.k === 'pwd' ? '••••' : show(c.from)}</td><td>→</td><td class="text-start">${c.k === 'pwd' ? '••••' : show(c.to)}</td></tr>`).join('');
+      const feeNote = changes.some(c => ['cls', 'category', 'months', 'ovr', 'admission'].includes(c.k)) ? '<div class="alert alert-warning small py-2 mt-2 mb-0 text-start"><i class="bi bi-info-circle me-1"></i>Class / category / payable months / fee changes re-calculate this student\'s fees. Payments already received are kept.</div>' : '';
+      App.confirm('Update ' + ed.name + '?', `<table class="table table-sm small mb-0"><thead><tr><th class="text-start">Field</th><th class="text-start">Current</th><th></th><th class="text-start">New</th></tr></thead><tbody>${rows}</tbody></table>${feeNote}`, 'Update').then(ok => { if (ok) save(obj); });
+    } else save(obj);
+  });
+
+  function save(obj) {
+    const id = obj.id;
+    if (!ed) S.students.push(obj); else { Object.keys(ed).forEach(k => { if (!(k in obj)) delete ed[k]; }); Object.assign(ed, obj); }
+    snapshot = '';    S.saveStudent(obj);
+    const wasEdit = !!ed;
+    Swal.fire({ icon: 'success', title: wasEdit ? 'Student updated' : 'Student added', html: `<b>${App.esc(obj.name)}</b><br>ID: <span class="mono">${id}</span>`, showDenyButton: true, showCancelButton: true,
+      confirmButtonText: 'View Profile', denyButtonText: wasEdit ? 'Keep editing' : 'Add another', cancelButtonText: 'Update another', confirmButtonColor: '#1E3A8A', denyButtonColor: '#0D9488' })
+      .then(r => {
+        if (r.isConfirmed) location.href = 'student-profile.html?id=' + id;
+        else if (r.isDenied) { if (wasEdit) loadStudent(id); else newStudent(); }
+        else { ed = null; newStudent(); $('#findId').trigger('focus'); }
+      });
+  }
+});
+</script>
+</body>
+</html>

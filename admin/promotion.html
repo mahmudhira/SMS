@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Promotion · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="admin" data-page="promotion" data-title="Class Promotion" data-crumb="Students">
+<div class="main">
+  <div class="content">
+    <div class="page-head">
+      <div><h2>Class Update / Promotion</h2><p>Students with any outstanding due are <b class="text-danger">blocked</b> from promotion until dues are cleared. After <b>Class 10</b>, students are marked <b>Inactive</b>.</p></div>
+    </div>
+
+    <div class="filter-bar">
+      <div class="row g-2 align-items-end">
+        <div class="col-6 col-md-2"><label class="form-label">From Session</label><select class="form-select" id="fromYear"></select></div>
+        <div class="col-6 col-md-2"><label class="form-label">From Class</label><select class="form-select" id="fromClass"></select></div>
+        <div class="col-6 col-md-2"><label class="form-label">Section</label><select class="form-select" id="fromSec"></select></div>
+        <div class="col-auto d-none d-md-flex align-items-center pb-2"><i class="bi bi-arrow-right-circle-fill text-primary fs-4"></i></div>
+        <div class="col-6 col-md-2"><label class="form-label">To Session</label><select class="form-select" id="toYear"></select></div>
+        <div class="col-6 col-md-2"><label class="form-label">To Class</label><select class="form-select" id="toClass"></select></div>
+        <div class="col-md d-grid"><button class="btn btn-primary" id="btnLoad"><i class="bi bi-funnel me-1"></i>Load</button></div>
+      </div>
+    </div>
+
+    <div class="alert alert-info d-flex align-items-start gap-2 anim-in" id="finalNote" style="display:none!important">
+      <i class="bi bi-mortarboard-fill fs-5"></i>
+      <div><b>Class 10 is the final class.</b> Selected students are marked <b>Completed → Inactive</b>. Class, session, dues and payment history stay on record; they no longer appear as active students. Older Class 10 batches that are still active are listed too.</div>
+    </div>
+
+    <div class="row g-3 mb-3" id="sumCards"></div>
+
+    <div class="card">
+      <div class="card-header"><h5>Students</h5>
+        <div class="ms-auto d-flex gap-2">
+          <button class="btn btn-light btn-sm" id="selEligible">Select all eligible</button>
+          <button class="btn btn-outline-danger btn-sm" id="btnInactive" title="Transferred / left school"><i class="bi bi-person-dash me-1"></i>Mark Inactive</button>
+          <button class="btn btn-accent btn-sm" id="btnPromote"><i class="bi bi-arrow-up-circle me-1"></i>Promote Selected</button>
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-hover">
+          <thead><tr><th style="width:36px"><input type="checkbox" class="form-check-input" id="chkAll"></th><th>ID</th><th>Student</th><th>Section / Roll</th><th>Result</th><th class="amt">Outstanding Due</th><th>Eligibility</th><th class="text-end">Action</th></tr></thead>
+          <tbody id="body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS;
+  $('#fromYear').html(`<option>${S.YEAR}</option>`);
+  $('#toYear').html(`<option>${S.YEAR + 1}</option>`);
+  $('#fromClass').html(App.options(S.classes)).val(App.qs('class') || 'Class 5');
+  $('#fromSec').html(App.options(S.sections, { all: 'All' }));
+  const DONE = '__done';
+  $('#toClass').html(App.options(S.classes) + `<option value="${DONE}">Completed → Mark Inactive</option>`);
+  const finalMode = () => $('#toClass').val() === DONE;
+  function syncMode() {
+    const f = finalMode();
+    $('#finalNote').attr('style', f ? '' : 'display:none!important');
+    $('#btnPromote').html(f ? '<i class="bi bi-mortarboard me-1"></i>Mark Completed &amp; Inactive' : '<i class="bi bi-arrow-up-circle me-1"></i>Promote Selected')
+      .toggleClass('btn-accent', !f).toggleClass('btn-danger', f);
+    $('#toYear').prop('disabled', f);
+  }
+  const syncTo = () => { $('#toClass').val(S.nextClass($('#fromClass').val()) || DONE); syncMode(); };
+  syncTo();
+  $('#fromClass').on('change', syncTo);
+  $('#toClass').on('change', syncMode);
+
+  const overrides = {};
+  let rows = [];
+  const grade = id => { const n = +id.slice(-2) * 7 + +id.slice(4, 6) * 3; return (['A+', 'A', 'A-', 'B', 'A+', 'A', 'C'])[n % 7]; };
+  // a student is "promoted" once their session has moved past the current year
+  const promoted = s => S.sessionOf(s) > S.YEAR ? (S.promotions.filter(p => p.sid === s.id).slice(-1)[0] || { to: s.cls, year: S.sessionOf(s) }) : null;
+  // the class a student was in during the current year (old class for already-promoted students)
+  // older batches still sitting in a class (session < this year, never promoted/completed) are listed with an "old batch" tag
+  const classThisYear = s => { const h = (s.history || []).find(x => +x.year === S.YEAR); return h ? { cls: h.cls, section: h.section, roll: h.roll } : S.sessionOf(s) <= S.YEAR ? { cls: s.cls, section: s.section, roll: s.roll, old: S.sessionOf(s) < S.YEAR && S.sessionOf(s) } : null; };
+  const reasonOf = s => s.inactiveReason === 'Completed Class 10' ? `Completed Class 10 · ${s.completedYear || S.sessionOf(s)}` : (s.inactiveReason || 'Inactive') + (s.inactiveNote ? ' – ' + s.inactiveNote : '');
+
+  function load() {
+    const cls = $('#fromClass').val(), sec = $('#fromSec').val();
+    rows = S.students.map(s => ({ s, c: classThisYear(s) })).filter(x => x.c && x.c.cls === cls && (!sec || x.c.section === sec))
+      .sort((a, b) => a.c.section.localeCompare(b.c.section) || a.c.roll - b.c.roll)
+      .map(({ s, c }) => { const p = promoted(s), off = !S.isActive(s); const due = p ? S.ledger(s.id, S.YEAR).due : S.ledger(s.id).due; return { s, c, due, done: !!p, p, off, blocked: due > 0 && !overrides[s.id] && !p && !off }; });
+    const el = rows.filter(r => !r.blocked && !r.done && !r.off).length, bl = rows.filter(r => r.blocked).length, dn = rows.filter(r => r.done).length, off = rows.filter(r => r.off).length;
+    const card = (ic, cls2, l, v) => `<div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body kpi"><div class="kpi-icon ${cls2}"><i class="bi ${ic}"></i></div><div><div class="kpi-label">${l}</div><div class="kpi-value">${v}</div></div></div></div></div>`;
+    $('#sumCards').html(card('bi-people', 'ic-blue', 'Students', rows.length) + card('bi-check-circle', 'ic-green', 'Eligible', el) + card('bi-slash-circle', 'ic-red', 'Blocked – Due pending', bl) + card('bi-arrow-up-circle', 'ic-teal', off ? 'Promoted / Inactive' : 'Already promoted', off ? `${dn} / ${off}` : dn));
+    $('#body').html(rows.map((r, n) => {
+      const s = r.s;
+      const elig = r.off ? App.statusBadge('Inactive') + `<div class="small text-muted">${App.esc(reasonOf(s))}</div>` : r.done ? App.statusBadge('Promoted') + `<div class="small text-muted">→ ${App.esc(r.p.to)} · session ${r.p.year}</div>` :
+        r.blocked ? `<span class="badge bs-danger" data-bs-toggle="tooltip" title="Clear ${App.money(r.due)} to promote"><i class="bi bi-lock-fill me-1"></i>Blocked – Due Pending</span>` :
+          overrides[s.id] ? App.statusBadge('Override') + `<div class="small text-muted">${App.esc(overrides[s.id])}</div>` : App.statusBadge('Eligible');
+      return `<tr class="${r.blocked ? 'row-blocked' : r.off ? 'row-inactive' : ''}">
+        <td><input type="checkbox" class="form-check-input pchk" data-n="${n}" ${r.blocked || r.done || r.off ? 'disabled' : ''}></td>
+        <td class="mono">${s.id}</td><td>${App.person(s, App.esc(s.category) + (r.c.old ? ` · <span class="badge bs-warning">Old batch · ${r.c.old}</span>` : ''))}</td><td>${r.c.section} / ${r.c.roll}</td>
+        <td><span class="badge bs-secondary">GPA ${grade(s.id)}</span></td>
+        <td class="amt fw-semi ${r.due ? 'text-danger' : 'text-success'}">${App.money(r.due)}</td>
+        <td>${elig}</td>
+        <td class="text-end text-nowrap">${r.blocked ? `<a class="btn btn-accent btn-xs" href="collection.html?id=${s.id}"><i class="bi bi-cash-coin"></i> Collect</a> <button class="btn btn-light btn-xs ovr" data-id="${s.id}" title="Admin override"><i class="bi bi-unlock"></i></button>` : r.off ? `<button class="btn btn-light btn-xs react" data-id="${s.id}" title="Make Active again"><i class="bi bi-arrow-counterclockwise"></i> Reactivate</button>` : ''}</td></tr>`;
+    }).join('') || '<tr><td colspan="8" class="empty-state">No students in this class</td></tr>');
+    document.querySelectorAll('#body [data-bs-toggle="tooltip"]').forEach(e => new bootstrap.Tooltip(e));
+    $('#chkAll').prop('checked', false);
+  }
+  load();
+  $('#btnLoad').on('click', load);
+  $('#fromClass,#fromSec').on('change', load);
+  $('#chkAll').on('change', function () { $('.pchk:not(:disabled)').prop('checked', this.checked); });
+  $('#selEligible').on('click', () => $('.pchk:not(:disabled)').prop('checked', true));
+
+  $(document).on('click', '.ovr', function () {
+    const id = $(this).data('id'), s = S.findStudent(id);
+    Swal.fire({ title: 'Override due block?', html: `<b>${App.esc(s.name)}</b> has <b class="text-danger">${App.money(S.ledger(id).due)}</b> outstanding.<br><small class="text-muted">The due remains payable after promotion.</small>`, input: 'text', inputPlaceholder: 'Reason (required)', icon: 'warning', showCancelButton: true, confirmButtonText: 'Allow promotion', confirmButtonColor: '#7C3AED', inputValidator: v => !v && 'Please enter a reason' })
+      .then(r => { if (r.isConfirmed) { overrides[id] = r.value; load(); App.toast('Override applied'); } });
+  });
+
+  const selRows = () => $('.pchk:checked').map((_, e) => rows[+$(e).data('n')]).get();
+
+  $(document).on('click', '.react', function () {
+    const s = S.findStudent($(this).data('id'));
+    App.confirm('Reactivate student?', `<b>${App.esc(s.name)}</b> (${s.id}) will be <b>Active</b> again in ${App.esc(s.cls)}.`, 'Reactivate').then(ok => {
+      if (!ok) return;
+      S.reactivate(s.id); load(); App.toast(s.name + ' is Active again');
+    });
+  });
+
+  // any class: transferred / left school etc.
+  $('#btnInactive').on('click', () => {
+    const sel = selRows();
+    if (!sel.length) return App.toast('Select at least one student', 'warning');
+    const opts = S.inactiveReasons.map(r => `<option ${(finalMode() ? r === 'Completed Class 10' : r === 'Transferred') ? 'selected' : ''}>${r}</option>`).join('');
+    Swal.fire({
+      title: `Mark ${sel.length} student${sel.length > 1 ? 's' : ''} Inactive?`, icon: 'warning', showCancelButton: true, confirmButtonText: 'Mark Inactive', confirmButtonColor: '#DC2626',
+      html: `<div class="text-start small"><label class="form-label">Reason</label><select id="swReason" class="form-select mb-2">${opts}</select>
+        <label class="form-label">Note</label><input id="swNote" class="form-control" placeholder="e.g. TC issued, moved to Chattogram">
+        <div class="text-muted mt-2">Records, dues and payment history are kept. Can be reactivated later.</div></div>`,
+      preConfirm: () => { const r = $('#swReason').val(), n = $('#swNote').val().trim(); if (r === 'Other' && !n) { Swal.showValidationMessage('Please add a note for "Other"'); return false; } return { r, n }; }
+    }).then(res => {
+      if (!res.isConfirmed) return;
+      sel.forEach(x => S.setInactive(x.s.id, res.value.r, res.value.n));
+      load();
+      App.toast(`${sel.length} student${sel.length > 1 ? 's' : ''} marked Inactive`);
+    });
+  });
+
+  $('#btnPromote').on('click', () => {
+    const sel = selRows();
+    if (!sel.length) return App.toast('Select at least one eligible student', 'warning');
+    const to = $('#toClass').val();
+    if (to === DONE) {
+      return App.confirm('Mark Class 10 complete?', `<b>${sel.length}</b> student${sel.length > 1 ? 's' : ''} of <b>${App.esc($('#fromClass').val())}</b> will be marked <b>Completed → Inactive</b>.<br><small class="text-muted">Payment history and records are kept. Can be reactivated later.</small>`, 'Mark Inactive').then(ok => {
+        if (!ok) return;
+        sel.forEach(r => S.complete(r.s.id));
+        load();
+        Swal.fire({ icon: 'success', title: `${sel.length} students completed`, html: 'Status set to <b>Inactive</b> (Completed Class 10).<br><small class="text-muted">They are hidden from the active student list; use the Status filter to see them.</small>', confirmButtonColor: '#1E3A8A' });
+      });
+    }
+    App.confirm('Promote students?', `<b>${sel.length}</b> students will move from <b>${App.esc($('#fromClass').val())}</b> to <b>${App.esc(to)}</b> for session ${S.YEAR + 1}.`, 'Promote').then(ok => {
+      if (!ok) return;
+      S.addPromotions(sel.map(r => ({ sid: r.s.id, from: r.s.cls, to, year: S.YEAR + 1, date: `${S.YEAR}-${S.pad(S.CUR_MONTH + 1)}-${S.pad(S.TODAY.getDate())}`, override: !!overrides[r.s.id], reason: overrides[r.s.id] || '' })));
+      sel.forEach(r => S.promote(r.s.id, to));     // class → next class, session → next year, payable months → new class default
+      load();
+      Swal.fire({ icon: 'success', title: `${sel.length} students promoted`, html: `Now in <b>${App.esc(to)}</b> · session <b>${S.YEAR + 1}</b>.<br><small class="text-muted">Payable months switched to the ${App.esc(to)} default for ${S.YEAR + 1}. ${S.YEAR} payments stay in each student's payment history.</small>`, confirmButtonColor: '#1E3A8A' });
+    });
+  });
+});
+</script>
+</body>
+</html>

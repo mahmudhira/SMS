@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bulk Add Students · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="admin" data-page="student-bulk" data-title="Bulk Add Students" data-crumb="Students">
+<div class="main">
+  <div class="content">
+    <div class="page-head">
+      <div><h2>Bulk Add Students</h2><p>Download the sample template, fill one student per row and upload it back.</p></div>
+      <div class="d-flex gap-2"><a href="students.html" class="btn btn-light"><i class="bi bi-arrow-left me-1"></i>Student List</a><a href="student-form.html" class="btn btn-outline-primary"><i class="bi bi-person-plus me-1"></i>Add one student</a></div>
+    </div>
+
+    <div class="card mb-3"><div class="card-body py-2 d-flex flex-wrap align-items-center gap-3">
+      <div class="fw-semi"><i class="bi bi-calendar-range text-primary me-1"></i>Admission Session</div>
+      <div class="btn-group" role="group" id="sessGroup"></div>
+      <div class="small text-muted" id="sessHint"></div>
+    </div></div>
+
+    <div class="stepper" id="stepper">
+      <div class="step active" data-s="1"><span class="num">1</span><span class="lbl">Download Template</span></div>
+      <div class="step" data-s="2"><span class="num">2</span><span class="lbl">Upload File</span></div>
+      <div class="step" data-s="3"><span class="num">3</span><span class="lbl">Preview & Validate</span></div>
+      <div class="step" data-s="4"><span class="num">4</span><span class="lbl">Done</span></div>
+    </div>
+
+    <!-- step 1 : template -->
+    <div class="wz" data-s="1">
+      <div class="row g-3">
+        <div class="col-lg-7">
+          <div class="card h-100"><div class="card-header"><h5><i class="bi bi-file-earmark-spreadsheet text-success me-1"></i>Sample template</h5></div>
+            <div class="card-body">
+              <div class="row g-3">
+                <div class="col-md-6"><label class="form-label">Pre-fill Class <small class="text-muted">(optional)</small></label><select class="form-select" id="tClass"></select></div>
+                <div class="col-md-3"><label class="form-label">Section</label><select class="form-select" id="tSec"></select></div>
+                <div class="col-md-3"><label class="form-label">Blank rows</label><input type="number" class="form-control" id="tRows" value="30" min="0" max="500"></div>
+              </div>
+              <div class="form-check form-switch mt-3"><input class="form-check-input" type="checkbox" id="tSample" checked><label class="form-check-label" for="tSample">Include 2 example rows (delete them before uploading)</label></div>
+              <div class="d-flex flex-wrap gap-2 mt-3">
+                <button class="btn btn-success" id="dlTpl"><i class="bi bi-download me-1"></i>Download Template (.xlsx)</button>
+                <button class="btn btn-light" id="dlCsv"><i class="bi bi-filetype-csv me-1"></i>CSV version</button>
+              </div>
+              <div class="small text-muted mt-3"><i class="bi bi-info-circle me-1"></i>The workbook has a <b>Students</b> sheet to fill and an <b>Instructions</b> sheet listing every column and the allowed values.</div>
+            </div>
+            <div class="card-footer bg-white d-flex justify-content-end"><button class="btn btn-primary next">I have filled the sheet <i class="bi bi-arrow-right ms-1"></i></button></div>
+          </div>
+        </div>
+        <div class="col-lg-5">
+          <div class="card h-100"><div class="card-header"><h5>Columns</h5><span class="ms-auto small text-muted"><span class="req text-danger">*</span> required</span></div>
+            <div class="table-responsive" style="max-height:420px"><table class="table table-sm mb-0"><thead class="sticky-top"><tr><th>Column</th><th>Rule / allowed values</th></tr></thead><tbody id="colHelp"></tbody></table></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- step 2 : upload -->
+    <div class="wz card" data-s="2" style="display:none"><div class="card-body">
+      <label class="dropzone d-block" id="drop">
+        <input type="file" id="file" accept=".xlsx,.xls,.csv" hidden>
+        <i class="bi bi-cloud-arrow-up"></i>
+        <div class="fw-semi mt-2">Drag & drop the filled Excel here, or click to browse</div>
+        <div class="small text-muted">.xlsx, .xls or .csv · first sheet named “Students” is read · max 1,000 rows</div>
+      </label>
+      <div class="text-center mt-3"><button class="btn btn-link btn-sm" id="useSample"><i class="bi bi-magic me-1"></i>No file handy? Use a sample file (demo)</button></div>
+      <div class="d-flex justify-content-between mt-2"><button class="btn btn-light prev"><i class="bi bi-arrow-left me-1"></i>Back</button></div>
+    </div></div>
+
+    <!-- step 3 : preview -->
+    <div class="wz" data-s="3" style="display:none">
+      <div class="row g-3 mb-3" id="sumCards"></div>
+      <div class="card">
+        <div class="card-header flex-wrap gap-2"><h5 class="me-2">Preview</h5><span class="small text-muted" id="srcName"></span>
+          <div class="ms-auto d-flex gap-2 flex-wrap">
+            <div class="btn-group btn-group-sm" role="group">
+              <input type="radio" class="btn-check" name="pvFilter" id="pvAll" value="all" checked><label class="btn btn-outline-secondary" for="pvAll">All</label>
+              <input type="radio" class="btn-check" name="pvFilter" id="pvBad" value="bad"><label class="btn btn-outline-danger" for="pvBad">Errors</label>
+              <input type="radio" class="btn-check" name="pvFilter" id="pvWarn" value="warn"><label class="btn btn-outline-warning" for="pvWarn">Warnings</label>
+            </div>
+            <button class="btn btn-outline-danger btn-sm" id="dlErrors"><i class="bi bi-file-earmark-x me-1"></i>Download error sheet</button>
+          </div>
+        </div>
+        <div class="table-responsive" style="max-height:460px"><table class="table table-sm table-hover mb-0">
+          <thead class="sticky-top"><tr><th>Row</th><th>Student ID</th><th>Name</th><th>Gender</th><th>DOB</th><th>Class</th><th>Session</th><th>Roll</th><th>Category</th><th>Guardian</th><th>Phone</th><th>Result</th></tr></thead>
+          <tbody id="pvBody"></tbody></table></div>
+        <div class="card-footer bg-white d-flex flex-wrap gap-2 align-items-center">
+          <button class="btn btn-light prev"><i class="bi bi-arrow-left me-1"></i>Re-upload</button>
+          <div class="form-check ms-md-3"><input class="form-check-input" type="checkbox" id="skipWarn"><label class="form-check-label small" for="skipWarn">Also skip rows with warnings</label></div>
+          <button class="btn btn-primary ms-auto" id="btnImport"><i class="bi bi-check2-circle me-1"></i>Import</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- step 4 : result -->
+    <div class="wz" data-s="4" style="display:none">
+      <div class="card mb-3"><div class="card-body d-flex flex-wrap align-items-center gap-3">
+        <div class="kpi-icon ic-green" style="width:56px;height:56px;font-size:1.6rem"><i class="bi bi-people-fill"></i></div>
+        <div><h4 class="mb-0" id="resTitle"></h4><div class="text-muted small" id="resSub"></div></div>
+        <div class="ms-auto d-flex gap-2 flex-wrap">
+          <button class="btn btn-success" id="dlCreds"><i class="bi bi-download me-1"></i>Download IDs & passwords</button>
+          <a href="students.html" class="btn btn-outline-primary">Go to Student List</a>
+          <button class="btn btn-light" id="again"><i class="bi bi-arrow-repeat me-1"></i>Import another file</button>
+        </div>
+      </div></div>
+      <div class="card"><div class="table-responsive"><table class="table table-hover mb-0">
+        <thead><tr><th>Student ID</th><th>Student</th><th>Class</th><th>Session</th><th>Roll</th><th>Category</th><th>Phone</th><th>Password</th><th>Payable Months</th><th class="amt">Due Now</th><th></th></tr></thead>
+        <tbody id="resBody"></tbody></table></div></div>
+    </div>
+  </div>
+</div>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS;
+  const todayISO = `${S.YEAR}-${S.pad(S.CUR_MONTH + 1)}-${S.pad(S.TODAY.getDate())}`;
+  const genders = ['Male', 'Female'], relations = ['Father', 'Mother', 'Guardian'], bloods = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
+
+  /* Column definition: header text, key, required, help. Headers are matched by name, so column order does not matter. */
+  const COLS = [
+    { h: 'Student ID', k: 'id', help: 'Leave blank to auto-generate (session + class + serial, e.g. ' + S.YEAR + S.pad(4) + 'xx). If given: 8 digits, must be new.' },
+    { h: 'Student Name', k: 'name', req: 1, help: 'Full name.' },
+    { h: 'Gender', k: 'gender', req: 1, help: genders.join(' / ') + ' (M / F also accepted)' },
+    { h: 'Date of Birth', k: 'dob', help: 'YYYY-MM-DD, e.g. 2016-04-12' },
+    { h: 'Blood Group', k: 'blood', help: bloods.join(', ') },
+    { h: 'Class', k: 'cls', req: 1, help: S.classes.join(', ') },
+    { h: 'Section', k: 'section', req: 1, help: S.sections.join(', ') },
+    { h: 'Roll', k: 'roll', req: 1, help: 'Number; unique within class + section' },
+    { h: 'Category', k: 'category', help: S.categories.join(', ') + ' (blank = General)' },
+    { h: 'Admission Date', k: 'admission', help: 'YYYY-MM-DD (blank = today)' },
+    { h: 'Guardian Name', k: 'guardian', req: 1, help: 'Father / mother / guardian name' },
+    { h: 'Relation', k: 'relation', help: relations.join(', ') + ' (blank = Father)' },
+    { h: 'Guardian Phone', k: 'phone', req: 1, help: '11 digits starting 01, e.g. 01711223344' },
+    { h: 'Email', k: 'email', help: 'Optional' },
+    { h: 'Address', k: 'address', help: 'Optional' },
+    { h: 'Password', k: 'password', help: 'Student portal password (blank = 123456)' },
+    { h: 'Session', k: 'session', help: S.YEAR + ' or ' + (S.YEAR + 1) + ' (blank = the Admission Session chosen on the upload page)' }
+  ];
+  /* ---------- admission session ---------- */
+  const SESSIONS = [S.YEAR, S.YEAR + 1];
+  const sess = () => +$('input[name=sess]:checked').val();
+  $('#sessGroup').html(SESSIONS.map((y, i) => `<input type="radio" class="btn-check" name="sess" id="sess${y}" value="${y}" ${i ? '' : 'checked'}><label class="btn btn-outline-primary btn-sm" for="sess${y}">${y} <small class="opacity-75">· ${i ? 'next session' : 'current'}</small></label>`).join(''));
+  if (SESSIONS.includes(+App.qs('session'))) $('#sess' + App.qs('session')).prop('checked', true);
+  const sessHint = () => $('#sessHint').html(sess() > S.YEAR
+    ? `Students join <b>${sess()}</b>: payable months are <b>Jan–Dec ${sess()}</b> (shown as Advance until then), IDs start with <b>${sess()}</b>, admission fee is charged for ${sess()}.`
+    : `Students join the running session <b>${sess()}</b>: payable months from the admission month of ${sess()}.`);
+  sessHint();
+  let lastRows = null;
+  $(document).on('change', 'input[name=sess]', () => { sessHint(); if (lastRows && step === 3) validate(lastRows); });
+  $('#colHelp').html(COLS.map(c => `<tr><td class="fw-semi text-nowrap">${c.h}${c.req ? ' <span class="text-danger">*</span>' : ''}</td><td class="small text-muted">${App.esc(c.help)}</td></tr>`).join(''));
+  $('#tClass').html(App.options(S.classes, { all: '— none —' }));
+  $('#tSec').html(App.options(S.sections, { all: '—' }));
+
+  /* ---------- wizard ---------- */
+  let step = 1;
+  const go = n => {
+    step = n;
+    $('.wz').hide().filter(`[data-s=${n}]`).fadeIn(200);
+    $('#stepper .step').each((_, e) => { const s = +$(e).data('s'); $(e).toggleClass('active', s === n).toggleClass('done', s < n); $(e).find('.num').html(s < n ? '<i class="bi bi-check-lg"></i>' : s); });
+  };
+  $('.next').on('click', () => go(step + 1));
+  $('.prev').on('click', () => go(step - 1));
+
+  /* ---------- template ---------- */
+  function templateAOA() {
+    const cls = $('#tClass').val(), sec = $('#tSec').val(), n = Math.min(500, Math.max(0, +$('#tRows').val() || 0));
+    const aoa = [COLS.map(c => c.h + (c.req ? ' *' : ''))];
+    if ($('#tSample').is(':checked')) {
+      aoa.push(['', 'Rafiq Islam', 'Male', '2016-04-12', 'B+', cls || 'Class 3', sec || 'A', 21, 'General', todayISO, 'Md. Karim Islam', 'Father', '01711223344', 'karim@mail.com', 'Mirpur-10, Dhaka', '', sess()]);
+      aoa.push(['', 'Nusrat Jahan', 'Female', '2015-09-30', 'O+', cls || 'Class 4', sec || 'B', 22, 'Sibling', todayISO, 'Mst. Rokeya Begum', 'Mother', '01812345678', '', 'Uttara Sector 7, Dhaka', '', sess()]);
+    }
+    for (let i = 0; i < n; i++) aoa.push(['', '', '', '', '', cls || '', sec || '', '', '', '', '', '', '', '', '', '', sess()]);
+    return aoa;
+  }
+  $('#dlTpl').on('click', () => {
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet(templateAOA());
+    ws['!cols'] = COLS.map(c => ({ wch: Math.max(12, c.h.length + 4) }));
+    // keep phone / ID / dates as text so Excel does not drop the leading 0
+    const range = XLSX.utils.decode_range(ws['!ref']);
+    for (let r = 1; r <= range.e.r; r++) ['A', 'D', 'J', 'M'].forEach(col => { const cell = ws[col + (r + 1)]; if (cell) { cell.t = 's'; cell.v = String(cell.v); cell.z = '@'; } });
+    XLSX.utils.book_append_sheet(wb, ws, 'Students');
+    const help = [['Column', 'Required', 'Rule / allowed values']].concat(COLS.map(c => [c.h, c.req ? 'Yes' : 'No', c.help]));
+    help.push([], ['Tips'], ['• One student per row. Do not change the header row.'], ['• Delete the example rows before uploading.'], ['• Type phone numbers as text (keep the leading 0).'], ['• Session: ' + S.YEAR + ' = join the running session, ' + (S.YEAR + 1) + ' = admitted now for next session (payable months Jan–Dec ' + (S.YEAR + 1) + '). Blank = the session chosen on the upload page.'], ['• Fees follow the class / category configuration of that session.']);
+    const wh = XLSX.utils.aoa_to_sheet(help); wh['!cols'] = [{ wch: 18 }, { wch: 10 }, { wch: 90 }];
+    XLSX.utils.book_append_sheet(wb, wh, 'Instructions');
+    XLSX.writeFile(wb, `student_bulk_template_${sess()}.xlsx`);
+    App.toast('Template downloaded');
+  });
+  $('#dlCsv').on('click', () => {
+    const csv = templateAOA().map(r => r.map(v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(',')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' })); a.download = `student_bulk_template_${sess()}.csv`; a.click();
+  });
+
+  /* ---------- upload ---------- */
+  let parsed = [], srcFile = '', created = [];
+  const $drop = $('#drop');
+  $drop.on('dragover', e => { e.preventDefault(); $drop.addClass('drag'); }).on('dragleave drop', () => $drop.removeClass('drag'))
+    .on('drop', e => { e.preventDefault(); readFile(e.originalEvent.dataTransfer.files[0]); });
+  $('#file').on('change', function () { readFile(this.files[0]); this.value = ''; });
+
+  const norm = t => String(t || '').toLowerCase().replace(/\*/g, '').replace(/[^a-z]/g, '');
+  const aliases = { studentid: 'id', id: 'id', studentname: 'name', name: 'name', gender: 'gender', sex: 'gender', dateofbirth: 'dob', dob: 'dob', birthdate: 'dob', bloodgroup: 'blood', blood: 'blood', class: 'cls', section: 'section', sec: 'section', roll: 'roll', rollno: 'roll', category: 'category', admissiondate: 'admission', guardianname: 'guardian', guardian: 'guardian', fathername: 'guardian', relation: 'relation', guardianphone: 'phone', phone: 'phone', mobile: 'phone', email: 'email', address: 'address', password: 'password', session: 'session', academicsession: 'session', sessionyear: 'session', admissionsession: 'session', year: 'session' };
+
+  function readFile(f) {
+    if (!f) return;
+    if (!/\.(xlsx|xls|csv)$/i.test(f.name)) return App.toast('Please upload an .xlsx, .xls or .csv file', 'error');
+    srcFile = f.name;
+    const rd = new FileReader();
+    rd.onload = e => {
+      let rows;
+      try {
+        const wb = XLSX.read(e.target.result, { type: 'array', cellDates: true });
+        const ws = wb.Sheets.Students || wb.Sheets[wb.SheetNames[0]];
+        rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false, dateNF: 'yyyy-mm-dd' });
+      } catch (err) { return App.toast('Could not read the file', 'error'); }
+      const head = (rows.shift() || []).map(h => aliases[norm(h)] || null);
+      if (!head.includes('name') || !head.includes('cls')) return Swal.fire({ icon: 'error', title: 'Wrong template', text: 'The header row must contain at least “Student Name” and “Class”. Please use the downloaded template.', confirmButtonColor: '#1E3A8A' });
+      const objs = rows.map((r, i) => { const o = { _row: i + 2 }; head.forEach((k, j) => { if (k) o[k] = String(r[j] == null ? '' : r[j]).trim(); }); return o; })
+        .filter(o => COLS.some(c => c.k !== 'cls' && c.k !== 'section' && c.k !== 'session' && o[c.k]));   // ignore blank rows (even if class was pre-filled)
+      if (objs.length > 1000) return App.toast('Max 1,000 rows per file', 'error');
+      validate(objs);
+    };
+    rd.readAsArrayBuffer(f);
+  }
+
+  $('#useSample').on('click', () => {
+    srcFile = 'sample_students.xlsx (demo)';
+    const fn = ['Arian', 'Mim', 'Sabbir', 'Tanha', 'Rudro', 'Afrin', 'Ishraq', 'Labiba', 'Nayeem', 'Proma'], ln = ['Hasan', 'Akter', 'Rahman', 'Sultana', 'Das', 'Khanam', 'Kabir', 'Noor', 'Islam', 'Ferdous'];
+    const list = fn.map((f, i) => ({ _row: i + 2, name: `${f} ${ln[i]}`, gender: i % 2 ? 'F' : 'M', dob: `${2014 + (i % 4)}-0${1 + (i % 9)}-1${i % 9}`, blood: bloods[i % 8], cls: i < 5 ? 'Class 2' : 'Class 6', section: i % 3 ? 'A' : 'B', roll: 30 + i, category: i === 3 ? 'Sibling' : i === 6 ? 'Staff Child' : '', guardian: `Md. ${['Jamal', 'Kamal', 'Rafiq', 'Shafiq', 'Anis'][i % 5]} ${ln[i]}`, relation: '', phone: '017' + String(10000000 + i * 1234567).slice(0, 8), email: '', address: 'Mirpur, Dhaka', password: '' }));
+    list[4].cls = 'Class 11';                       // error: unknown class
+    list[7].phone = '1712345';                      // error: invalid phone
+    list[8].roll = list[9].roll; list[8].section = list[9].section; // error: duplicate roll in file
+    list[2].dob = '';                               // warning: no DOB
+    validate(list);
+  });
+
+  /* ---------- validation ---------- */
+  const pick = (v, list) => list.find(x => x.toLowerCase() === String(v).toLowerCase());
+  const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(new Date(v));
+  function toISO(v) {
+    if (!v) return '';
+    if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(v)) { const [y, m, d] = v.split('-'); return `${y}-${S.pad(+m)}-${S.pad(+d)}`; }
+    const m = v.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);           // 12/04/2016 → day/month/year
+    return m ? `${m[3]}-${S.pad(+m[2])}-${S.pad(+m[1])}` : v;
+  }
+  function validate(rows) {
+    lastRows = rows;
+    const rollSeen = {}, idSeen = {}, nameSeen = {};
+    S.students.forEach(s => { rollSeen[`${S.sessionOf(s)}|${s.cls}|${s.section}|${s.roll}`] = 'existing student ' + s.id; });
+    parsed = rows.map(r => {
+      const e = [], w = [];
+      const o = {
+        _row: r._row, id: (r.id || '').replace(/\s/g, ''), name: (r.name || '').replace(/\s+/g, ' '),
+        gender: pick(r.gender, genders) || (/^m$/i.test(r.gender) ? 'Male' : /^f$/i.test(r.gender) ? 'Female' : r.gender || ''),
+        dob: toISO(r.dob || ''), blood: (r.blood || '').toUpperCase().replace(/\s/g, ''),
+        cls: pick(r.cls, S.classes) || (/^\d{1,2}$/.test(r.cls) ? 'Class ' + +r.cls : r.cls || ''),
+        section: (r.section || '').toUpperCase(), roll: r.roll || '',
+        category: r.category ? (pick(r.category, S.categories) || r.category) : 'General',
+        admission: toISO(r.admission || '') || todayISO, guardian: r.guardian || '',
+        relation: r.relation ? (pick(r.relation, relations) || r.relation) : 'Father',
+        phone: (r.phone || '').replace(/[\s\-+]/g, '').replace(/^88(?=01)/, ''), email: r.email || '', address: r.address || '', password: r.password || '123456',
+        session: String(r.session || '').trim() ? +String(r.session).trim().slice(0, 4) : sess()
+      };
+      if (/^1\d{9}$/.test(o.phone)) o.phone = '0' + o.phone;                  // Excel dropped the leading 0
+      if (!o.name) e.push('Name missing');
+      if (!genders.includes(o.gender)) e.push('Gender must be Male/Female');
+      if (!S.classes.includes(o.cls)) e.push(o.cls ? `Unknown class “${o.cls}”` : 'Class missing');
+      if (!S.sections.includes(o.section)) e.push(o.section ? `Unknown section “${o.section}”` : 'Section missing');
+      if (!/^\d+$/.test(o.roll) || +o.roll < 1) e.push('Roll must be a number');
+      if (!S.categories.includes(o.category)) e.push(`Unknown category “${o.category}”`);
+      if (!o.guardian) e.push('Guardian name missing');
+      if (!/^01[3-9]\d{8}$/.test(o.phone)) e.push('Invalid phone');
+      if (o.dob && !isDate(o.dob)) e.push('DOB not YYYY-MM-DD');
+      if (!isDate(o.admission)) e.push('Admission date not YYYY-MM-DD');
+      if (!SESSIONS.includes(o.session)) e.push(`Session must be ${SESSIONS.join(' or ')}`);
+      else if (isDate(o.admission) && +o.admission.slice(0, 4) > o.session) e.push(`Admission date is after session ${o.session}`);
+      if (o.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(o.email)) e.push('Invalid email');
+      if (o.blood && !bloods.includes(o.blood)) w.push('Unknown blood group – ignored');
+      if (o.id) {
+        if (!/^\d{8}$/.test(o.id)) e.push('Student ID must be 8 digits');
+        else if (S.findStudent(o.id)) e.push('Student ID already exists');
+        else if (idSeen[o.id]) e.push(`Duplicate ID (row ${idSeen[o.id]})`);
+        idSeen[o.id] = o._row;
+      }
+      if (S.classes.includes(o.cls) && S.sections.includes(o.section) && o.roll) {
+        const k = `${o.session}|${o.cls}|${o.section}|${+o.roll}`;
+        if (rollSeen[k]) e.push(`Roll ${+o.roll} taken (${rollSeen[k]})`);
+        else rollSeen[k] = 'row ' + o._row;
+      }
+      if (!o.dob) w.push('No date of birth');
+      const nk = (o.name + '|' + o.phone).toLowerCase();
+      if (o.name && S.students.some(s => (s.name + '|' + s.phone).toLowerCase() === nk)) w.push('Same name & phone already exists');
+      else if (nameSeen[nk]) w.push(`Looks like row ${nameSeen[nk]}`);
+      nameSeen[nk] = o._row;
+      o.errors = e; o.warnings = w;
+      o.state = e.length ? 'bad' : w.length ? 'warn' : 'ok';
+      return o;
+    });
+    renderPreview();
+    go(3);
+  }
+
+  const sessBadge = y => SESSIONS.includes(+y) ? `<span class="badge ${+y > S.YEAR ? 'bs-info' : 'bs-secondary'}">${y}${+y > S.YEAR ? ' · next' : ''}</span>` : `<span class="text-danger">${App.esc(y)}</span>`;
+  function renderPreview() {
+    const bad = parsed.filter(p => p.state === 'bad'), warn = parsed.filter(p => p.state === 'warn');
+    const importable = importList();
+    const card = (ic, cls, l, v) => `<div class="col-6 col-md-3"><div class="card"><div class="card-body kpi py-2"><div class="kpi-icon ${cls}"><i class="bi ${ic}"></i></div><div><div class="kpi-label">${l}</div><div class="kpi-value fs-5">${v}</div></div></div></div></div>`;
+    $('#sumCards').html(card('bi-list-ol', 'ic-blue', 'Rows in file', parsed.length) + card('bi-check-circle', 'ic-green', 'Ready to import', importable.length) + card('bi-exclamation-triangle', 'ic-amber', 'Warnings', warn.length) + card('bi-x-circle', 'ic-red', 'Errors (skipped)', bad.length));
+    $('#srcName').html(`<i class="bi bi-file-earmark-excel text-success me-1"></i>${App.esc(srcFile)}`);
+    const f = $('input[name=pvFilter]:checked').val();
+    const list = parsed.filter(p => f === 'all' || p.state === f);
+    $('#pvBody').html(list.map(p => `<tr class="${p.state === 'bad' ? 'row-invalid' : p.state === 'warn' ? 'row-warn' : ''}">
+        <td class="text-muted">${p._row}</td><td class="mono">${p.id ? App.esc(p.id) : '<span class="text-muted small">auto</span>'}</td><td class="fw-semi">${App.esc(p.name || '—')}</td><td>${App.esc(p.gender)}</td><td class="small">${App.esc(p.dob || '—')}</td>
+        <td>${App.esc(p.cls)}-${App.esc(p.section)}</td><td>${sessBadge(p.session)}</td><td>${App.esc(p.roll)}</td><td>${App.esc(p.category)}</td><td class="small">${App.esc(p.guardian)}</td><td class="mono small">${App.esc(p.phone)}</td>
+        <td class="small">${p.errors.map(x => `<div class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>${App.esc(x)}</div>`).join('')}${p.warnings.map(x => `<div class="text-warning-emphasis"><i class="bi bi-exclamation-triangle-fill me-1"></i>${App.esc(x)}</div>`).join('')}${p.state === 'ok' ? '<span class="text-success"><i class="bi bi-check-circle-fill me-1"></i>Valid</span>' : ''}</td></tr>`).join('') ||
+      '<tr><td colspan="12" class="text-center text-muted py-4">Nothing to show</td></tr>');
+    $('#btnImport').prop('disabled', !importable.length).html(`<i class="bi bi-check2-circle me-1"></i>Import ${importable.length} student${importable.length === 1 ? '' : 's'}`);
+    $('#dlErrors').prop('disabled', !bad.length && !warn.length);
+  }
+  const importList = () => parsed.filter(p => p.state === 'ok' || (p.state === 'warn' && !$('#skipWarn').is(':checked')));
+  $(document).on('change', 'input[name=pvFilter], #skipWarn', renderPreview);
+
+  $('#dlErrors').on('click', () => {
+    const aoa = [COLS.map(c => c.h).concat(['Row', 'Problems'])].concat(parsed.filter(p => p.state !== 'ok').map(p => COLS.map(c => p[c.k] === undefined ? '' : p[c.k]).concat([p._row, p.errors.concat(p.warnings).join('; ')])));
+    App.exportAOA(aoa, 'student_import_errors.xlsx', 'Students');
+  });
+
+  /* ---------- import ---------- */
+  $('#btnImport').on('click', () => {
+    const list = importList(), skipped = parsed.length - list.length;
+    App.confirm('Import students?', `<b>${list.length}</b> students will be added${skipped ? `, <b>${skipped}</b> rows skipped` : ''}.<br>${[...new Set(list.map(p => p.session))].sort().map(y => `Session <b>${y}</b>: ${list.filter(p => p.session === y).length}`).join(' · ')}<br><small class="text-muted">Student IDs are generated class-wise where blank.</small>`, 'Import').then(ok => {
+      if (!ok) return;
+      created = S.addStudents(list.map(p => ({ id: p.id || undefined, name: p.name, gender: p.gender, dob: p.dob, blood: bloods.includes(p.blood) ? p.blood : '', cls: p.cls, section: p.section, roll: +p.roll, category: p.category, admission: p.admission, guardian: p.guardian, relation: p.relation, phone: p.phone, email: p.email, address: p.address, password: p.password, session: p.session })));
+      $('#resTitle').text(`${created.length} students added`);
+      $('#resSub').text(`From ${srcFile} · ${skipped} rows skipped · ${new Set(created.map(s => s.cls)).size} classes`);
+      $('#resBody').html(created.map(s => {
+        const L = S.ledger(s.id), due = L.due, all = L.items.concat(L.upcoming).filter(i => !i.arrear);
+        const ms = [...new Set(all.filter(i => S.comp(i.comp).type === 'monthly').map(i => i.month))].sort((a, b) => a - b);
+        const pm = ms.length ? `${S.mShort[ms[0]]}–${S.mShort[ms[ms.length - 1]]} ${S.sessionOf(s)}` : '—';
+        return `<tr><td class="mono fw-semi">${s.id}</td><td>${App.person(s, App.esc(s.guardian))}</td><td>${App.classLabel(s)}</td><td>${sessBadge(S.sessionOf(s))}</td><td>${s.roll}</td><td>${App.badge(s.category, s.category === 'General' ? 'secondary' : 'info')}</td><td class="mono small">${s.phone}</td><td class="mono small">${App.esc(s.password)}</td><td class="small">${pm}<div class="text-muted">${ms.length} months · ${App.money(S.sum(all, i => i.amount))}${L.upcoming.length ? ' · advance' : ''}</div></td><td class="amt ${due ? 'text-danger fw-semi' : 'text-success'}">${App.money(due)}</td>
+        <td class="text-end text-nowrap"><a href="student-profile.html?id=${s.id}" class="btn btn-light btn-xs"><i class="bi bi-eye"></i></a> <a href="collection.html?id=${s.id}" class="btn btn-accent btn-xs">Collect</a></td></tr>`; }).join(''));
+      go(4);
+      App.animateIn('.wz[data-s=4]');
+    });
+  });
+  $('#dlCreds').on('click', () => App.exportAOA([['Student ID', 'Name', 'Class', 'Section', 'Session', 'Roll', 'Guardian Phone', 'Portal Password']].concat(created.map(s => [s.id, s.name, s.cls, s.section, S.sessionOf(s), s.roll, s.phone, s.password])), 'new_student_credentials.xlsx', 'Credentials'));
+  $('#again').on('click', () => { parsed = []; created = []; go(2); });
+});
+</script>
+</body>
+</html>

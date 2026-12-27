@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reports · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="admin" data-page="report-due" data-title="Reports" data-crumb="Reports">
+<script>
+  // pick the active report before the layout renders the sidebar
+  (function () {
+    const r = new URLSearchParams(location.search).get('r') || 'due';
+    const titles = { due: 'Due List', outstanding: 'Total Outstanding', students: 'Student List', 'coll-student': 'Collection · Student-wise', 'coll-class': 'Collection · Class-wise', channel: 'Channel-wise Summary', promotion: 'Promotion Report', waiver: 'Waiver Report' };
+    document.body.dataset.page = 'report-' + r;
+    document.body.dataset.title = titles[r] || 'Report';
+  })();
+</script>
+<div class="main">
+  <div class="content">
+    <div class="page-head">
+      <div><h2 id="rTitle"></h2><p id="rDesc"></p></div>
+      <div class="d-flex gap-2 no-print">
+        <button class="btn btn-outline-success" id="btnXls"><i class="bi bi-file-earmark-excel me-1"></i>Excel</button>
+        <button class="btn btn-outline-danger" id="btnPdf" title="Use “Save as PDF” in the print dialog"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</button>
+        <button class="btn btn-light" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print</button>
+      </div>
+    </div>
+
+    <div class="print-only mb-3">
+      <h4 class="mb-0" id="pSchool"></h4>
+      <div class="small" id="pMeta"></div>
+      <hr>
+    </div>
+
+    <div class="filter-bar no-print"><div class="row g-2 align-items-end" id="filters"></div></div>
+    <div class="row g-3 mb-3" id="summary"></div>
+    <div id="extra"></div>
+    <div class="card"><div class="table-responsive" id="tblWrap"></div></div>
+  </div>
+</div>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS;
+  const R = App.qs('r') || 'due';
+  const todayISO = `${S.YEAR}-${S.pad(S.CUR_MONTH + 1)}-${S.pad(S.TODAY.getDate())}`;
+  let dt = null, charts = [];
+  const L = {}; S.students.forEach(s => { L[s.id] = S.ledger(s.id); });
+
+  /* ---------- filter widgets ---------- */
+  const col = (w, label, html) => `<div class="col-6 col-md-${w}"><label class="form-label">${label}</label>${html}</div>`;
+  const F = {
+    cls: () => col(2, 'Class', `<select class="form-select" id="fCls">${App.options(S.classes, { all: 'All Classes' })}</select>`),
+    sec: () => col(2, 'Section', `<select class="form-select" id="fSec">${App.options(S.sections, { all: 'All' })}</select>`),
+    cat: () => col(2, 'Category', `<select class="form-select" id="fCat">${App.options(S.categories, { all: 'All' })}</select>`),
+    comp: () => col(2, 'Component', `<select class="form-select" id="fComp">${App.options(S.components.map(c => ({ value: c.id, text: c.name })), { all: 'All Components' })}</select>`),
+    mFrom: () => col(2, 'From Month', `<select class="form-select" id="fMFrom">${App.monthOptions()}</select>`),
+    mTo: () => col(2, 'To Month', `<select class="form-select" id="fMTo">${App.monthOptions()}</select>`),
+    minDue: () => col(2, 'Min Due (৳)', `<input type="number" class="form-control" id="fMin" value="0" min="0">`),
+    dFrom: () => col(2, 'From Date', `<input type="date" class="form-control" id="fDFrom" value="${S.YEAR}-01-01">`),
+    dTo: () => col(2, 'To Date', `<input type="date" class="form-control" id="fDTo" value="${todayISO}">`),
+    chan: () => col(2, 'Channel', `<select class="form-select" id="fChan">${App.options(S.channels.map(c => c.id), { all: 'All Channels' })}</select>`),
+    gender: () => col(2, 'Gender', `<select class="form-select" id="fGen"><option value="">All</option><option>Male</option><option>Female</option></select>`),
+    status: () => col(2, 'Fee Status', `<select class="form-select" id="fStat"><option value="">All</option><option>Due</option><option>Clear</option></select>`),
+    stu: () => `<div class="col-md-4"><label class="form-label">Student</label><select id="fStu"></select></div>`,
+    reason: () => col(2, 'Waiver Reason', `<select class="form-select" id="fReason">${App.options(S.waiveReasons, { all: 'All Reasons' })}</select>`),
+    view: () => col(2, 'View', `<select class="form-select" id="fView"><option value="receipt">Receipt-wise</option><option value="student">Student-wise summary</option></select>`),
+    apply: () => `<div class="col-6 col-md-auto d-grid"><button class="btn btn-primary" id="fApply"><i class="bi bi-funnel me-1"></i>Apply</button></div>`
+  };
+  const v = id => $('#' + id).val();
+  const inDate = r => { const d = r.date.slice(0, 10); return d >= (v('fDFrom') || '0') && d <= (v('fDTo') || '9'); };
+  const stuMatch = s => (!v('fCls') || s.cls === v('fCls')) && (!v('fSec') || s.section === v('fSec')) && (!v('fCat') || s.category === v('fCat'));
+
+  /* ---------- output helpers ---------- */
+  const money = n => ({ d: App.money(n), s: n });
+  const kpi = (ic, cls, label, value, sub) => `<div class="col-6 col-xl-3"><div class="card h-100"><div class="card-body kpi"><div class="kpi-icon ${cls}"><i class="bi ${ic}"></i></div><div><div class="kpi-label">${label}</div><div class="kpi-value">${value}</div>${sub ? `<div class="kpi-sub">${sub}</div>` : ''}</div></div></div></div>`;
+  function table(cols, rows, foot, opts) {
+    if (dt) { dt.destroy(); dt = null; }
+    $('#tblWrap').html(`<table class="table table-hover" id="tbl" style="width:100%"><thead><tr>${cols.map(c => `<th class="${c.cls || ''} ${c.noexp ? 'no-export' : ''}">${c.t}</th>`).join('')}</tr></thead>${foot ? `<tfoot><tr>${foot.map((f, i) => `<th class="${cols[i].cls || ''}">${f}</th>`).join('')}</tr></tfoot>` : ''}</table>`);
+    dt = App.dt('#tbl', Object.assign({
+      data: rows, order: [],
+      columns: cols.map(c => ({ className: c.cls || '', orderable: !c.noexp, render: (d, t) => d && typeof d === 'object' ? (t === 'sort' || t === 'type' ? d.s : d.d) : d }))
+    }, opts || {}));
+  }
+  const killCharts = () => { charts.forEach(c => c.destroy()); charts = []; $('#extra').empty(); };
+  const chart = (id, cfg) => charts.push(new Chart(id, cfg));
+  Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
+
+  /* ---------- reports ---------- */
+  const reports = {
+    due: {
+      desc: 'Students with pending dues, filtered by class, component and period.',
+      filters: ['cls', 'sec', 'comp', 'mFrom', 'mTo', 'minDue', 'apply'],
+      init: () => { $('#fMFrom').val(0); $('#fMTo').val(S.CUR_MONTH); },
+      run() {
+        const comp = v('fComp'), a = +v('fMFrom'), b = +v('fMTo'), min = +v('fMin') || 0;
+        const list = S.students.filter(stuMatch).map(s => {
+          const items = L[s.id].dueItems.filter(i => (!comp || i.comp === +comp) && i.month >= a && i.month <= b);
+          return { s, items, due: S.sum(items, i => i.due) };
+        }).filter(x => x.due > 0 && x.due >= min).sort((x, y) => y.due - x.due);
+        const total = S.sum(list, x => x.due);
+        $('#summary').html(kpi('bi-person-exclamation', 'ic-red', 'Students with due', list.length) + kpi('bi-cash-stack', 'ic-amber', 'Total due', App.money(total)) + kpi('bi-calculator', 'ic-blue', 'Average due', App.money(list.length ? total / list.length : 0)) + kpi('bi-alarm', 'ic-violet', 'Due 3+ months', list.filter(x => new Set(x.items.map(i => i.month)).size >= 3).length));
+        const counts = items => { const m = {}; items.forEach(i => { m[i.name] = (m[i.name] || 0) + 1; }); return Object.keys(m).map(k => `<span class="chip">${App.esc(k)}${m[k] > 1 ? ' ×' + m[k] : ''}</span>`).join(' '); };
+        table([{ t: 'ID' }, { t: 'Student' }, { t: 'Class' }, { t: 'Due Components' }, { t: 'Months' }, { t: 'Oldest Due' }, { t: 'Guardian Phone' }, { t: 'Total Due', cls: 'amt' }, { t: '', noexp: true, cls: 'text-end' }],
+          list.map(x => [`<span class="mono">${x.s.id}</span>`, { d: App.person(x.s, App.esc(x.s.guardian)), s: x.s.name }, { d: App.classLabel(x.s), s: S.classes.indexOf(x.s.cls) }, counts(x.items), new Set(x.items.map(i => i.month)).size, { d: S.mShort[x.items[0].month] + ' ' + S.YEAR, s: x.items[0].month }, x.s.phone, { d: `<b class="text-danger">${App.money(x.due)}</b>`, s: x.due }, `<a href="collection.html?id=${x.s.id}" class="btn btn-accent btn-xs">Collect</a>`]),
+          ['', '', '', '', '', '', 'Total', App.money(total), '']);
+      }
+    },
+    outstanding: {
+      desc: 'Payable vs collected vs outstanding across the academic year.',
+      filters: ['cls', 'cat', 'apply'],
+      run() {
+        const st = S.students.filter(stuMatch);
+        const pay = S.sum(st, s => L[s.id].payable), paid = S.sum(st, s => L[s.id].paid), waived = S.sum(st, s => L[s.id].waived), due = S.sum(st, s => L[s.id].due);
+        $('#summary').html(kpi('bi-journal-text', 'ic-blue', 'Total payable', App.money(pay)) + kpi('bi-check2-circle', 'ic-green', 'Collected', App.money(paid), App.pct(paid, pay) + '% collection rate') + kpi('bi-dash-circle', 'ic-teal', 'Waived', App.money(waived), '<a href="reports.html?r=waiver">Waiver report</a>') + kpi('bi-exclamation-triangle', 'ic-red', 'Outstanding', App.money(due)));
+        killCharts();
+        const compRows = S.components.map(c => {
+          let p = 0, d = 0; st.forEach(s => L[s.id].items.filter(i => i.comp === c.id).forEach(i => { p += i.amount; d += i.due; }));
+          return { c, p, d };
+        }).filter(x => x.p);
+        $('#extra').html(`<div class="row g-3 mb-3"><div class="col-xl-7"><div class="card h-100"><div class="card-header"><h5>Class-wise Payable vs Collected</h5></div><div class="card-body"><canvas id="cOut" height="150"></canvas></div></div></div>
+          <div class="col-xl-5"><div class="card h-100"><div class="card-header"><h5>Component-wise Outstanding</h5></div><table class="table table-sm"><thead><tr><th>Component</th><th class="amt">Payable</th><th class="amt">Due</th><th style="width:90px">Collected</th></tr></thead><tbody>
+          ${compRows.map(x => `<tr><td>${App.esc(x.c.name)}</td><td class="amt">${App.money(x.p)}</td><td class="amt text-danger">${App.money(x.d)}</td><td><div class="progress"><div class="progress-bar" style="width:${App.pct(x.p - x.d, x.p)}%"></div></div><small>${App.pct(x.p - x.d, x.p)}%</small></td></tr>`).join('')}</tbody></table></div></div></div>`);
+        const byCls = S.classes.map(c => { const l = st.filter(s => s.cls === c); return { c, n: l.length, nd: l.filter(s => L[s.id].due > 0).length, p: S.sum(l, s => L[s.id].payable), pd: S.sum(l, s => L[s.id].paid), w: S.sum(l, s => L[s.id].waived), d: S.sum(l, s => L[s.id].due) }; }).filter(x => x.n);
+        chart('cOut', { type: 'bar', data: { labels: byCls.map(x => x.c), datasets: [{ label: 'Collected', data: byCls.map(x => x.pd), backgroundColor: '#0D9488', borderRadius: 4, stack: 's' }, { label: 'Outstanding', data: byCls.map(x => x.d), backgroundColor: '#F87171', borderRadius: 4, stack: 's' }] }, options: { plugins: { legend: { position: 'bottom' } }, scales: { x: { grid: { display: false } }, y: { ticks: { callback: v => '৳' + v / 1000 + 'k' } } } } });
+        table([{ t: 'Class' }, { t: 'Students' }, { t: 'With Due' }, { t: 'Payable', cls: 'amt' }, { t: 'Collected', cls: 'amt' }, { t: 'Waived', cls: 'amt' }, { t: 'Outstanding', cls: 'amt' }, { t: 'Collection %' }],
+          byCls.map(x => [App.esc(x.c), x.n, x.nd, money(x.p), money(x.pd), money(x.w), { d: `<b class="text-danger">${App.money(x.d)}</b>`, s: x.d }, { d: `<div class="d-flex align-items-center gap-2"><div class="progress flex-grow-1" style="min-width:80px"><div class="progress-bar" style="width:${App.pct(x.pd, x.p)}%"></div></div><small class="fw-semi">${App.pct(x.pd, x.p)}%</small></div>`, s: App.pct(x.pd, x.p) }]),
+          ['Total', st.length, S.sum(byCls, x => x.nd), App.money(pay), App.money(paid), App.money(waived), App.money(due), App.pct(paid, pay) + '%'], { paging: false });
+      }
+    },
+    students: {
+      desc: 'Complete list of students with category and current due.',
+      filters: ['cls', 'sec', 'cat', 'gender', 'status', 'apply'],
+      run() {
+        const list = S.students.filter(s => stuMatch(s) && (!v('fGen') || s.gender === v('fGen')) && (!v('fStat') || (v('fStat') === 'Due') === (L[s.id].due > 0)));
+        $('#summary').html(kpi('bi-people', 'ic-blue', 'Students', list.length) + kpi('bi-gender-male', 'ic-teal', 'Male', list.filter(s => s.gender === 'Male').length) + kpi('bi-gender-female', 'ic-violet', 'Female', list.filter(s => s.gender === 'Female').length) + kpi('bi-person-exclamation', 'ic-red', 'With due', list.filter(s => L[s.id].due > 0).length));
+        table([{ t: 'ID' }, { t: 'Name' }, { t: 'Gender' }, { t: 'Class' }, { t: 'Sec' }, { t: 'Roll' }, { t: 'Category' }, { t: 'Guardian' }, { t: 'Phone' }, { t: 'Admission' }, { t: 'Due', cls: 'amt' }],
+          list.map(s => [`<span class="mono">${s.id}</span>`, `<a href="student-profile.html?id=${s.id}">${App.esc(s.name)}</a>`, s.gender, { d: App.esc(s.cls), s: S.classes.indexOf(s.cls) }, s.section, s.roll, App.esc(s.category), App.esc(s.guardian), s.phone, { d: App.date(s.admission), s: s.admission }, { d: `<span class="${L[s.id].due ? 'text-danger fw-semi' : 'text-success'}">${App.money(L[s.id].due)}</span>`, s: L[s.id].due }]), null, { pageLength: 25 });
+      }
+    },
+    'coll-student': {
+      desc: 'Every payment received, per receipt or summarised per student.',
+      filters: ['dFrom', 'dTo', 'cls', 'chan', 'view', 'stu', 'apply'],
+      init: () => { App.studentPicker($('#fStu'), { placeholder: 'All students' }); if (App.qs('sid')) { $('#fStu').val(App.qs('sid')).trigger('change'); } },
+      run() {
+        const sid = v('fStu');
+        const list = S.receipts.filter(r => { const s = S.findStudent(r.sid); return r.total > 0 && inDate(r) && (!sid || r.sid === sid) && (!v('fCls') || s.cls === v('fCls')) && (!v('fChan') || r.channel === v('fChan')); });
+        const total = S.sum(list, r => r.total), studs = new Set(list.map(r => r.sid));
+        $('#summary').html(kpi('bi-receipt', 'ic-blue', 'Receipts', list.length) + kpi('bi-cash-stack', 'ic-green', 'Total collected', App.money(total)) + kpi('bi-people', 'ic-teal', 'Students paid', studs.size) + kpi('bi-calculator', 'ic-amber', 'Average receipt', App.money(list.length ? total / list.length : 0)));
+        if (v('fView') === 'student') {
+          const g = {}; list.forEach(r => { (g[r.sid] = g[r.sid] || []).push(r); });
+          table([{ t: 'ID' }, { t: 'Student' }, { t: 'Class' }, { t: 'Receipts' }, { t: 'Last Payment' }, { t: 'Total Paid', cls: 'amt' }, { t: 'Current Due', cls: 'amt' }],
+            Object.keys(g).map(id => { const s = S.findStudent(id), rs = g[id]; return [`<span class="mono">${id}</span>`, { d: App.person(s), s: s.name }, App.classLabel(s), rs.length, { d: App.date(rs[rs.length - 1].date), s: rs[rs.length - 1].date }, money(S.sum(rs, r => r.total)), { d: `<span class="${L[id].due ? 'text-danger' : 'text-success'}">${App.money(L[id].due)}</span>`, s: L[id].due }]; }),
+            ['', '', '', list.length, '', App.money(total), '']);
+        } else {
+          table([{ t: 'Date' }, { t: 'Receipt No' }, { t: 'ID' }, { t: 'Student' }, { t: 'Class' }, { t: 'Components' }, { t: 'Channel' }, { t: 'Collected By' }, { t: 'Amount', cls: 'amt' }, { t: '', noexp: true }],
+            list.slice().reverse().map(r => { const s = S.findStudent(r.sid); return [{ d: App.dateTime(r.date), s: r.date }, `<span class="mono">${r.no}</span>`, `<span class="mono">${s.id}</span>`, App.esc(s.name), App.classLabel(s), [...new Set(r.items.map(i => i.name))].map(App.esc).join(', '), App.channelBadge(r.channel), r.by, { d: `<b>${App.money(r.total)}</b>`, s: r.total }, `<a class="btn btn-light btn-xs" target="_blank" href="../receipt.html?no=${r.no}"><i class="bi bi-printer"></i></a>`]; }),
+            ['', '', '', '', '', '', '', 'Total', App.money(total), '']);
+        }
+      }
+    },
+    'coll-class': {
+      desc: 'Collection performance of each class for the selected period.',
+      filters: ['dFrom', 'dTo', 'chan', 'apply'],
+      run() {
+        const list = S.receipts.filter(r => r.total > 0 && inDate(r) && (!v('fChan') || r.channel === v('fChan')));
+        const rows = S.classes.map(c => {
+          const st = S.students.filter(s => s.cls === c), ids = new Set(st.map(s => s.id));
+          const rs = list.filter(r => ids.has(r.sid));
+          const coll = S.sum(rs, r => r.total), pay = S.sum(st, s => L[s.id].payable), due = S.sum(st, s => L[s.id].due);
+          return { c, n: st.length, rc: rs.length, coll, cash: S.sum(rs.filter(r => r.channel === 'Cash'), r => r.total), pay, due };
+        });
+        const tot = k => S.sum(rows, r => r[k]);
+        $('#summary').html(kpi('bi-building', 'ic-blue', 'Classes', rows.length) + kpi('bi-cash-stack', 'ic-green', 'Collected in period', App.money(tot('coll'))) + kpi('bi-cash-coin', 'ic-teal', 'Cash', App.money(tot('cash'))) + kpi('bi-phone', 'ic-violet', 'Digital / Bank', App.money(tot('coll') - tot('cash'))));
+        killCharts();
+        $('#extra').html('<div class="card mb-3"><div class="card-header"><h5>Collected per class</h5></div><div class="card-body"><canvas id="cCls" height="80"></canvas></div></div>');
+        chart('cCls', { type: 'bar', data: { labels: rows.map(r => r.c), datasets: [{ label: 'Collected', data: rows.map(r => r.coll), backgroundColor: '#1E3A8A', borderRadius: 5, maxBarThickness: 30 }] }, options: { plugins: { legend: { display: false } }, scales: { x: { grid: { display: false } }, y: { ticks: { callback: v => '৳' + v / 1000 + 'k' } } } } });
+        table([{ t: 'Class' }, { t: 'Students' }, { t: 'Receipts' }, { t: 'Cash', cls: 'amt' }, { t: 'Digital / Bank', cls: 'amt' }, { t: 'Collected', cls: 'amt' }, { t: 'Year Payable', cls: 'amt' }, { t: 'Current Due', cls: 'amt' }, { t: 'Collection %' }],
+          rows.map(r => [App.esc(r.c), r.n, r.rc, money(r.cash), money(r.coll - r.cash), { d: `<b>${App.money(r.coll)}</b>`, s: r.coll }, money(r.pay), { d: `<span class="text-danger">${App.money(r.due)}</span>`, s: r.due }, { d: App.pct(r.pay - r.due, r.pay) + '%', s: App.pct(r.pay - r.due, r.pay) }]),
+          ['Total', tot('n'), tot('rc'), App.money(tot('cash')), App.money(tot('coll') - tot('cash')), App.money(tot('coll')), App.money(tot('pay')), App.money(tot('due')), App.pct(tot('pay') - tot('due'), tot('pay')) + '%'], { paging: false });
+      }
+    },
+    channel: {
+      desc: 'How fees were received – Cash, Bank, bKash, Nagad and Card.',
+      filters: ['dFrom', 'dTo', 'cls', 'apply'],
+      init: () => { $('#fDFrom').val(`${S.YEAR}-${S.pad(S.CUR_MONTH + 1)}-01`); },
+      run() {
+        const list = S.receipts.filter(r => r.total > 0 && inDate(r) && (!v('fCls') || S.findStudent(r.sid).cls === v('fCls')));
+        const tot = S.sum(list, r => r.total);
+        $('#summary').html(S.channels.map(c => { const rs = list.filter(r => r.channel === c.id); const a = S.sum(rs, r => r.total); return `<div class="col-6 col-md"><div class="card h-100"><div class="card-body"><div class="d-flex align-items-center gap-2 mb-1" style="color:${c.color}"><i class="bi ${c.icon} fs-5"></i><span class="fw-semi">${c.id}</span><span class="ms-auto small text-muted">${App.pct(a, tot)}%</span></div><div class="kpi-value">${App.money(a)}</div><div class="kpi-sub">${rs.length} receipts</div></div></div></div>`; }).join(''));
+        killCharts();
+        $('#extra').html('<div class="card mb-3"><div class="card-header"><h5>Channel share</h5></div><div class="card-body"><canvas id="cCh" height="70"></canvas></div></div>');
+        chart('cCh', { type: 'bar', data: { labels: S.channels.map(c => c.id), datasets: [{ data: S.channels.map(c => S.sum(list.filter(r => r.channel === c.id), r => r.total)), backgroundColor: S.channels.map(c => c.color), borderRadius: 6, maxBarThickness: 48 }] }, options: { indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { ticks: { callback: v => '৳' + v / 1000 + 'k' } } } } });
+        const days = {}; list.forEach(r => { const d = r.date.slice(0, 10); days[d] = days[d] || {}; days[d][r.channel] = (days[d][r.channel] || 0) + r.total; });
+        const keys = Object.keys(days).sort().reverse();
+        const chTot = c => S.sum(list.filter(r => r.channel === c), r => r.total);
+        table([{ t: 'Date' }].concat(S.channels.map(c => ({ t: c.id, cls: 'amt' }))).concat([{ t: 'Total', cls: 'amt' }]),
+          keys.map(d => [{ d: App.date(d), s: d }].concat(S.channels.map(c => money(days[d][c.id] || 0))).concat([{ d: `<b>${App.money(S.sum(Object.values(days[d])))}</b>`, s: S.sum(Object.values(days[d])) }])),
+          ['Total'].concat(S.channels.map(c => App.money(chTot(c.id)))).concat([App.money(tot)]));
+      }
+    },
+    waiver: {
+      desc: 'Every fee waived at the counter, with the reason and who approved it.',
+      filters: ['dFrom', 'dTo', 'cls', 'comp', 'reason', 'apply'],
+      run() {
+        const list = S.waivers().filter(w => { const st = S.findStudent(w.sid); return inDate(w) && (!v('fCls') || st.cls === v('fCls')) && (!v('fComp') || w.comp === +v('fComp')) && (!v('fReason') || w.reason === v('fReason')); });
+        const total = S.sum(list, w => w.amount), studs = new Set(list.map(w => w.sid));
+        const byReason = {}; list.forEach(w => { byReason[w.reason] = (byReason[w.reason] || 0) + w.amount; });
+        const top = Object.keys(byReason).sort((a, b) => byReason[b] - byReason[a])[0];
+        $('#summary').html(kpi('bi-dash-circle', 'ic-teal', 'Total waived', App.money(total)) + kpi('bi-list-check', 'ic-blue', 'Waived items', list.length) + kpi('bi-people', 'ic-violet', 'Students', studs.size) + kpi('bi-chat-left-quote', 'ic-amber', 'Top reason', top ? App.esc(top) : '—', top ? App.money(byReason[top]) : ''));
+        table([{ t: 'Date' }, { t: 'Receipt No' }, { t: 'ID' }, { t: 'Student' }, { t: 'Class' }, { t: 'Fee Head' }, { t: 'Period' }, { t: 'Reason' }, { t: 'Details' }, { t: 'By' }, { t: 'Waived', cls: 'amt' }, { t: '', noexp: true }],
+          list.slice().reverse().map(w => { const st = S.findStudent(w.sid); return [{ d: App.dateTime(w.date), s: w.date }, `<span class="mono">${w.no}</span>`, `<span class="mono">${st.id}</span>`, App.esc(st.name), App.classLabel(st), App.esc(w.name), App.esc(w.period), App.badge(w.reason || '—', 'secondary'), `<small>${App.esc(w.note)}</small>`, App.esc(w.by), { d: `<b class="text-success">${App.money(w.amount)}</b>`, s: w.amount }, `<a class="btn btn-light btn-xs" target="_blank" href="../receipt.html?no=${w.no}"><i class="bi bi-printer"></i></a>`]; }),
+          ['', '', '', '', '', '', '', '', '', 'Total', App.money(total), '']);
+      }
+    },
+    promotion: {
+      desc: 'Promotion eligibility per class – students with dues are blocked.',
+      filters: ['cls', 'apply'],
+      run() {
+        const rows = S.classes.filter(c => !v('fCls') || c === v('fCls')).map(c => {
+          const st = S.students.filter(s => s.cls === c);
+          const blocked = st.filter(s => L[s.id].due > 0);
+          return { c, n: st.length, el: st.length - blocked.length, bl: blocked.length, bd: S.sum(blocked, s => L[s.id].due), pr: S.promotions.filter(p => p.from === c).length };
+        });
+        const t = k => S.sum(rows, r => r[k]);
+        $('#summary').html(kpi('bi-people', 'ic-blue', 'Students', t('n')) + kpi('bi-check-circle', 'ic-green', 'Eligible', t('el')) + kpi('bi-slash-circle', 'ic-red', 'Blocked (due)', t('bl')) + kpi('bi-arrow-up-circle', 'ic-teal', 'Promoted', t('pr')));
+        table([{ t: 'Class' }, { t: 'Next Class' }, { t: 'Students' }, { t: 'Eligible' }, { t: 'Blocked' }, { t: 'Blocked Due Amount', cls: 'amt' }, { t: 'Promoted' }, { t: '', noexp: true }],
+          rows.map(r => [App.esc(r.c), App.esc(S.nextClass(r.c)), r.n, `<span class="text-success fw-semi">${r.el}</span>`, `<span class="text-danger fw-semi">${r.bl}</span>`, money(r.bd), r.pr, `<a class="btn btn-light btn-xs" href="promotion.html?class=${encodeURIComponent(r.c)}">Open</a>`]),
+          ['Total', '', t('n'), t('el'), t('bl'), App.money(t('bd')), t('pr'), ''], { paging: false });
+      }
+    }
+  };
+
+  const rep = reports[R] || reports.due;
+  $('#rTitle').text(document.body.dataset.title);
+  $('#rDesc').text(rep.desc);
+  $('#filters').html(rep.filters.map(f => F[f]()).join(''));
+  if (rep.init) rep.init();
+  const run = () => {
+    rep.run();
+    $('#pSchool').text(S.school.name + ' — ' + document.body.dataset.title);
+    $('#pMeta').text('Generated ' + App.date(S.TODAY) + ' · Filters: ' + ($('#filters select, #filters input').map((_, e) => { const t = e.tagName === 'SELECT' ? $(e).find('option:selected').text() : e.value; return t && t !== '0' ? $(e).closest('div').find('label').text() + ': ' + t : null; }).get().join(' · ') || 'none'));
+  };
+  run();
+  $('#fApply').on('click', run);
+  $('#btnXls').on('click', () => App.exportDT(dt, R + '_report.xlsx', document.body.dataset.title));
+  $('#btnPdf').on('click', () => { App.toast('Choose “Save as PDF” in the print dialog', 'info'); setTimeout(() => window.print(), 600); });
+});
+</script>
+</body>
+</html>

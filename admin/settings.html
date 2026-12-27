@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settings · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="admin" data-page="settings" data-title="Settings" data-crumb="System">
+<div class="main">
+  <div class="content">
+    <div class="page-head"><div><h2>Settings</h2><p>School profile and master data.</p></div></div>
+    <div class="row g-3">
+      <div class="col-lg-3">
+        <div class="card"><div class="list-group list-group-flush" role="tablist">
+          <a class="list-group-item list-group-item-action active" data-bs-toggle="list" href="#sSchool"><i class="bi bi-building me-2"></i>School Profile</a>
+          <a class="list-group-item list-group-item-action" data-bs-toggle="list" href="#sYear"><i class="bi bi-calendar-range me-2"></i>Academic Years</a>
+          <a class="list-group-item list-group-item-action" data-bs-toggle="list" href="#sClass"><i class="bi bi-diagram-2 me-2"></i>Classes & Sections</a>
+          <a class="list-group-item list-group-item-action" data-bs-toggle="list" href="#sCat"><i class="bi bi-tags me-2"></i>Student Categories</a>
+          <a class="list-group-item list-group-item-action" data-bs-toggle="list" href="#sChan"><i class="bi bi-wallet2 me-2"></i>Payment Channels</a>
+          <a class="list-group-item list-group-item-action" data-bs-toggle="list" href="#sUser"><i class="bi bi-person-gear me-2"></i>Users</a>
+        </div></div>
+      </div>
+      <div class="col-lg-9">
+        <div class="tab-content">
+          <!-- School -->
+          <div class="tab-pane fade show active" id="sSchool">
+            <form class="card" id="schoolForm"><div class="card-header"><h5>School Profile</h5></div><div class="card-body">
+              <div class="row g-3">
+                <div class="col-md-auto"><div class="photo-up" style="background:var(--primary);color:#fff;font-size:2rem;font-weight:700;border:0" id="logoBox"></div><div class="small text-muted text-center mt-1">Logo</div></div>
+                <div class="col">
+                  <div class="row g-3">
+                    <div class="col-md-8"><label class="form-label">School Name</label><input class="form-control" id="scName"></div>
+                    <div class="col-md-4"><label class="form-label">Short Code</label><input class="form-control" id="scShort" maxlength="3"></div>
+                    <div class="col-md-4"><label class="form-label">EIIN</label><input class="form-control" id="scEiin"></div>
+                    <div class="col-md-4"><label class="form-label">Phone</label><input class="form-control" id="scPhone"></div>
+                    <div class="col-md-4"><label class="form-label">Email</label><input class="form-control" id="scEmail"></div>
+                    <div class="col-12"><label class="form-label">Address</label><input class="form-control" id="scAddr"></div>
+                    <div class="col-12"><label class="form-label">Receipt Footer Note</label><textarea class="form-control" rows="2" id="scFoot"></textarea></div>
+                  </div>
+                </div>
+              </div>
+            </div><div class="card-footer text-end"><button class="btn btn-primary"><i class="bi bi-save me-1"></i>Save Profile</button></div></form>
+          </div>
+          <!-- Years -->
+          <div class="tab-pane fade" id="sYear">
+            <div class="card"><div class="card-header"><h5>Academic Years</h5><button class="btn btn-primary btn-sm ms-auto addRow" data-t="yearBody"><i class="bi bi-plus-lg"></i> Add</button></div>
+              <table class="table"><thead><tr><th>Session</th><th>Start</th><th>End</th><th>Status</th><th></th></tr></thead><tbody id="yearBody"></tbody></table></div>
+          </div>
+          <!-- Classes -->
+          <div class="tab-pane fade" id="sClass">
+            <div class="card"><div class="card-header"><h5>Classes & Sections</h5><button class="btn btn-primary btn-sm ms-auto addRow" data-t="classBody"><i class="bi bi-plus-lg"></i> Add Class</button></div>
+              <div class="table-responsive"><table class="table"><thead><tr><th>#</th><th>Class</th><th>Sections</th><th>Students</th><th>Payable Months</th><th></th></tr></thead><tbody id="classBody"></tbody></table></div></div>
+          </div>
+          <!-- Categories -->
+          <div class="tab-pane fade" id="sCat">
+            <div class="card"><div class="card-header"><h5>Student Categories</h5></div>
+              <div class="card-body border-bottom"><div class="input-group" style="max-width:420px"><input class="form-control" id="newCat" placeholder="New category name"><button class="btn btn-primary" id="addCat">Add</button></div></div>
+              <ul class="list-group list-group-flush" id="catList"></ul></div>
+          </div>
+          <!-- Channels -->
+          <div class="tab-pane fade" id="sChan">
+            <div class="card"><div class="card-header"><h5>Payment Channels</h5></div><ul class="list-group list-group-flush" id="chanList"></ul></div>
+          </div>
+          <!-- Users -->
+          <div class="tab-pane fade" id="sUser">
+            <div class="card"><div class="card-header"><h5>Admin Users</h5><button class="btn btn-primary btn-sm ms-auto" id="addUser"><i class="bi bi-person-plus"></i> Add User</button></div>
+              <table class="table"><thead><tr><th>User</th><th>Username</th><th>Role</th><th>Last Login</th><th>Status</th><th></th></tr></thead><tbody id="userBody"></tbody></table></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS;
+  const sc = S.school;
+  $('#logoBox').text(sc.short);
+  [['scName', 'name'], ['scShort', 'short'], ['scEiin', 'eiin'], ['scPhone', 'phone'], ['scEmail', 'email'], ['scAddr', 'address'], ['scFoot', 'receiptFooter']].forEach(([id, k]) => $('#' + id).val(sc[k]));
+  $('#scShort').on('input', function () { $('#logoBox').text(this.value.toUpperCase()); });
+  $('#schoolForm').on('submit', e => {
+    e.preventDefault();
+    Object.assign(sc, { name: $('#scName').val(), short: $('#scShort').val().toUpperCase(), eiin: $('#scEiin').val(), phone: $('#scPhone').val(), email: $('#scEmail').val(), address: $('#scAddr').val(), receiptFooter: $('#scFoot').val() });
+    S.saveSchool(sc); App.toast('School profile saved');
+  });
+
+  const del = '<button class="btn btn-light btn-xs text-danger rm"><i class="bi bi-trash"></i></button>';
+  $('#yearBody').html([[S.YEAR + 1, 'Upcoming', 'info'], [S.YEAR, 'Current', 'success'], [S.YEAR - 1, 'Closed', 'secondary']].map(([y, st, t]) => `<tr><td class="fw-semi">${y}</td><td>01 Jan ${y}</td><td>31 Dec ${y}</td><td>${App.badge(st, t)}</td><td class="text-end">${st === 'Current' ? '' : del}</td></tr>`).join(''));
+  $('#classBody').html(S.classes.map((c, i) => `<tr><td>${i + 1}</td><td class="fw-semi">${App.esc(c)}</td><td>${S.sections.map(s => `<span class="chip">${s}</span>`).join('')}</td><td>${S.students.filter(s => s.cls === c).length}</td><td class="small">${App.monthList(S.classMonths[c])}</td><td class="text-end"><a class="btn btn-light btn-xs" href="payable-months.html?class=${encodeURIComponent(c)}"><i class="bi bi-calendar3"></i></a> ${del}</td></tr>`).join(''));
+  const renderCats = () => $('#catList').html(S.categories.map(c => `<li class="list-group-item d-flex align-items-center">${App.badge(c, c === 'General' ? 'secondary' : 'info')}<span class="ms-3 small text-muted">${S.students.filter(s => s.category === c).length} students</span><span class="ms-auto">${c === 'General' ? '<small class="text-muted">Default</small>' : del}</span></li>`).join(''));
+  renderCats();
+  $('#addCat').on('click', () => { const v = $('#newCat').val().trim(); if (!v) return; S.categories.push(v); $('#newCat').val(''); renderCats(); App.toast('Category added'); });
+  $('#chanList').html(S.channels.map(c => `<li class="list-group-item d-flex align-items-center gap-3"><span class="kpi-icon" style="background:${c.color}1A;color:${c.color};width:38px;height:38px"><i class="bi ${c.icon}"></i></span><div><div class="fw-semi">${c.id}</div><small class="text-muted">${c.id === 'Cash' ? 'Counter collection' : 'Reference number required'}</small></div><div class="form-check form-switch ms-auto mb-0"><input class="form-check-input" type="checkbox" checked></div></li>`).join(''));
+  const users = [['Admin User', 'admin', 'Super Admin', 'Today 09:12'], ['Accounts Officer', 'accounts', 'Accountant', 'Today 08:55'], ['Front Desk', 'desk', 'Cashier', 'Yesterday']];
+  $('#userBody').html(users.map(u => `<tr><td>${App.person({ name: u[0] }, '')}</td><td class="mono">${u[1]}</td><td>${App.badge(u[2], 'primary')}</td><td class="small text-muted">${u[3]}</td><td>${App.statusBadge('Active')}</td><td class="text-end"><button class="btn btn-light btn-xs"><i class="bi bi-pencil"></i></button></td></tr>`).join(''));
+
+  $(document).on('click', '.rm', function () { const tr = $(this).closest('tr,li'); App.confirm('Delete this item?', '', 'Delete', 'warning').then(ok => ok && tr.fadeOut()); });
+  $('.addRow').on('click', () => App.toast('Add form would open here', 'info'));
+  $('#addUser').on('click', () => {
+    Swal.fire({
+      title: 'Add User', confirmButtonText: 'Create', confirmButtonColor: '#1E3A8A', showCancelButton: true,
+      html: '<input id="uN" class="form-control mb-2" placeholder="Full name"><input id="uU" class="form-control mb-2" placeholder="Username"><select id="uR" class="form-select"><option>Accountant</option><option>Cashier</option><option>Super Admin</option></select>',
+      preConfirm: () => { const n = $('#uN').val(), u = $('#uU').val(); if (!n || !u) { Swal.showValidationMessage('Name and username are required'); return false; } return [n, u, $('#uR').val()]; }
+    }).then(r => { if (r.isConfirmed) { $('#userBody').append(`<tr><td>${App.person({ name: r.value[0] }, '')}</td><td class="mono">${App.esc(r.value[1])}</td><td>${App.badge(r.value[2], 'primary')}</td><td class="small text-muted">Never</td><td>${App.statusBadge('Active')}</td><td></td></tr>`); App.toast('User created'); } });
+  });
+});
+</script>
+</body>
+</html>

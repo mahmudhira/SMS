@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Adhoc Fee Upload · Olympious SMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+  <link href="../assets/css/style.css" rel="stylesheet">
+</head>
+<body data-role="admin" data-page="adhoc-upload" data-title="Adhoc Fee Upload" data-crumb="Fees Setup">
+<div class="main">
+  <div class="content">
+    <div class="page-head">
+      <div><h2>Adhoc Fee Assignment</h2><p>Download a class-wise sheet, enter amounts per student and upload it back.</p></div>
+    </div>
+
+    <ul class="nav nav-tabs-line mb-3">
+      <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tUpload"><i class="bi bi-file-earmark-excel me-1"></i>Excel Upload</button></li>
+      <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tManual"><i class="bi bi-pencil-square me-1"></i>Manual Entry</button></li>
+      <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tHist"><i class="bi bi-clock-history me-1"></i>Upload History</button></li>
+    </ul>
+
+    <div class="tab-content">
+      <!-- ============ Excel wizard ============ -->
+      <div class="tab-pane fade show active" id="tUpload">
+        <div class="stepper" id="stepper">
+          <div class="step active" data-s="1"><span class="num">1</span><span class="lbl">Select</span></div>
+          <div class="step" data-s="2"><span class="num">2</span><span class="lbl">Download Sheet</span></div>
+          <div class="step" data-s="3"><span class="num">3</span><span class="lbl">Upload</span></div>
+          <div class="step" data-s="4"><span class="num">4</span><span class="lbl">Preview & Confirm</span></div>
+        </div>
+
+        <div class="card">
+          <!-- step 1 -->
+          <div class="card-body wz" data-s="1">
+            <div class="row g-3">
+              <div class="col-md-4"><label class="form-label d-flex">Adhoc Component <span class="req ms-1">*</span><a href="#" class="ms-auto small new-head"><i class="bi bi-plus-circle me-1"></i>New head</a></label><select class="form-select" id="wComp"></select></div>
+              <div class="col-md-3"><label class="form-label">Class <span class="req">*</span></label><select class="form-select" id="wClass"></select></div>
+              <div class="col-md-2"><label class="form-label">Section</label><select class="form-select" id="wSec"></select></div>
+              <div class="col-md-3"><label class="form-label">Charge Month <span class="req">*</span></label><select class="form-select" id="wMonth"></select></div>
+              <div class="col-md-6 oth-only" style="display:none"><label class="form-label">Particulars (what is this charge?) <span class="req">*</span></label><input class="form-control" id="wPart" placeholder="e.g. ID card replacement, Lost library book" list="partList"></div>
+              <div class="col"><label class="form-label">Remarks</label><input class="form-control" id="wRemark" placeholder="e.g. Absent fine – November"></div>
+              <div class="col-12 oth-only" style="display:none"><div class="alert alert-info small py-2 mb-0"><i class="bi bi-info-circle me-1"></i><b>Other</b> is a free adhoc head. The particulars you type here go into the Excel sheet for every student; you can change them per row in the <b>Particulars</b> column.</div></div>
+            </div>
+            <div class="d-flex justify-content-end mt-3"><button class="btn btn-primary next">Next <i class="bi bi-arrow-right ms-1"></i></button></div>
+          </div>
+
+          <!-- step 2 -->
+          <div class="card-body wz" data-s="2" style="display:none">
+            <div class="d-flex flex-wrap gap-3 align-items-center mb-3">
+              <div class="kpi-icon ic-green"><i class="bi bi-file-earmark-spreadsheet"></i></div>
+              <div><div class="fw-semi" id="tplName"></div><div class="small text-muted">Prefilled with Student ID, Name, Class, Roll and Component. Fill only the <b>Amount</b> column; leave blank to skip a student.</div></div>
+              <button class="btn btn-success ms-auto" id="dlTpl"><i class="bi bi-download me-1"></i>Download Excel</button>
+            </div>
+            <div class="table-responsive border rounded" style="max-height:340px"><table class="table table-sm"><thead class="sticky-top"><tr><th>Student ID</th><th>Name</th><th>Class</th><th>Section</th><th>Roll</th><th>Component</th><th class="amt">Amount</th><th class="oth-only" style="display:none">Particulars</th></tr></thead><tbody id="tplBody"></tbody></table></div>
+            <div class="d-flex justify-content-between mt-3"><button class="btn btn-light prev"><i class="bi bi-arrow-left me-1"></i>Back</button><button class="btn btn-primary next">I have filled the sheet <i class="bi bi-arrow-right ms-1"></i></button></div>
+          </div>
+
+          <!-- step 3 -->
+          <div class="card-body wz" data-s="3" style="display:none">
+            <label class="dropzone d-block" id="drop">
+              <input type="file" id="file" accept=".xlsx,.xls,.csv" hidden>
+              <i class="bi bi-cloud-arrow-up"></i>
+              <div class="fw-semi mt-2">Drag & drop the filled Excel here, or click to browse</div>
+              <div class="small text-muted">Only the sheet downloaded in step 2 is accepted</div>
+            </label>
+            <div class="text-center mt-3"><button class="btn btn-link btn-sm" id="useSample"><i class="bi bi-magic me-1"></i>No file handy? Use sample amounts (demo)</button></div>
+            <div class="d-flex justify-content-between mt-2"><button class="btn btn-light prev"><i class="bi bi-arrow-left me-1"></i>Back</button></div>
+          </div>
+
+          <!-- step 4 -->
+          <div class="card-body wz" data-s="4" style="display:none">
+            <div class="row g-3 mb-3" id="sumCards"></div>
+            <div class="table-responsive border rounded" style="max-height:380px"><table class="table table-sm"><thead class="sticky-top"><tr><th>#</th><th>Student ID</th><th>Name</th><th>Class</th><th class="oth-only" style="display:none">Particulars</th><th class="amt">Amount</th><th>Validation</th></tr></thead><tbody id="pvBody"></tbody></table></div>
+            <div class="d-flex justify-content-between mt-3"><button class="btn btn-light prev"><i class="bi bi-arrow-left me-1"></i>Re-upload</button><button class="btn btn-primary" id="confirm"><i class="bi bi-check2-circle me-1"></i>Confirm & Post Charges</button></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ Manual ============ -->
+      <div class="tab-pane fade" id="tManual">
+        <div class="row g-3">
+          <div class="col-lg-6">
+            <div class="card"><div class="card-header"><h5>Assign adhoc fee to one student</h5></div>
+              <form class="card-body" id="manForm">
+                <div class="mb-3"><label class="form-label">Student <span class="req">*</span></label><select id="mStu" class="form-select"></select></div>
+                <div class="row g-3">
+                  <div class="col-md-6"><label class="form-label d-flex">Component <span class="req ms-1">*</span><a href="#" class="ms-auto small new-head"><i class="bi bi-plus-circle me-1"></i>New head</a></label><select class="form-select" id="mComp"></select></div>
+                  <div class="col-md-6"><label class="form-label">Month <span class="req">*</span></label><select class="form-select" id="mMonth"></select></div>
+                  <div class="col-md-6"><label class="form-label">Amount <span class="req">*</span></label><div class="input-group"><span class="input-group-text">৳</span><input type="number" min="1" class="form-control" id="mAmt" required></div></div>
+                  <div class="col-md-6 m-oth" style="display:none"><label class="form-label">Particulars <span class="req">*</span></label><input class="form-control" id="mPart" placeholder="e.g. Lost library book" list="partList"></div>
+                  <div class="col-md-6"><label class="form-label">Remarks</label><input class="form-control" id="mRemark"></div>
+                </div>
+                <button class="btn btn-primary mt-3"><i class="bi bi-plus-circle me-1"></i>Add Charge</button>
+              </form>
+            </div>
+          </div>
+          <div class="col-lg-6">
+            <div class="card"><div class="card-header"><h5>Existing adhoc charges for student</h5></div>
+              <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Month</th><th>Component</th><th>Remarks</th><th class="amt">Amount</th></tr></thead><tbody id="mExisting"><tr><td colspan="4" class="text-center text-muted py-4">Select a student</td></tr></tbody></table></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <datalist id="partList"><option>ID card replacement</option><option>Lost library book</option><option>Science lab breakage</option><option>Diary / syllabus</option><option>Sports kit</option><option>Study tour</option><option>Certificate / testimonial</option></datalist>
+      <!-- ============ History ============ -->
+      <div class="tab-pane fade" id="tHist">
+        <div class="card"><div class="table-responsive"><table class="table table-hover" id="histTbl">
+          <thead><tr><th>Batch</th><th>Date</th><th>Component</th><th>Class</th><th>Month</th><th>Rows</th><th class="amt">Total</th><th>File</th><th>By</th></tr></thead><tbody></tbody></table></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- Vendor libraries -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<!-- App -->
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+$(function () {
+  const S = SMS;
+  const fillHeads = keep => {
+    const adhocComps = S.components.filter(c => c.type === 'adhoc' && c.active).map(c => ({ value: c.id, text: c.name }));
+    const w = $('#wComp').val(), m = $('#mComp').val();
+    $('#wComp,#mComp').html(App.options(adhocComps));
+    if (keep) { $('#wComp').val(keep.w || w); $('#mComp').val(keep.m || m); }
+  };
+  fillHeads();
+
+  /* ---- admin adds a new adhoc head (e.g. Game Fee, Note Book) ---- */
+  $(document).on('click', '.new-head', function (e) {
+    e.preventDefault();
+    const target = $(this).closest('div').find('select').attr('id');
+    const existing = S.components.filter(c => c.type === 'adhoc').map(c => c.name).join(', ');
+    Swal.fire({
+      title: 'New adhoc fee head',
+      html: `<div class="text-start">
+        <label class="form-label">Head name <span class="text-danger">*</span></label><input id="nhName" class="form-control mb-2" placeholder="e.g. Game Fee, Note Book, Study Tour">
+        <label class="form-label">Code <span class="text-danger">*</span></label><input id="nhCode" class="form-control mb-2 text-uppercase" maxlength="5" placeholder="e.g. GAM">
+        <label class="form-label">Description</label><input id="nhDesc" class="form-control" placeholder="Optional">
+        <div class="small text-muted mt-2">Existing adhoc heads: ${App.esc(existing)}</div></div>`,
+      showCancelButton: true, confirmButtonText: 'Add head', confirmButtonColor: '#1E3A8A', focusConfirm: false,
+      didOpen: () => {
+        $('#nhName').trigger('focus').on('input', function () { if (!$('#nhCode').data('touched')) $('#nhCode').val(this.value.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase()); });
+        $('#nhCode').on('input', function () { $(this).data('touched', 1); });
+      },
+      preConfirm: () => {
+        const name = $('#nhName').val().trim().replace(/s+/g, ' '), code = $('#nhCode').val().trim().toUpperCase();
+        if (!name) return Swal.showValidationMessage('Enter a head name');
+        if (!/^[A-Z0-9]{2,5}$/.test(code)) return Swal.showValidationMessage('Code: 2–5 letters / digits');
+        if (S.components.some(c => c.name.toLowerCase() === name.toLowerCase())) return Swal.showValidationMessage('A head with this name already exists');
+        if (S.components.some(c => c.code === code)) return Swal.showValidationMessage('Code ' + code + ' is already used');
+        return { name, code, desc: $('#nhDesc').val().trim() };
+      }
+    }).then(r => {
+      if (!r.isConfirmed) return;
+      const c = { id: Math.max.apply(null, S.components.map(x => x.id)) + 1, code: r.value.code, name: r.value.name, type: 'adhoc', months: [], dueDay: 0, lateFine: 0, active: true, desc: r.value.desc || 'Adhoc head added by admin.' };
+      S.components.push(c);
+      S.saveComponents(S.components);
+      fillHeads(target === 'wComp' ? { w: c.id } : { m: c.id });
+      $('#' + target).trigger('change');
+      App.toast(`"${c.name}" added as an adhoc head`);
+    });
+  });
+  $('#wClass').html(App.options(S.classes));
+  $('#wSec').html(App.options(S.sections, { all: 'All' }));
+  $('#wMonth,#mMonth').html(App.monthOptions()).val(S.CUR_MONTH);
+  const isOther = id => { const c = S.comp(id); return !!c && c.code === 'OTH'; };
+  const othToggle = () => { $('.oth-only').toggle(isOther($('#wComp').val())); $('.m-oth').toggle(isOther($('#mComp').val())); };
+  $('#wComp,#mComp').on('change', othToggle); othToggle();
+
+  /* ---- wizard ---- */
+  let step = 1, parsed = [];
+  const go = n => {
+    step = n;
+    $('.wz').hide().filter(`[data-s=${n}]`).show();
+    $('#stepper .step').each((_, e) => { const s = +$(e).data('s'); $(e).toggleClass('active', s === n).toggleClass('done', s < n); $(e).find('.num').html(s < n ? '<i class="bi bi-check-lg"></i>' : s); });
+    if (n === 2) renderTpl();
+  };
+  const sel = () => ({ comp: +$('#wComp').val(), compName: $('#wComp option:selected').text(), other: isOther($('#wComp').val()), part: $('#wPart').val().trim(), cls: $('#wClass').val(), sec: $('#wSec').val(), month: +$('#wMonth').val(), remark: $('#wRemark').val() });
+  const classStudents = () => { const x = sel(); return S.students.filter(s => s.cls === x.cls && (!x.sec || s.section === x.sec)).sort((a, b) => a.section.localeCompare(b.section) || a.roll - b.roll); };
+  const fileName = () => { const x = sel(); return `adhoc_${x.compName.replace(/\s+/g, '_')}_${x.cls.replace(/\s+/g, '')}${x.sec ? '_' + x.sec : ''}_${S.mShort[x.month]}.xlsx`; };
+
+  function renderTpl() {
+    const x = sel();
+    $('#tplName').text(fileName());
+    $('#tplBody').html(classStudents().map(s => `<tr><td class="mono">${s.id}</td><td>${App.esc(s.name)}</td><td>${App.esc(s.cls)}</td><td>${s.section}</td><td>${s.roll}</td><td>${App.esc(x.compName)}</td><td class="amt text-muted">—</td>${x.other ? `<td>${App.esc(x.part)}</td>` : ''}</tr>`).join(''));
+  }
+  $('.next').on('click', () => {
+    if (step === 1 && sel().other && !sel().part) { $('#wPart').addClass('is-invalid').trigger('focus'); return App.toast('Write the particulars for the Other charge', 'warning'); }
+    $('#wPart').removeClass('is-invalid');
+    go(step + 1);
+  });
+  $('.prev').on('click', () => go(step - 1));
+  $('#dlTpl').on('click', () => {
+    const x = sel();
+    const aoa = [['Student ID', 'Name', 'Class', 'Section', 'Roll', 'Component', 'Amount'].concat(x.other ? ['Particulars'] : [])].concat(classStudents().map(s => [s.id, s.name, s.cls, s.section, s.roll, x.compName, ''].concat(x.other ? [x.part] : [])));
+    App.exportAOA(aoa, fileName(), 'Adhoc');
+  });
+
+  const $drop = $('#drop');
+  $drop.on('dragover', e => { e.preventDefault(); $drop.addClass('drag'); }).on('dragleave drop', () => $drop.removeClass('drag'))
+    .on('drop', e => { e.preventDefault(); readFile(e.originalEvent.dataTransfer.files[0]); });
+  $('#file').on('change', function () { readFile(this.files[0]); this.value = ''; });
+  let srcFile = '';
+  function readFile(f) {
+    if (!f) return;
+    srcFile = f.name;
+    const rd = new FileReader();
+    rd.onload = e => {
+      const wb = XLSX.read(e.target.result, { type: 'array' });
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' }).slice(1).filter(r => String(r[0]).trim());
+      validate(rows.map(r => ({ sid: String(r[0]).trim(), name: r[1], amount: r[6], part: String(r[7] || '').trim() })));
+    };
+    rd.readAsArrayBuffer(f);
+  }
+  $('#useSample').on('click', () => {
+    srcFile = 'sample (demo)';
+    const list = classStudents().map((s, i) => ({ sid: s.id, name: s.name, amount: i % 3 === 2 ? '' : [50, 100, 150, 200][i % 4], part: sel().part }));
+    list.push({ sid: '20269999', name: 'Unknown Student', amount: 100 });
+    if (list.length > 2) list[1].amount = 'abc';
+    validate(list);
+  });
+
+  function validate(rows) {
+    const x = sel();
+    parsed = rows.map(r => {
+      const s = S.findStudent(r.sid);
+      const amt = String(r.amount).trim();
+      let state = 'ok', msg = 'Valid';
+      if (!s) { state = 'bad'; msg = 'Student ID not found'; }
+      else if (s.cls !== x.cls || (x.sec && s.section !== x.sec)) { state = 'bad'; msg = `Belongs to ${s.cls}-${s.section}`; }
+      else if (amt === '') { state = 'skip'; msg = 'Blank – skipped'; }
+      else if (isNaN(+amt) || +amt < 0) { state = 'bad'; msg = 'Amount must be a positive number'; }
+      else if (+amt === 0) { state = 'skip'; msg = 'Zero – skipped'; }
+      const part = r.part || x.part;
+      if (state === 'ok' && x.other && !part) { state = 'bad'; msg = 'Particulars required for Other'; }
+      return { sid: r.sid, name: s ? s.name : r.name, cls: s ? `${s.cls}-${s.section}` : '—', amount: amt, part, state, msg };
+    });
+    const ok = parsed.filter(p => p.state === 'ok'), bad = parsed.filter(p => p.state === 'bad'), skip = parsed.filter(p => p.state === 'skip');
+    const card = (ic, cls, l, v) => `<div class="col-6 col-md-3"><div class="card"><div class="card-body kpi py-2"><div class="kpi-icon ${cls}"><i class="bi ${ic}"></i></div><div><div class="kpi-label">${l}</div><div class="kpi-value fs-5">${v}</div></div></div></div></div>`;
+    $('#sumCards').html(card('bi-list-ol', 'ic-blue', 'Total rows', parsed.length) + card('bi-check-circle', 'ic-green', 'Valid', ok.length) + card('bi-x-circle', 'ic-red', 'Invalid', bad.length) + card('bi-cash', 'ic-teal', 'Total amount', App.money(S.sum(ok, p => +p.amount))));
+    $('#pvBody').html(parsed.map((p, i) => `<tr class="${p.state === 'bad' ? 'row-invalid' : p.state === 'skip' ? 'row-skip' : ''}"><td>${i + 1}</td><td class="mono">${App.esc(p.sid)}</td><td>${App.esc(p.name)}</td><td>${App.esc(p.cls)}</td>${x.other ? `<td>${App.esc(p.part || '—')}</td>` : ''}<td class="amt fw-semi">${p.state === 'ok' ? App.money(p.amount) : App.esc(p.amount || '—')}</td>
+      <td>${p.state === 'ok' ? '<span class="text-success small"><i class="bi bi-check-circle-fill me-1"></i>Valid</span>' : p.state === 'bad' ? `<span class="text-danger small"><i class="bi bi-x-circle-fill me-1"></i>${App.esc(p.msg)}</span>` : `<span class="small">${p.msg}</span>`}</td></tr>`).join(''));
+    $('#confirm').prop('disabled', !ok.length).html(`<i class="bi bi-check2-circle me-1"></i>Post ${ok.length} charges${bad.length ? ' (skip invalid)' : ''}`);
+    go(4);
+  }
+  $('#confirm').on('click', () => {
+    const x = sel(), ok = parsed.filter(p => p.state === 'ok');
+    App.confirm('Post adhoc charges?', `<b>${ok.length}</b> students · <b>${App.money(S.sum(ok, p => +p.amount))}</b><br>${App.esc(x.compName)} – ${S.months[x.month]} ${S.YEAR}`, 'Post charges').then(go2 => {
+      if (!go2) return;
+      const b = S.addAdhoc(ok.map(p => ({ sid: p.sid, amount: +p.amount, remark: x.other ? p.part : '' })), { comp: x.comp, month: x.month, remark: x.other ? x.part : (x.remark || x.compName), cls: x.cls + (x.sec ? '-' + x.sec : ''), file: srcFile });
+      Swal.fire({ icon: 'success', title: 'Charges posted', html: `Batch <b>${b.batch}</b> created.<br>The amounts now appear as due on each student.`, confirmButtonColor: '#1E3A8A' }).then(() => { go(1); renderHist(); });
+    });
+  });
+
+  /* ---- manual ---- */
+  App.studentPicker($('#mStu'));
+  const showExisting = () => {
+    const sid = $('#mStu').val();
+    const list = S.adhoc.filter(a => a.sid === sid);
+    $('#mExisting').html(sid ? (list.map(a => `<tr><td>${S.mShort[a.month]} ${S.YEAR}</td><td>${App.esc(S.comp(a.comp).name)}${S.comp(a.comp).code === 'OTH' ? ' ' + App.badge(a.remark, 'warning') : ''}</td><td class="small text-muted">${App.esc(a.remark)}</td><td class="amt">${App.money(a.amount)}</td></tr>`).join('') || '<tr><td colspan="4" class="text-center text-muted py-4">No adhoc charges</td></tr>') : '<tr><td colspan="4" class="text-center text-muted py-4">Select a student</td></tr>');
+  };
+  $('#mStu').on('change', showExisting);
+  $('#manForm').on('submit', function (e) {
+    e.preventDefault();
+    const sid = $('#mStu').val(), amt = +$('#mAmt').val();
+    if (!sid) return App.toast('Select a student', 'warning');
+    if (!(amt > 0)) return App.toast('Enter a valid amount', 'warning');
+    const other = isOther($('#mComp').val()), part = $('#mPart').val().trim();
+    if (other && !part) { $('#mPart').trigger('focus'); return App.toast('Write the particulars for the Other charge', 'warning'); }
+    const s = S.findStudent(sid);
+    S.addAdhoc([{ sid, amount: amt, remark: other ? part : '' }], { comp: +$('#mComp').val(), month: +$('#mMonth').val(), remark: other ? part : ($('#mRemark').val() || $('#mComp option:selected').text()), cls: `${s.cls}-${s.section}`, file: 'manual entry' });
+    App.toast('Charge added to ' + s.name);
+    $('#mAmt,#mRemark,#mPart').val(''); showExisting(); renderHist();
+  });
+
+  /* ---- history ---- */
+  let hdt;
+  function renderHist() {
+    const data = S.adhocBatches.slice().reverse().map(b => [`<span class="mono fw-semi">${b.batch}</span>`, App.date(b.date), App.esc(S.comp(b.comp) ? S.comp(b.comp).name : b.comp), App.esc(b.cls), S.mShort[b.month] + ' ' + S.YEAR, b.rows, `<span class="fw-semi">${App.money(b.total)}</span>`, `<i class="bi bi-file-earmark-excel text-success me-1"></i>${App.esc(b.file)}`, b.by]);
+    if (hdt) hdt.clear().rows.add(data).draw();
+    else hdt = App.dt('#histTbl', { data, order: [], columnDefs: [{ targets: 6, className: 'amt' }] });
+  }
+  renderHist();
+});
+</script>
+</body>
+</html>
