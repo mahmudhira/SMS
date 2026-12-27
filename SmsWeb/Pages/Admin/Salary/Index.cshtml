@@ -39,9 +39,9 @@
     {
       <tr data-basic="@r.Basic"><td><input type="checkbox" class="form-check-input pchk" name="staffId" value="@r.StaffId" aria-label="Pay @r.Name"></td><td>@Ui.Person(r.Name, r.StaffId)</td><td>@r.Designation</td>
         <td class="amt fw-semi">@Fmt.Money(r.Basic)<div class="small text-muted">since @Fmt.Date(r.EffectiveDate)</div></td>
-        <td><input type="number" class="form-control form-control-sm bonus" min="0" step="1" value="0" disabled></td>
-        <td><input type="number" class="form-control form-control-sm ded" min="0" step="1" value="0" disabled></td>
-        <td><input class="form-control form-control-sm note" placeholder="e.g. Eid bonus" maxlength="150" disabled></td>
+        <td><input type="number" class="form-control form-control-sm bonus" name="bonus" min="0" step="1" value="0" disabled aria-label="Bonus"></td>
+        <td><input type="number" class="form-control form-control-sm ded" name="deduction" min="0" step="1" value="0" disabled aria-label="Deduction"></td>
+        <td><input class="form-control form-control-sm note" name="note" placeholder="e.g. Eid bonus" maxlength="150" disabled></td>
         <td class="amt fw-bold net">@Fmt.Money(r.Basic)</td><td>@Ui.Badge("Due", "warning")</td></tr>
     }
   }
@@ -81,7 +81,7 @@ $(document).on('keydown', '.bonus,.ded', e => { if (['.', ',', '-', 'e', 'E', '+
 $('#chkAll').on('change', function () { $('.pchk').prop('checked', this.checked); total(); });
 $('#selAll').on('click', () => { $('.pchk').prop('checked', true); total(); });
 // disabled inputs are not posted, so the arrays stay aligned with the ticked staff
-$('#payForm').on('submit', function (e) { const bad = $('#tbl tbody tr[data-basic]').filter((_, tr) => $(tr).find('.pchk').is(':checked') && net($(tr)) <= 0);
+$('#payForm').on('submit', function (e) { $('.bonus:enabled,.ded:enabled').each(function () { if (this.value === '' || +this.value < 0) this.value = 0; }); const bad = $('#tbl tbody tr[data-basic]').filter((_, tr) => $(tr).find('.pchk').is(':checked') && net($(tr)) <= 0);
   if (bad.length) { e.preventDefault(); e.stopImmediatePropagation(); App.toast('Net pay must be above 0', 'error'); } });
 $('#unpayModal').on('show.bs.modal', e => { const b = $(e.relatedTarget); $('#upId').val(b.data('id')); $('#upWho').text(b.data('who')); });
 total();

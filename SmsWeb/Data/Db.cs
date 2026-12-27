@@ -94,6 +94,26 @@ public class Db(IConfiguration config)
         return t.AsTableValuedParameter("dbo.FeeOverrideList");
     }
 
+    public static SqlMapper.ICustomQueryParameter SpecialPayList(IEnumerable<(string StaffId, decimal Amount, string? Remarks)> rows)
+    {
+        var t = new DataTable();
+        t.Columns.Add("StaffId", typeof(string));
+        t.Columns.Add("Amount", typeof(decimal));
+        t.Columns.Add("Remarks", typeof(string));
+        foreach (var r in rows.DistinctBy(r => r.StaffId)) t.Rows.Add(r.StaffId, r.Amount, (object?)r.Remarks ?? DBNull.Value);
+        return t.AsTableValuedParameter("dbo.SpecialPayList");
+    }
+
+    public static SqlMapper.ICustomQueryParameter AdhocLineList(IEnumerable<(string StudentId, decimal Amount, string? Particulars)> rows)
+    {
+        var t = new DataTable();
+        t.Columns.Add("StudentId", typeof(string));
+        t.Columns.Add("Amount", typeof(decimal));
+        t.Columns.Add("Particulars", typeof(string));
+        foreach (var r in rows.GroupBy(r => r.StudentId).Select(g => g.Last())) t.Rows.Add(r.StudentId, r.Amount, (object?)r.Particulars ?? DBNull.Value);
+        return t.AsTableValuedParameter("dbo.AdhocLineList");
+    }
+
     public static SqlMapper.ICustomQueryParameter FeeRuleList(IEnumerable<FeeRule> rows)
     {
         var t = new DataTable();

@@ -338,3 +338,76 @@ public class DashboardAccounts
     public string? NextHoliday { get; set; }
     public DateTime? NextHolidayDate { get; set; }
 }
+
+public class AdhocBatch
+{
+    public int BatchId { get; set; }
+    public string BatchNo { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public string FeeHead { get; set; } = "";
+    public string ClassLabel { get; set; } = "";
+    public int FeeYear { get; set; }
+    public int FeeMonth { get; set; }
+    public string? Remarks { get; set; }
+    public string FileName { get; set; } = "";
+    public int RowCnt { get; set; }
+    public decimal Total { get; set; }
+    public string CreatedBy { get; set; } = "";
+}
+
+public class AdhocCharge
+{
+    public int StudentFeeId { get; set; }
+    public int FeeYear { get; set; }
+    public int FeeMonth { get; set; }
+    public string FeeHead { get; set; } = "";
+    public string? Code { get; set; }
+    public string? Particulars { get; set; }
+    public decimal Amount { get; set; }
+    public decimal Paid { get; set; }
+    public string? BatchNo { get; set; }
+}
+
+public class AdhocPosted { public string BatchNo { get; set; } = ""; public int RowCnt { get; set; } public decimal Total { get; set; } }
+
+/* ---------- special payments ---------- */
+public class SpecialHead
+{
+    public int HeadId { get; set; }
+    public string Name { get; set; } = "";
+    public string? Description { get; set; }
+    public bool IsActive { get; set; }
+    public int SortOrder { get; set; }
+    public int Payments { get; set; }
+    public decimal Total { get; set; }
+}
+
+public class SpecialPayment
+{
+    public int SpecialPaymentId { get; set; }
+    public string VoucherNo { get; set; } = "";
+    public string StaffId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Designation { get; set; } = "";
+    public string? Subject { get; set; }
+    public string? Phone { get; set; }
+    public int HeadId { get; set; }
+    public string Head { get; set; } = "";
+    public decimal Amount { get; set; }
+    public int? ForYear { get; set; }
+    public int? ForMonth { get; set; }
+    public string? Remarks { get; set; }
+    public DateTime PayDate { get; set; }
+    public string Channel { get; set; } = "";
+    public string? Reference { get; set; }
+    public string? ExpenseId { get; set; }
+    public string PaidBy { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public bool IsVoid { get; set; }
+    public string? VoidReason { get; set; }
+    public string? VoidBy { get; set; }
+    public DateTime? VoidAt { get; set; }
+    public string Period => ForMonth is { } m && ForYear is { } y ? $"{Fmt.Month(m)} {y}" : "";
+}
+
+public class SpecialPayResult { public int Paid { get; set; } public decimal Total { get; set; } public string? FirstVoucher { get; set; } public string? LastVoucher { get; set; } public int? FirstId { get; set; } }

@@ -42,5 +42,11 @@
       { <tr class="@(p.IsVoid ? "row-voided" : "")"><td>@p.Period</td><td class="small">@Fmt.Date(p.PayDate) · @p.Channel</td><td class="amt fw-semi">@if (p.IsVoid) { <s>@Fmt.Money(p.Net)</s> } else { @Fmt.Money(p.Net) }</td><td class="text-end"><a class="btn btn-light btn-xs" href="/Admin/Salary/Payslip?id=@p.SalaryPaymentId"><i class="bi bi-receipt"></i> Payslip</a></td></tr> }
       @if (Model.Payslips.Count == 0) { <tr><td colspan="4" class="empty-state">No salary paid yet</td></tr> }
       </tbody></table></div></div>
+    <div class="card mt-3"><div class="card-header"><h5>My special payments</h5></div><div class="table-responsive" style="max-height:300px"><table class="table table-sm align-middle mb-0">
+      <thead><tr><th>Head</th><th>Paid on</th><th class="amt">Amount</th><th></th></tr></thead><tbody>
+      @foreach (var p in Model.Specials)
+      { <tr class="@(p.IsVoid ? "row-voided" : "")"><td>@p.Head<div class="small text-muted">@p.Period@(string.IsNullOrEmpty(p.Remarks) ? "" : (p.Period != "" ? " · " : "") + p.Remarks)</div></td><td class="small">@Fmt.Date(p.PayDate) · @p.Channel</td><td class="amt fw-semi">@if (p.IsVoid) { <s>@Fmt.Money(p.Amount)</s> } else { @Fmt.Money(p.Amount) }</td><td class="text-end"><a class="btn btn-light btn-xs" href="/Admin/Salary/Special/Slip?id=@p.SpecialPaymentId"><i class="bi bi-receipt"></i> Slip</a></td></tr> }
+      @if (Model.Specials.Count == 0) { <tr><td colspan="4" class="empty-state">No special payments</td></tr> }
+      </tbody></table></div></div>
   </div>
 </div>

@@ -168,3 +168,14 @@ BEGIN
     EXEC dbo.usp_Fee_EnsureAll;
 END
 GO
+
+/* special payments: expense category + starter heads */
+IF NOT EXISTS (SELECT 1 FROM dbo.ExpenseCategory WHERE Name = N'Staff Allowance')
+    INSERT dbo.ExpenseCategory (Name, IsSystem, SortOrder) VALUES (N'Staff Allowance', 1, 2);
+IF NOT EXISTS (SELECT 1 FROM dbo.SpecialPayHead)
+    INSERT dbo.SpecialPayHead (Name, Description, SortOrder) VALUES
+        (N'Coaching Allowance', N'Extra coaching / special classes', 1),
+        (N'Overtime', N'Work beyond office hours', 2),
+        (N'Exam Script Evaluation', N'Checking exam answer scripts (khata dekha)', 3),
+        (N'Invigilation Allowance', N'Exam hall duty', 4);
+GO

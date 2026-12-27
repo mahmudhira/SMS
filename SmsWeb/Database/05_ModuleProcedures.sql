@@ -158,7 +158,7 @@ CREATE OR ALTER PROCEDURE dbo.usp_Expense_Void @ExpenseId VARCHAR(20), @Reason N
 BEGIN
     SET NOCOUNT ON;
     IF ISNULL(@Reason, '') = '' THROW 50125, 'Give a reason for voiding.', 1;
-    IF EXISTS (SELECT 1 FROM dbo.Expense WHERE ExpenseId = @ExpenseId AND IsAuto = 1) THROW 50126, 'A salary expense is reversed with Unpay in Salary Payment.', 1;
+    IF EXISTS (SELECT 1 FROM dbo.Expense WHERE ExpenseId = @ExpenseId AND IsAuto = 1) THROW 50126, 'This expense was posted automatically. Reverse it from Salary Payment (Unpay) or Special Payment (Void).', 1;
     UPDATE dbo.Expense SET IsVoid = 1, VoidReason = @Reason, VoidBy = @By, VoidAt = SYSDATETIME() WHERE ExpenseId = @ExpenseId AND IsVoid = 0;
     IF @@ROWCOUNT = 0 THROW 50127, 'Expense not found or already void.', 1;
 END
@@ -195,7 +195,7 @@ BEGIN
     DECLARE @bad NVARCHAR(100) = (SELECT TOP 1 st.Name FROM @Rows r JOIN dbo.Staff st ON st.StaffId = r.StaffId
                                    WHERE ISNULL(dbo.fn_SalaryOn(r.StaffId, @end), 0) + r.Bonus - r.Deduction <= 0);
     IF @bad IS NOT NULL BEGIN DECLARE @m NVARCHAR(200) = N'Net pay of ' + @bad + N' must be above 0.'; THROW 50133, @m, 1; END
-    DECLARE @cat INT = (SELECT TOP 1 CategoryId FROM dbo.ExpenseCategory WHERE IsSystem = 1 ORDER BY SortOrder);
+    DECLARE @cat INT = (SELECT TOP 1 CategoryId FROM dbo.ExpenseCategory WHERE IsSystem = 1 ORDER BY CASE WHEN Name = N'Salary' THEN 0 ELSE 1 END, SortOrder);
     DECLARE @label NVARCHAR(20) = LEFT(DATENAME(MONTH, DATEFROMPARTS(@Year, @Month, 1)), 3) + N' ' + CAST(@Year AS NVARCHAR(4));
     DECLARE @done TABLE (SalaryPaymentId INT, ExpenseId VARCHAR(20), Net DECIMAL(12,2));
     BEGIN TRAN;
@@ -615,6 +615,10 @@ BEGIN
                'Salary ' + LEFT(DATENAME(MONTH, DATEFROMPARTS(p.PayYear, p.PayMonth, 1)), 3) + ' ' + CAST(p.PayYear AS VARCHAR(4))
         FROM dbo.SalaryPayment p JOIN dbo.Staff st ON st.StaffId = p.StaffId WHERE p.IsVoid = 1
         UNION ALL
+        SELECT 'Special', sp.VoucherNo, st.Name + ' (' + sp.StaffId + ')', sp.Amount, sp.PayDate,
+               sp.VoidReason, sp.VoidBy, sp.VoidAt, '/Admin/Salary/Special/Slip?id=' + CAST(sp.SpecialPaymentId AS VARCHAR(10)), h.Name + ISNULL(' · ' + sp.Remarks, '')
+        FROM dbo.SpecialPayment sp JOIN dbo.Staff st ON st.StaffId = sp.StaffId JOIN dbo.SpecialPayHead h ON h.HeadId = sp.HeadId WHERE sp.IsVoid = 1
+        UNION ALL
         SELECT 'Expense', e.ExpenseId, c.Name, e.Amount, e.ExpenseDate, e.VoidReason, e.VoidBy, e.VoidAt, NULL, e.Remarks
         FROM dbo.Expense e JOIN dbo.ExpenseCategory c ON c.CategoryId = e.CategoryId WHERE e.IsVoid = 1 AND e.IsAuto = 0
     ) x WHERE CAST(x.VoidAt AS DATE) BETWEEN @From AND @To
@@ -737,5 +741,162 @@ BEGIN
     SET NOCOUNT ON;
     SELECT s.StudentId, s.Name, c.Name AS ClassName, s.Section, s.Roll, s.Phone, s.Status, s.PhotoPath, s.SessionYear
     FROM dbo.Student s JOIN dbo.Class c ON c.ClassId = s.ClassId ORDER BY c.SortOrder, s.Section, s.Roll;
+END
+GO
+
+/* ---------- adhoc fee batches ---------- */
+/* Posts one batch of adhoc charges. Particulars per line wins; otherwise the batch remarks are stored on each charge. */
+CREATE OR ALTER PROCEDURE dbo.usp_Adhoc_Post
+    @FeeHeadId INT, @FeeMonth TINYINT, @ClassLabel NVARCHAR(60), @Remarks NVARCHAR(150) = NULL,
+    @FileName NVARCHAR(150) = NULL, @CreatedBy NVARCHAR(100), @Lines dbo.AdhocLineList READONLY
+AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    IF NOT EXISTS (SELECT 1 FROM dbo.FeeHead WHERE FeeHeadId = @FeeHeadId AND FeeType = 'Adhoc' AND IsActive = 1) THROW 50032, 'Choose an active adhoc fee head.', 1;
+    IF @FeeMonth NOT BETWEEN 1 AND 12 THROW 50033, 'Choose the charge month.', 1;
+    IF NOT EXISTS (SELECT 1 FROM @Lines) THROW 50034, 'There are no valid rows to post.', 1;
+    IF EXISTS (SELECT 1 FROM @Lines WHERE Amount <= 0) THROW 50030, 'Amount must be more than zero.', 1;
+    IF EXISTS (SELECT 1 FROM @Lines l WHERE NOT EXISTS (SELECT 1 FROM dbo.Student s WHERE s.StudentId = l.StudentId)) THROW 50031, 'Student not found.', 1;
+    IF (SELECT Code FROM dbo.FeeHead WHERE FeeHeadId = @FeeHeadId) = 'OTH'
+       AND EXISTS (SELECT 1 FROM @Lines WHERE ISNULL(NULLIF(LTRIM(Particulars), ''), NULLIF(LTRIM(@Remarks), '')) IS NULL)
+        THROW 50035, 'Particulars are required for the Other head.', 1;
+    DECLARE @year INT = (SELECT CurrentYear FROM dbo.School WHERE SchoolId = 1), @id INT, @no VARCHAR(20);
+    BEGIN TRAN;
+    SELECT @no = 'ADH-' + RIGHT('000' + CAST(ISNULL(MAX(BatchId), 0) + 1 AS VARCHAR(10)), 3) FROM dbo.AdhocBatch WITH (UPDLOCK, HOLDLOCK);
+    INSERT dbo.AdhocBatch (BatchNo, FeeHeadId, ClassLabel, FeeYear, FeeMonth, Remarks, FileName, RowCnt, Total, CreatedBy)
+    SELECT @no, @FeeHeadId, @ClassLabel, @year, @FeeMonth, NULLIF(LTRIM(@Remarks), ''), ISNULL(NULLIF(@FileName, ''), 'manual entry'), COUNT(*), SUM(Amount), @CreatedBy FROM @Lines;
+    SET @id = SCOPE_IDENTITY();
+    INSERT dbo.StudentFee (StudentId, FeeHeadId, FeeYear, FeeMonth, Amount, Particulars, BatchId)
+    SELECT l.StudentId, @FeeHeadId, s.SessionYear, @FeeMonth, l.Amount, ISNULL(NULLIF(LTRIM(l.Particulars), ''), NULLIF(LTRIM(@Remarks), '')), @id
+    FROM @Lines l JOIN dbo.Student s ON s.StudentId = l.StudentId;
+    COMMIT;
+    SELECT b.BatchNo, b.RowCnt, b.Total FROM dbo.AdhocBatch b WHERE b.BatchId = @id;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Adhoc_Batches AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT b.BatchId, b.BatchNo, b.CreatedAt, h.Name AS FeeHead, b.ClassLabel, b.FeeYear, b.FeeMonth, b.Remarks, b.FileName, b.RowCnt, b.Total, b.CreatedBy
+    FROM dbo.AdhocBatch b JOIN dbo.FeeHead h ON h.FeeHeadId = b.FeeHeadId ORDER BY b.BatchId DESC;
+END
+GO
+/* Adhoc charges of one student, with what is already paid */
+CREATE OR ALTER PROCEDURE dbo.usp_Adhoc_ForStudent @StudentId VARCHAR(10) AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT sf.StudentFeeId, sf.FeeYear, sf.FeeMonth, h.Name AS FeeHead, h.Code, sf.Particulars, sf.Amount, b.BatchNo,
+           ISNULL((SELECT SUM(ri.Amount) FROM dbo.ReceiptItem ri JOIN dbo.Receipt r ON r.ReceiptNo = ri.ReceiptNo WHERE ri.StudentFeeId = sf.StudentFeeId AND r.IsVoid = 0), 0) AS Paid
+    FROM dbo.StudentFee sf JOIN dbo.FeeHead h ON h.FeeHeadId = sf.FeeHeadId AND h.FeeType = 'Adhoc'
+    LEFT JOIN dbo.AdhocBatch b ON b.BatchId = sf.BatchId
+    WHERE sf.StudentId = @StudentId ORDER BY sf.FeeYear DESC, sf.FeeMonth DESC, sf.StudentFeeId DESC;
+END
+GO
+
+/* ---------- special payments ---------- */
+CREATE OR ALTER PROCEDURE dbo.usp_SpecialHead_List AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT h.HeadId, h.Name, h.Description, h.IsActive, h.SortOrder,
+           (SELECT COUNT(*) FROM dbo.SpecialPayment p WHERE p.HeadId = h.HeadId AND p.IsVoid = 0) AS Payments,
+           ISNULL((SELECT SUM(Amount) FROM dbo.SpecialPayment p WHERE p.HeadId = h.HeadId AND p.IsVoid = 0), 0) AS Total
+    FROM dbo.SpecialPayHead h ORDER BY h.SortOrder, h.HeadId;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_SpecialHead_Save @HeadId INT = NULL, @Name NVARCHAR(60), @Description NVARCHAR(200) = NULL, @IsActive BIT = 1 AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @Name = LTRIM(RTRIM(@Name));
+    IF ISNULL(@Name, '') = '' THROW 50140, 'Enter the head name.', 1;
+    IF EXISTS (SELECT 1 FROM dbo.SpecialPayHead WHERE Name = @Name AND HeadId <> ISNULL(@HeadId, 0)) THROW 50141, 'A head with this name already exists.', 1;
+    IF @HeadId IS NULL
+    BEGIN
+        INSERT dbo.SpecialPayHead (Name, Description, IsActive, SortOrder)
+        VALUES (@Name, NULLIF(LTRIM(@Description), ''), @IsActive, (SELECT ISNULL(MAX(SortOrder), 0) + 1 FROM dbo.SpecialPayHead));
+        SET @HeadId = SCOPE_IDENTITY();
+    END
+    ELSE UPDATE dbo.SpecialPayHead SET Name = @Name, Description = NULLIF(LTRIM(@Description), ''), IsActive = @IsActive WHERE HeadId = @HeadId;
+    SELECT @HeadId AS HeadId;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_SpecialHead_Delete @HeadId INT AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (SELECT 1 FROM dbo.SpecialPayment WHERE HeadId = @HeadId) THROW 50142, 'Payments were made under this head. Turn it off instead of deleting.', 1;
+    DELETE dbo.SpecialPayHead WHERE HeadId = @HeadId;
+END
+GO
+/* Pays one head to one or more staff. Each payment gets a voucher (SP-yyyy-nnnn) and an expense in category Staff Allowance. */
+CREATE OR ALTER PROCEDURE dbo.usp_Special_Pay
+    @HeadId INT, @ForYear INT = NULL, @ForMonth TINYINT = NULL, @PayDate DATE, @Channel NVARCHAR(20), @Reference NVARCHAR(50) = NULL,
+    @By NVARCHAR(100), @Rows dbo.SpecialPayList READONLY
+AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    IF NOT EXISTS (SELECT 1 FROM dbo.SpecialPayHead WHERE HeadId = @HeadId AND IsActive = 1) THROW 50143, 'Choose an active payment head.', 1;
+    IF NOT EXISTS (SELECT 1 FROM @Rows) THROW 50144, 'Add at least one staff member.', 1;
+    IF EXISTS (SELECT 1 FROM @Rows WHERE Amount <= 0) THROW 50145, 'Amount must be more than zero.', 1;
+    IF EXISTS (SELECT 1 FROM @Rows r WHERE NOT EXISTS (SELECT 1 FROM dbo.Staff s WHERE s.StaffId = r.StaffId)) THROW 50146, 'Staff not found.', 1;
+    IF @PayDate IS NULL OR @PayDate > CAST(GETDATE() AS DATE) THROW 50131, 'Choose a valid payment date (not in the future).', 1;
+    IF @ForMonth IS NOT NULL AND (@ForMonth NOT BETWEEN 1 AND 12 OR @ForYear IS NULL) THROW 50147, 'Choose a valid month.', 1;
+    IF @Channel <> N'Cash' AND ISNULL(LTRIM(@Reference), '') = '' THROW 50148, 'Reference is required for non-cash payments.', 1;
+    DECLARE @cat INT = (SELECT CategoryId FROM dbo.ExpenseCategory WHERE Name = N'Staff Allowance');
+    IF @cat IS NULL THROW 50149, 'Expense category Staff Allowance is missing.', 1;
+    DECLARE @head NVARCHAR(60) = (SELECT Name FROM dbo.SpecialPayHead WHERE HeadId = @HeadId);
+    DECLARE @period NVARCHAR(20) = CASE WHEN @ForMonth IS NULL THEN N'' ELSE N' ' + LEFT(DATENAME(MONTH, DATEFROMPARTS(@ForYear, @ForMonth, 1)), 3) + N' ' + CAST(@ForYear AS NVARCHAR(4)) END;
+    DECLARE @done TABLE (SpecialPaymentId INT, VoucherNo VARCHAR(20), Amount DECIMAL(12,2));
+    DECLARE @y INT = YEAR(@PayDate), @sid VARCHAR(10), @amt DECIMAL(12,2), @rem NVARCHAR(150), @eid VARCHAR(20), @no VARCHAR(20), @n INT;
+    BEGIN TRAN;
+    DECLARE cur CURSOR LOCAL FAST_FORWARD FOR SELECT StaffId, Amount, NULLIF(LTRIM(Remarks), '') FROM @Rows;
+    OPEN cur; FETCH NEXT FROM cur INTO @sid, @amt, @rem;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        SELECT @n = ISNULL(MAX(CAST(SUBSTRING(VoucherNo, 9, 10) AS INT)), 0) + 1 FROM dbo.SpecialPayment WITH (UPDLOCK, HOLDLOCK) WHERE VoucherNo LIKE 'SP-' + CAST(@y AS VARCHAR(4)) + '-%';
+        SET @no = 'SP-' + CAST(@y AS VARCHAR(4)) + '-' + RIGHT('000' + CAST(@n AS VARCHAR(10)), CASE WHEN @n > 9999 THEN LEN(@n) ELSE 4 END);
+        EXEC dbo.usp_Expense_NextId @y, @eid OUTPUT;
+        INSERT dbo.Expense (ExpenseId, ExpenseDate, CategoryId, Amount, Remarks, Channel, Voucher, IsAuto, CreatedBy)
+        SELECT @eid, @PayDate, @cat, @amt, @head + @period + N' – ' + st.Name + N' (' + st.Designation + N')' + ISNULL(N' · ' + @rem, N'') + N' [' + @no + N']',
+               @Channel, NULLIF(@Reference, ''), 1, @By
+        FROM dbo.Staff st WHERE st.StaffId = @sid;
+        INSERT dbo.SpecialPayment (VoucherNo, StaffId, HeadId, Amount, ForYear, ForMonth, Remarks, PayDate, Channel, Reference, ExpenseId, PaidBy)
+        OUTPUT inserted.SpecialPaymentId, inserted.VoucherNo, inserted.Amount INTO @done
+        VALUES (@no, @sid, @HeadId, @amt, CASE WHEN @ForMonth IS NULL THEN NULL ELSE @ForYear END, @ForMonth, @rem, @PayDate, @Channel, NULLIF(@Reference, ''), @eid, @By);
+        FETCH NEXT FROM cur INTO @sid, @amt, @rem;
+    END
+    CLOSE cur; DEALLOCATE cur;
+    COMMIT;
+    SELECT COUNT(*) AS Paid, ISNULL(SUM(Amount), 0) AS Total, MIN(VoucherNo) AS FirstVoucher, MAX(VoucherNo) AS LastVoucher, MIN(SpecialPaymentId) AS FirstId FROM @done;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Special_List @From DATE = NULL, @To DATE = NULL, @StaffId VARCHAR(10) = NULL, @HeadId INT = NULL AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT p.SpecialPaymentId, p.VoucherNo, p.StaffId, st.Name, st.Designation, st.Subject, st.Phone, p.HeadId, h.Name AS Head, p.Amount, p.ForYear, p.ForMonth,
+           p.Remarks, p.PayDate, p.Channel, p.Reference, p.ExpenseId, p.PaidBy, p.CreatedAt, p.IsVoid, p.VoidReason, p.VoidBy, p.VoidAt
+    FROM dbo.SpecialPayment p JOIN dbo.Staff st ON st.StaffId = p.StaffId JOIN dbo.SpecialPayHead h ON h.HeadId = p.HeadId
+    WHERE (@From IS NULL OR p.PayDate >= @From) AND (@To IS NULL OR p.PayDate <= @To)
+      AND (@StaffId IS NULL OR p.StaffId = @StaffId) AND (@HeadId IS NULL OR p.HeadId = @HeadId)
+    ORDER BY p.PayDate DESC, p.SpecialPaymentId DESC;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Special_Get @SpecialPaymentId INT AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT p.SpecialPaymentId, p.VoucherNo, p.StaffId, st.Name, st.Designation, st.Subject, st.Phone, p.HeadId, h.Name AS Head, p.Amount, p.ForYear, p.ForMonth,
+           p.Remarks, p.PayDate, p.Channel, p.Reference, p.ExpenseId, p.PaidBy, p.CreatedAt, p.IsVoid, p.VoidReason, p.VoidBy, p.VoidAt
+    FROM dbo.SpecialPayment p JOIN dbo.Staff st ON st.StaffId = p.StaffId JOIN dbo.SpecialPayHead h ON h.HeadId = p.HeadId
+    WHERE p.SpecialPaymentId = @SpecialPaymentId;
+END
+GO
+/* Void a special payment paid by mistake; its expense is voided too. */
+CREATE OR ALTER PROCEDURE dbo.usp_Special_Void @SpecialPaymentId INT, @Reason NVARCHAR(200), @By NVARCHAR(100) AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    IF ISNULL(LTRIM(@Reason), '') = '' THROW 50135, 'Give a reason.', 1;
+    BEGIN TRAN;
+    UPDATE dbo.SpecialPayment SET IsVoid = 1, VoidReason = @Reason, VoidBy = @By, VoidAt = SYSDATETIME() WHERE SpecialPaymentId = @SpecialPaymentId AND IsVoid = 0;
+    IF @@ROWCOUNT = 0 BEGIN ROLLBACK; THROW 50136, 'Payment not found or already void.', 1; END
+    UPDATE e SET IsVoid = 1, VoidReason = @Reason, VoidBy = @By, VoidAt = SYSDATETIME()
+    FROM dbo.Expense e JOIN dbo.SpecialPayment p ON p.ExpenseId = e.ExpenseId WHERE p.SpecialPaymentId = @SpecialPaymentId;
+    COMMIT;
 END
 GO

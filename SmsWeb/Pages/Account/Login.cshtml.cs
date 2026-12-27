@@ -17,7 +17,7 @@ public class LoginModel(Db db) : AppPage(db)
 
     public async Task<IActionResult> OnPostAsync()
     {
-        var u = await Db.One<UserRow>("dbo.usp_Auth_UserLogin", new { Username = Username.Trim(), Password });
+        var u = await Db.One<UserRow>("dbo.usp_Auth_UserLogin", new { Username = (Username ?? "").Trim(), Password = Password ?? "" });
         if (u == null) { Error = "Wrong username or password, or the account is inactive."; return Page(); }
         var claims = new List<Claim>
         {

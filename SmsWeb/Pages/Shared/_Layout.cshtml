@@ -4,7 +4,6 @@
     var items = Menu.For(User).ToList();
     var active = items.Where(i => path.Equals(i.Url, StringComparison.OrdinalIgnoreCase) || (i.Url != "/Admin" && path.StartsWith(i.Url + "/", StringComparison.OrdinalIgnoreCase)))
                       .OrderByDescending(i => i.Url.Length).FirstOrDefault();
-    string? section = null;
     var role = User.FindFirstValue(ClaimTypes.Role);
 }
 <!DOCTYPE html>
@@ -14,12 +13,23 @@
 <aside class="sidebar" aria-label="Main navigation">
   <div class="sb-brand"><div class="sb-logo">@Ui.Logo(Url.Content("~/"), 40)</div><div class="sb-text"><strong>@school.Name</strong><small>School Management</small></div></div>
   <nav class="sb-nav">
-    @foreach (var m in items)
+    @foreach (var g in items.GroupBy(m => Menu.SectionOf(m)))
     {
-        // section header: use the nearest preceding header from the full menu
-        var head = Menu.Items.Take(Array.IndexOf(Menu.Items, m) + 1).LastOrDefault(x => x.Section != null)?.Section;
-        if (head != section) { section = head; <div class="sb-head">@head</div> }
-        <a class="sb-link @(m == active ? "active" : "")" href="@m.Url" title="@m.Title"><i class="bi @m.Icon"></i><span>@m.Title</span></a>
+        // Main items and one-item groups stay flat; every other section is a collapsible group (only the active one starts open)
+        if (g.Key == "Main" || g.Count() == 1)
+        {
+            foreach (var m in g) { <a class="sb-link @(m == active ? "active" : "")" href="@m.Url" title="@m.Title"><i class="bi @m.Icon"></i><span>@m.Title</span></a> }
+            continue;
+        }
+        var open = g.Contains(active!);
+        var gid = "sbg-" + g.Key.Replace(" ", "").Replace("&", "");
+        <div class="sb-group @(open ? "open" : "")">
+          <button type="button" class="sb-link sb-group-btn @(open ? "has-active" : "")" aria-expanded="@(open ? "true" : "false")" aria-controls="@gid" title="@g.Key">
+            <i class="bi @Menu.SectionIcon(g.Key)"></i><span>@g.Key</span><i class="bi bi-chevron-down sb-caret"></i></button>
+          <div class="sb-sub" id="@gid">
+            @foreach (var m in g) { <a class="sb-link @(m == active ? "active" : "")" href="@m.Url" title="@m.Title"><i class="bi @m.Icon"></i><span>@m.Title</span></a> }
+          </div>
+        </div>
     }
   </nav>
   <div class="sb-foot sb-text"><i class="bi bi-calendar-check me-1"></i>Academic Year @school.CurrentYear</div>
@@ -52,7 +62,7 @@
   <div class="content">
     @RenderBody()
   </div>
-  <footer class="app-footer d-flex justify-content-between no-print"><span>© @school.CurrentYear @school.Name</span><span>School Management System · ASP.NET Core</span></footer>
+  <footer class="app-footer d-flex justify-content-between no-print"><span>© @school.CurrentYear Ayra Labs</span><span>@school.Name · School Management System</span></footer>
 </div>
 <partial name="_Scripts" />
 @await RenderSectionAsync("Scripts", required: false)

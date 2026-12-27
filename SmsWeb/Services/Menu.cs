@@ -33,6 +33,7 @@ public static class Menu
         new(null, "Results & Cards", "bi-award", "/Admin/Exams/Results", Roles.Office, "results"),
         new("Staff & Accounts", "Staff", "bi-person-badge", "/Admin/Staff", Roles.Office, "staff"),
         new(null, "Salary Payment", "bi-wallet", "/Admin/Salary", Roles.Fees, "salary"),
+        new(null, "Special Payment", "bi-gift", "/Admin/Salary/Special", Roles.Fees, "special-pay"),
         new(null, "Expenditure", "bi-journal-minus", "/Admin/Expenses", Roles.Fees, "expenses"),
         new("Fees Setup", "Fee Components", "bi-ui-checks-grid", "/Admin/Fees/Heads", Roles.Office, "feeheads"),
         new(null, "Fee Configuration", "bi-sliders", "/Admin/Fees/ClassFees", Roles.Office, "classfees"),
@@ -49,6 +50,15 @@ public static class Menu
         new("System", "Users & Access", "bi-shield-lock", "/Admin/Users", Roles.Admin, "users"),
         new(null, "Settings", "bi-gear", "/Admin/Settings", Roles.Admin, "settings"),
     ];
+
+    /// <summary>The section an item belongs to: the nearest section header at or above it.</summary>
+    public static string SectionOf(MenuItem m) => Items.Take(Array.IndexOf(Items, m) + 1).LastOrDefault(x => x.Section != null)?.Section ?? "Main";
+
+    public static string SectionIcon(string section) => section switch
+    {
+        "Students" => "bi-people", "Attendance" => "bi-person-check", "Exam & Result" => "bi-mortarboard", "Staff & Accounts" => "bi-briefcase",
+        "Fees Setup" => "bi-sliders", "Reports" => "bi-bar-chart-line", "System" => "bi-gear", _ => "bi-folder"
+    };
 
     public static IEnumerable<MenuItem> For(ClaimsPrincipal user) =>
         Items.Where(i => i.Roles.Split(',').Any(user.IsInRole));

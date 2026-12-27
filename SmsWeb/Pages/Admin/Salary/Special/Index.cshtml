@@ -1,0 +1,202 @@
+@page
+@model SmsWeb.Pages.Admin.Salary.Special.IndexModel
+@{
+  ViewData["Title"] = "Special Payment"; ViewData["Crumb"] = "Staff & Accounts";
+  var live = Model.Rows.Where(r => !r.IsVoid).ToList();
+  var today = DateTime.Today;
+  var activeHeads = Model.Heads.Where(h => h.IsActive).ToList();
+}
+<div class="page-head">
+  <div><h2>Special Payment</h2><p>Pay staff outside the monthly salary — coaching allowance, overtime, exam script evaluation and any head you add. Every payment is also posted to <a href="/Admin/Expenses">Expenditure</a> (category Staff Allowance).</p></div>
+  <div class="d-flex gap-2">
+    <button class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#headModal" data-head="{}"><i class="bi bi-plus-circle me-1"></i>New head</button>
+    <button class="btn btn-outline-primary" data-export="#spTbl" data-file="special_payments.xlsx" data-title="Special payments"><i class="bi bi-download me-1"></i>Export</button>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  @Ui.Kpi("bi-calendar-check", "blue", "This Month", Fmt.Money(live.Where(r => r.PayDate.Year == today.Year && r.PayDate.Month == today.Month).Sum(r => r.Amount)), $"{Fmt.Month(today.Month)} {today.Year}")
+  @Ui.Kpi("bi-cash-stack", "green", "Paid (filtered)", Fmt.Money(live.Sum(r => r.Amount)), $"{live.Count} payments")
+  @Ui.Kpi("bi-people", "violet", "Staff Paid", live.Select(r => r.StaffId).Distinct().Count().ToString(), "in this period")
+  @Ui.Kpi("bi-tags", "teal", "Active Heads", activeHeads.Count.ToString(), $"{Model.Heads.Count} in all")
+</div>
+
+<div class="row g-3 mb-3">
+  <!-- new payment -->
+  <div class="col-xl-7">
+    <form class="card h-100" method="post" asp-page-handler="Pay" id="payForm">
+      <div class="card-header"><h5><i class="bi bi-wallet2 me-1"></i>New payment</h5></div>
+      <div class="card-body">
+        @if (!activeHeads.Any())
+        { <div class="alert alert-warning small">No active head. Add one with <b>New head</b>.</div> }
+        <div class="row g-3">
+          <div class="col-md-6"><label class="form-label d-flex">Payment head <span class="req ms-1">*</span><a href="#" class="ms-auto small" data-bs-toggle="modal" data-bs-target="#headModal" data-head="{}"><i class="bi bi-plus-circle me-1"></i>New head</a></label>
+            <select class="form-select" name="headId" id="pHead" required>@foreach (var h in activeHeads) { <option value="@h.HeadId" data-desc="@h.Description">@h.Name</option> }</select>
+            <div class="form-text" id="pHeadDesc"></div></div>
+          <div class="col-md-6"><label class="form-label">For month <span class="text-muted small">(optional)</span></label><input type="month" class="form-control" name="forMonth" max="@today.ToString("yyyy-MM")"></div>
+          <div class="col-md-4"><label class="form-label">Payment date <span class="req">*</span></label><input type="date" class="form-control" name="payDate" value="@today.ToString("yyyy-MM-dd")" max="@today.ToString("yyyy-MM-dd")" required></div>
+          <div class="col-md-4"><label class="form-label">Channel</label><select class="form-select" name="channel" id="pChannel">@foreach (var c in SmsWeb.Pages.Admin.Salary.Special.IndexModel.Channels) { <option>@c</option> }</select></div>
+          <div class="col-md-4"><label class="form-label">Reference <span class="req" id="refReq" style="display:none">*</span></label><input class="form-control" name="reference" id="pRef" maxlength="50" placeholder="Voucher / txn no."></div>
+        </div>
+
+        <div class="table-responsive mt-3"><table class="table table-sm align-middle mb-2" id="lineTbl">
+          <thead><tr><th>Staff <span class="req">*</span></th><th style="width:140px">Amount <span class="req">*</span></th><th>Remarks</th><th style="width:40px"></th></tr></thead>
+          <tbody></tbody>
+          <tfoot><tr><td><button type="button" class="btn btn-light btn-sm" id="addLine"><i class="bi bi-plus-lg me-1"></i>Add staff</button></td><td class="fw-bold text-end" id="lineTotal">৳ 0</td><td colspan="2"></td></tr></tfoot>
+        </table></div>
+      </div>
+      <div class="card-footer bg-white d-flex align-items-center gap-2">
+        <span class="small text-muted">One voucher is created for each staff member.</span>
+        <button class="btn btn-accent ms-auto" id="btnPay" disabled="@(!activeHeads.Any())"><i class="bi bi-wallet2 me-1"></i>Pay</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- heads -->
+  <div class="col-xl-5">
+    <div class="card h-100">
+      <div class="card-header"><h5><i class="bi bi-tags me-1"></i>Payment heads</h5><span class="ms-auto small text-muted">admin can add any time</span></div>
+      <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+        <thead><tr><th>Head</th><th class="amt">Paid</th><th>On</th><th class="text-end"></th></tr></thead>
+        <tbody>
+        @foreach (var h in Model.Heads)
+        {
+          <tr class="@(h.IsActive ? "" : "text-muted")">
+            <td><div class="fw-semi">@h.Name</div>@if (!string.IsNullOrEmpty(h.Description)) { <div class="small text-muted">@h.Description</div> }</td>
+            <td class="amt small">@Fmt.Money(h.Total)<div class="text-muted">@h.Payments payments</div></td>
+            <td><form method="post" asp-page-handler="HeadActive"><input type="hidden" name="headId" value="@h.HeadId"><div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" checked="@h.IsActive" onchange="this.form.submit()" aria-label="Active"></div></form></td>
+            <td class="text-end text-nowrap">
+              <button type="button" class="btn btn-light btn-xs" data-bs-toggle="modal" data-bs-target="#headModal" data-head='@Json.Serialize(new { headId = h.HeadId, name = h.Name, description = h.Description, isActive = h.IsActive })' title="Edit"><i class="bi bi-pencil"></i></button>
+              @if (h.Payments == 0)
+              { <form method="post" asp-page-handler="HeadDelete" class="d-inline" data-confirm="Delete @h.Name?" data-confirm-btn="Delete" data-icon="warning"><input type="hidden" name="headId" value="@h.HeadId"><button class="btn btn-light btn-xs" title="Delete"><i class="bi bi-trash text-danger"></i></button></form> }
+            </td>
+          </tr>
+        }
+        @if (!Model.Heads.Any()) { <tr><td colspan="4" class="empty-state">No heads yet</td></tr> }
+        </tbody></table></div>
+    </div>
+  </div>
+</div>
+
+<!-- history -->
+<form class="card mb-3" method="get"><div class="card-body"><div class="row g-2 align-items-end">
+  <div class="col-6 col-lg-2"><label class="form-label">From</label><input type="date" class="form-control" name="from" value="@Model.From?.ToString("yyyy-MM-dd")"></div>
+  <div class="col-6 col-lg-2"><label class="form-label">To</label><input type="date" class="form-control" name="to" value="@Model.To?.ToString("yyyy-MM-dd")"></div>
+  <div class="col-sm-6 col-lg-3"><label class="form-label">Head</label><select class="form-select" name="headId"><option value="">All heads</option>@foreach (var h in Model.Heads) { <option value="@h.HeadId" selected="@(h.HeadId == Model.HeadId)">@h.Name</option> }</select></div>
+  <div class="col-sm-6 col-lg-3"><label class="form-label">Staff</label><select class="form-select" name="staff"><option value="">All staff</option>@foreach (var s in Model.StaffList) { <option value="@s.StaffId" selected="@(s.StaffId == Model.Staff)">@s.Name (@s.StaffId)</option> }</select></div>
+  <div class="col-lg-2"><button class="btn btn-primary w-100"><i class="bi bi-funnel me-1"></i>Filter</button></div>
+</div></div></form>
+<div class="card"><div class="card-header"><h5>Payment history</h5><span class="ms-auto small text-muted">@Model.Rows.Count entries · @Fmt.Money(live.Sum(r => r.Amount))</span></div>
+  <div class="table-responsive"><table class="table table-hover align-middle mb-0 js-dt" id="spTbl">
+    <thead><tr><th>Date</th><th>Voucher</th><th>Staff</th><th>Head</th><th>For</th><th class="amt">Amount</th><th>Channel</th><th>Remarks</th><th>By</th><th class="text-end no-export no-sort"></th></tr></thead>
+    <tbody>
+    @foreach (var p in Model.Rows)
+    {
+      <tr class="@(p.IsVoid ? "row-voided" : "")">
+        <td data-order="@p.PayDate.ToString("yyyyMMdd")@p.SpecialPaymentId.ToString("D8")">@Fmt.Date(p.PayDate)</td>
+        <td class="mono">@p.VoucherNo</td>
+        <td>@Ui.Person(p.Name, $"{p.StaffId} · {p.Designation}")</td>
+        <td>@p.Head</td><td class="small">@p.Period</td>
+        <td class="amt fw-semi">@if (p.IsVoid) { <s>@Fmt.Money(p.Amount)</s> } else { @Fmt.Money(p.Amount) }</td>
+        <td class="small">@p.Channel@(string.IsNullOrEmpty(p.Reference) ? "" : " · " + p.Reference)</td>
+        <td class="small">@p.Remarks@if (p.IsVoid) { <div class="text-danger">Void: @p.VoidReason</div> }</td>
+        <td class="small">@p.PaidBy</td>
+        <td class="text-end text-nowrap">
+          <a class="btn btn-light btn-xs" href="/Admin/Salary/Special/Slip?id=@p.SpecialPaymentId" title="Payment slip"><i class="bi bi-receipt"></i></a>
+          @if (Model.IsAdmin && !p.IsVoid) { <button type="button" class="btn btn-light btn-xs" data-bs-toggle="modal" data-bs-target="#voidModal" data-id="@p.SpecialPaymentId" data-who="@p.VoucherNo · @p.Name · @p.Head · @Fmt.Money(p.Amount)" title="Void"><i class="bi bi-x-octagon text-danger"></i></button> }
+        </td>
+      </tr>
+    }
+    </tbody></table></div></div>
+
+<!-- head modal -->
+<div class="modal fade" id="headModal" tabindex="-1"><div class="modal-dialog"><form class="modal-content" method="post" asp-page-handler="Head">
+  <div class="modal-header"><h5 class="modal-title" id="hmTitle">Payment head</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <input type="hidden" name="headId" id="hId">
+    <label class="form-label">Head name <span class="req">*</span></label><input class="form-control mb-2" name="name" id="hName" maxlength="60" required placeholder="e.g. Coaching Allowance, Overtime, Exam Script Evaluation">
+    <label class="form-label">Description</label><input class="form-control mb-3" name="description" id="hDesc" maxlength="200" placeholder="Optional">
+    <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="isActive" value="true" id="hActive" checked><label class="form-check-label" for="hActive">Active (can be used for new payments)</label></div>
+    <input type="hidden" name="isActive" value="false">
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary">Save</button></div>
+</form></div></div>
+
+<!-- void modal -->
+<div class="modal fade" id="voidModal" tabindex="-1"><div class="modal-dialog"><form class="modal-content" method="post" asp-page-handler="Void">
+  <input type="hidden" name="id" id="vId">
+  <div class="modal-header"><h5 class="modal-title">Void payment?</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body"><div class="alert alert-danger py-2" id="vWho"></div><p class="small text-muted">The payment and its Staff Allowance expense are voided. It is listed in the Void / Reversal Log.</p>
+    <label class="form-label">Reason</label><select class="form-select mb-2" name="reason">@foreach (var r in new[] { "Entered by mistake", "Wrong staff", "Wrong amount", "Duplicate entry", "Other" }) { <option>@r</option> }</select>
+    <input class="form-control" name="note" placeholder="Note (optional)" maxlength="120"></div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-danger">Void</button></div>
+</form></div></div>
+
+@section Scripts {
+<script>
+$(function () {
+  const staff = @Json.Serialize(Model.StaffList.Select(s => new { id = s.StaffId, name = s.Name, des = s.Designation, sub = s.Subject }));
+  const opts = '<option value=""></option>' + staff.map(s => `<option value="${s.id}">${App.esc(s.name)} (${s.id} · ${App.esc(s.des)}${s.sub ? ' · ' + App.esc(s.sub) : ''})</option>`).join('');
+
+  /* ---- staff lines ---- */
+  function addLine() {
+    const $tr = $(`<tr><td><select class="form-select form-select-sm l-staff" name="staffId" required>${opts}</select></td>
+      <td><div class="input-group input-group-sm"><span class="input-group-text">৳</span><input type="number" class="form-control l-amt" name="amount" min="1" step="any" required></div></td>
+      <td><input class="form-control form-control-sm" name="remark" maxlength="150" placeholder="e.g. 12 hours, Class 10 scripts"></td>
+      <td><button type="button" class="btn btn-light btn-xs l-del" title="Remove"><i class="bi bi-x-lg text-danger"></i></button></td></tr>`);
+    $('#lineTbl tbody').append($tr);
+    $tr.find('.l-staff').select2({ theme: 'bootstrap-5', width: '100%', placeholder: 'Choose staff…', dropdownParent: $('#payForm') });
+    refresh();
+  }
+  function refresh() {
+    let t = 0; $('.l-amt').each((_, e) => t += +e.value || 0);
+    const n = $('#lineTbl tbody tr').length;
+    $('#lineTotal').text(App.money(t));
+    $('.l-del').prop('disabled', n <= 1);
+    $('#btnPay').html(`<i class="bi bi-wallet2 me-1"></i>Pay ${t > 0 ? App.money(t) : ''}`);
+  }
+  $('#addLine').on('click', addLine);
+  $('#lineTbl').on('click', '.l-del', function () { $(this).closest('tr').remove(); refresh(); }).on('input', '.l-amt', refresh);
+  addLine();
+
+  const headDesc = () => $('#pHeadDesc').text($('#pHead option:selected').data('desc') || '');
+  $('#pHead').on('change', headDesc); headDesc();
+  const refToggle = () => $('#refReq').toggle($('#pChannel').val() !== 'Cash');
+  $('#pChannel').on('change', refToggle); refToggle();
+
+  let ok = false;
+  $('#payForm').on('submit', function (e) {
+    if (ok) return;
+    e.preventDefault();
+    const lines = $('#lineTbl tbody tr').get().map(tr => ({ id: $(tr).find('.l-staff').val(), amt: +$(tr).find('.l-amt').val() || 0, name: $(tr).find('.l-staff option:selected').text() }));
+    if (lines.some(l => !l.id)) return App.toast('Choose the staff member on every row', 'warning');
+    if (lines.some(l => l.amt <= 0)) return App.toast('Enter an amount above 0 on every row', 'warning');
+    if (new Set(lines.map(l => l.id)).size !== lines.length) return App.toast('The same staff member is added twice', 'warning');
+    if ($('#pChannel').val() !== 'Cash' && !$('#pRef').val().trim()) { $('#pRef').trigger('focus'); return App.toast('Reference is required for ' + $('#pChannel').val(), 'warning'); }
+    const total = lines.reduce((a, l) => a + l.amt, 0);
+    Swal.fire({ title: 'Confirm payment', icon: 'question', showCancelButton: true, confirmButtonText: 'Pay', confirmButtonColor: '#1E3A8A',
+      html: `<div class="text-start small"><div class="mb-2"><b>${App.esc($('#pHead option:selected').text())}</b> · ${$('#pChannel').val()}</div>
+        ${lines.map(l => `<div class="d-flex justify-content-between"><span>${App.esc(l.name.replace(/ \(.*$/, ''))}</span><b>${App.money(l.amt)}</b></div>`).join('')}
+        <div class="d-flex justify-content-between border-top mt-2 pt-2 fs-6"><span>Total</span><b class="text-primary">${App.money(total)}</b></div></div>` })
+      .then(r => { if (!r.isConfirmed) return; ok = true; $('#btnPay').prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Saving…'); this.submit(); });
+  });
+
+  /* ---- modals ---- */
+  $('#headModal').on('show.bs.modal', function (e) {
+    const h = $(e.relatedTarget).data('head') || {}, isNew = !h.headId;
+    $('#hmTitle').text(isNew ? 'New payment head' : 'Edit payment head');
+    $('#hId').val(h.headId || ''); $('#hName').val(h.name || ''); $('#hDesc').val(h.description || ''); $('#hActive').prop('checked', isNew ? true : !!h.isActive);
+  });
+  $('#voidModal').on('show.bs.modal', e => { const b = $(e.relatedTarget); $('#vId').val(b.data('id')); $('#vWho').text(b.data('who')); });
+
+  @if (Model.Done is { } d)
+  {
+    <text>
+    Swal.fire({ icon: 'success', title: 'Payment saved', html: `Voucher <b class="mono">${@Json.Serialize(d.FirstVoucher)}</b>`, showDenyButton: true,
+      confirmButtonText: '<i class="bi bi-printer"></i> Print slip', denyButtonText: 'Close', confirmButtonColor: '#1E3A8A', denyButtonColor: '#64748B' })
+      .then(r => { if (r.isConfirmed) window.open('/Admin/Salary/Special/Slip?id=@d.FirstId&print=1', '_blank'); history.replaceState(null, '', location.pathname); });
+    </text>
+  }
+});
+</script>
+}

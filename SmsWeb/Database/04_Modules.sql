@@ -239,3 +239,63 @@ CREATE TABLE dbo.ExamTermClass (
     CONSTRAINT PK_ExamTermClass PRIMARY KEY (TermId, ClassId)
 );
 GO
+
+/* adhoc fee batches: one upload or manual entry = one batch (Upload History) */
+IF OBJECT_ID('dbo.AdhocBatch') IS NULL
+CREATE TABLE dbo.AdhocBatch (
+    BatchId    INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_AdhocBatch PRIMARY KEY,
+    BatchNo    VARCHAR(20)   NOT NULL CONSTRAINT UQ_AdhocBatch_No UNIQUE,
+    FeeHeadId  INT           NOT NULL CONSTRAINT FK_AdhocBatch_Head REFERENCES dbo.FeeHead(FeeHeadId),
+    ClassLabel NVARCHAR(60)  NOT NULL,
+    FeeYear    INT           NOT NULL,
+    FeeMonth   TINYINT       NOT NULL,
+    Remarks    NVARCHAR(150) NULL,
+    FileName   NVARCHAR(150) NOT NULL,
+    RowCnt     INT           NOT NULL,
+    Total      DECIMAL(12,2) NOT NULL,
+    CreatedBy  NVARCHAR(100) NOT NULL,
+    CreatedAt  DATETIME2(0)  NOT NULL CONSTRAINT DF_AdhocBatch_CreatedAt DEFAULT SYSDATETIME()
+);
+GO
+IF COL_LENGTH('dbo.StudentFee', 'BatchId') IS NULL
+    ALTER TABLE dbo.StudentFee ADD BatchId INT NULL CONSTRAINT FK_StudentFee_Batch REFERENCES dbo.AdhocBatch(BatchId);
+GO
+IF TYPE_ID('dbo.AdhocLineList') IS NULL
+    CREATE TYPE dbo.AdhocLineList AS TABLE (StudentId VARCHAR(10) NOT NULL PRIMARY KEY, Amount DECIMAL(12,2) NOT NULL, Particulars NVARCHAR(150) NULL);
+GO
+
+/* ---------- special payments to staff (coaching allowance, overtime, exam script checking …) ---------- */
+IF OBJECT_ID('dbo.SpecialPayHead') IS NULL
+CREATE TABLE dbo.SpecialPayHead (
+    HeadId      INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SpecialPayHead PRIMARY KEY,
+    Name        NVARCHAR(60)  NOT NULL CONSTRAINT UQ_SpecialPayHead_Name UNIQUE,
+    Description NVARCHAR(200) NULL,
+    IsActive    BIT           NOT NULL CONSTRAINT DF_SpecialPayHead_IsActive DEFAULT 1,
+    SortOrder   INT           NOT NULL CONSTRAINT DF_SpecialPayHead_Sort DEFAULT 0
+);
+GO
+IF OBJECT_ID('dbo.SpecialPayment') IS NULL
+CREATE TABLE dbo.SpecialPayment (
+    SpecialPaymentId INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SpecialPayment PRIMARY KEY,
+    VoucherNo  VARCHAR(20)   NOT NULL CONSTRAINT UQ_SpecialPayment_No UNIQUE,
+    StaffId    VARCHAR(10)   NOT NULL CONSTRAINT FK_SpecialPayment_Staff REFERENCES dbo.Staff(StaffId),
+    HeadId     INT           NOT NULL CONSTRAINT FK_SpecialPayment_Head REFERENCES dbo.SpecialPayHead(HeadId),
+    Amount     DECIMAL(12,2) NOT NULL CONSTRAINT CK_SpecialPayment_Amount CHECK (Amount > 0),
+    ForYear    INT           NULL,
+    ForMonth   TINYINT       NULL,
+    Remarks    NVARCHAR(150) NULL,
+    PayDate    DATE          NOT NULL,
+    Channel    NVARCHAR(20)  NOT NULL,
+    Reference  NVARCHAR(50)  NULL,
+    ExpenseId  VARCHAR(20)   NULL CONSTRAINT FK_SpecialPayment_Expense REFERENCES dbo.Expense(ExpenseId),
+    PaidBy     NVARCHAR(100) NOT NULL,
+    CreatedAt  DATETIME2(0)  NOT NULL CONSTRAINT DF_SpecialPayment_CreatedAt DEFAULT SYSDATETIME(),
+    IsVoid     BIT           NOT NULL CONSTRAINT DF_SpecialPayment_IsVoid DEFAULT 0,
+    VoidReason NVARCHAR(200) NULL,
+    VoidBy     NVARCHAR(100) NULL,
+    VoidAt     DATETIME2(0)  NULL
+);
+GO
+IF TYPE_ID('dbo.SpecialPayList') IS NULL
+    CREATE TYPE dbo.SpecialPayList AS TABLE (StaffId VARCHAR(10) NOT NULL PRIMARY KEY, Amount DECIMAL(12,2) NOT NULL, Remarks NVARCHAR(150) NULL);
+GO

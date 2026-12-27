@@ -13,6 +13,7 @@ public class MeModel(Db db) : AppPage(db)
     public List<Holiday> Holidays { get; set; } = [];
     public AttToday Today { get; set; } = new();
     public List<SalaryPayment> Payslips { get; set; } = [];
+    public List<SpecialPayment> Specials { get; set; } = [];
     public List<SalaryRevision> Revisions { get; set; } = [];
     public List<SubjectRow> Subjects { get; set; } = [];
 
@@ -25,6 +26,7 @@ public class MeModel(Db db) : AppPage(db)
         (Days, Holidays, Today) = await Db.Multi("dbo.usp_StaffAtt_Month", new { StaffId, Year = Y, Month = M }, async g =>
             ((await g.ReadAsync<AttDay>()).ToList(), (await g.ReadAsync<Holiday>()).ToList(), await g.ReadFirstAsync<AttToday>()));
         Payslips = await Db.List<SalaryPayment>("dbo.usp_Salary_ListByStaff", new { StaffId });
+        Specials = await Db.List<SpecialPayment>("dbo.usp_Special_List", new { StaffId });
         Revisions = await Db.List<SalaryRevision>("dbo.usp_StaffSalary_List", new { StaffId });
         Subjects = (await Db.List<SubjectRow>("dbo.usp_Subject_List")).Where(s => s.TeacherStaffId == StaffId).ToList();
     }

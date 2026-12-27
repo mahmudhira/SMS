@@ -38,6 +38,14 @@ $(function () {
   const body = document.body;
   // sidebar
   if (localStorage.getItem('sms_ui_collapsed') === '1') body.classList.add('sb-collapsed');
+  // sidebar groups: accordion – opening one group closes the others
+  $('.sb-group-btn').on('click', function () {
+    const $g = $(this).closest('.sb-group'), open = !$g.hasClass('open');
+    $('.sb-group.open').not($g).removeClass('open').find('.sb-group-btn').attr('aria-expanded', 'false');
+    $g.toggleClass('open', open); $(this).attr('aria-expanded', open ? 'true' : 'false');
+  });
+  // keep the active link in view when the menu is long
+  const act = document.querySelector('.sb-nav .sb-link.active'); if (act) act.scrollIntoView({ block: 'nearest' });
   $('#sbToggle').on('click', () => {
     if (window.innerWidth < 992) body.classList.toggle('sb-open');
     else { body.classList.toggle('sb-collapsed'); localStorage.setItem('sms_ui_collapsed', body.classList.contains('sb-collapsed') ? '1' : '0'); }
