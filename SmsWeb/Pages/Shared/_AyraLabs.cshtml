@@ -1,0 +1,17 @@
+@model string?
+@* "© year Ayra Labs" with the Ayra Labs mark: the A draws itself, the star twinkles.
+   Model: "light" for dark backgrounds (white text), anything else for light backgrounds. *@
+@{ var school = ViewData["School"] as School ?? new School(); var year = school.CurrentYear > 0 ? school.CurrentYear : DateTime.Today.Year; }
+<span class="ayra @(Model == "light" ? "ayra-light" : "")" title="Made by Ayra Labs">
+  <span class="ayra-copy">©&nbsp;@year</span>
+  <svg class="ayra-mark" viewBox="0 0 100 100" aria-hidden="true">
+    <path class="am-l" d="M8 94 L44 24" />
+    <path class="am-r" d="M56 24 L92 94" />
+    <path class="am-il" d="M28 94 L50 50" />
+    <path class="am-ir" d="M50 50 L72 94" />
+    <path class="am-arc1" d="M20 78 Q50 52 80 78" />
+    <path class="am-arc2" d="M30 94 Q50 70 70 94" />
+    <path class="am-star" d="M50 2 L54 13 L65 17 L54 21 L50 32 L46 21 L35 17 L46 13 Z" />
+  </svg>
+  <span class="ayra-name"><b>Ayra</b> Labs</span>
+</span>

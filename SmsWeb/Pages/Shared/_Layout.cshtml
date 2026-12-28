@@ -67,7 +67,7 @@
   <div class="content">
     @RenderBody()
   </div>
-  <footer class="app-footer d-flex justify-content-between no-print"><span>© @school.CurrentYear Ayra Labs</span><span>@school.Name · School Management System</span></footer>
+  <footer class="app-footer d-flex justify-content-between no-print"><partial name="_AyraLabs" model='"dark"' /><span>@school.Name · School Management System</span></footer>
 </div>
 <partial name="_Scripts" />
 @await RenderSectionAsync("Scripts", required: false)

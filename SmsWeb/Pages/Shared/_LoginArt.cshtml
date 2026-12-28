@@ -1,4 +1,5 @@
 @{ var school = ViewData["School"] as School ?? new School(); var student = ViewData["Kind"] as string == "student"; }
+<partial name="_SchoolScene" />
 <div class="login-art">
   <div class="d-flex align-items-center gap-2">@Ui.Logo(Url.Content("~/"), 52)<div><div class="fw-bold">@school.Name</div><small class="opacity-75">@(string.IsNullOrWhiteSpace(school.Address) ? "School Management" : school.Address)</small></div></div>
   <div>
@@ -19,5 +20,5 @@
       <div class="login-feature"><i class="bi bi-graph-up"></i><div><div class="fw-semi">Live reports</div><small class="opacity-75">Collection, due list and class-wise summaries.</small></div></div>
     }
   </div>
-  <small class="opacity-50">© @school.CurrentYear Ayra Labs</small>
+  <div class="login-credit"><partial name="_AyraLabs" model='student ? "dark" : "light"' /></div>
 </div>

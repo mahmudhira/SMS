@@ -33,7 +33,7 @@
 <main class="content container-xl">
   @RenderBody()
 </main>
-<footer class="text-center text-muted small py-4 no-print">© @school.CurrentYear Ayra Labs · Student Portal</footer>
+<footer class="stu-footer text-center text-muted small no-print d-flex justify-content-center align-items-center gap-2"><partial name="_AyraLabs" model='"dark"' /><span>· Student Portal</span></footer>
 <partial name="_Scripts" />
 @await RenderSectionAsync("Scripts", required: false)
 </body>
