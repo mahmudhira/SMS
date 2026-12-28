@@ -48,7 +48,14 @@ GO
 CREATE OR ALTER PROCEDURE dbo.usp_School_Get AS
 BEGIN
     SET NOCOUNT ON;
-    SELECT SchoolId, Name, ShortName, Address, Phone, Email, EIIN, CurrentYear, ReceiptFooter FROM dbo.School WHERE SchoolId = 1;
+    SELECT SchoolId, Name, ShortName, Address, Phone, Email, EIIN, CurrentYear, ReceiptFooter, SchoolDays, LogoPath FROM dbo.School WHERE SchoolId = 1;
+END
+GO
+/* sets (or clears with NULL) the uploaded school logo */
+CREATE OR ALTER PROCEDURE dbo.usp_School_SetLogo @LogoPath NVARCHAR(200) = NULL AS
+BEGIN
+    SET NOCOUNT ON;
+    UPDATE dbo.School SET LogoPath = NULLIF(@LogoPath, '') WHERE SchoolId = 1;
 END
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_School_Update
@@ -107,13 +114,13 @@ GO
 CREATE OR ALTER PROCEDURE dbo.usp_User_List AS
 BEGIN
     SET NOCOUNT ON;
-    SELECT u.UserId, u.Username, u.FullName, u.Role, u.StaffId, st.Designation, u.IsActive, u.LastLoginAt, u.CreatedAt
+    SELECT u.UserId, u.Username, u.FullName, u.Role, u.StaffId, st.Designation, u.IsActive, u.LastLoginAt, u.CreatedAt, u.MenuAccess
     FROM dbo.AppUser u LEFT JOIN dbo.Staff st ON st.StaffId = u.StaffId ORDER BY u.UserId;
 END
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_User_Save
     @UserId INT = NULL, @Username NVARCHAR(50), @FullName NVARCHAR(100), @Role NVARCHAR(20), @StaffId VARCHAR(10) = NULL,
-    @Password NVARCHAR(200) = NULL, @IsActive BIT = 1
+    @Password NVARCHAR(200) = NULL, @IsActive BIT = 1, @MenuAccess VARCHAR(1000) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -124,26 +131,36 @@ BEGIN
     IF @UserId IS NULL
     BEGIN
         IF ISNULL(@Password, '') = '' THROW 50003, 'Enter a password for the new user.', 1;
-        INSERT dbo.AppUser (Username, FullName, Role, StaffId, PasswordSalt, PasswordHash, IsActive)
-        VALUES (@Username, @FullName, @Role, @StaffId, @salt, dbo.fn_HashPassword(@salt, @Password), @IsActive);
+        INSERT dbo.AppUser (Username, FullName, Role, StaffId, PasswordSalt, PasswordHash, IsActive, MenuAccess)
+        VALUES (@Username, @FullName, @Role, @StaffId, @salt, dbo.fn_HashPassword(@salt, @Password), @IsActive, NULLIF(@MenuAccess, ''));
         SELECT CAST(SCOPE_IDENTITY() AS INT) AS UserId;
     END
     ELSE
     BEGIN
-        UPDATE dbo.AppUser SET Username = @Username, FullName = @FullName, Role = @Role, StaffId = @StaffId, IsActive = @IsActive WHERE UserId = @UserId;
+        UPDATE dbo.AppUser SET Username = @Username, FullName = @FullName, Role = @Role, StaffId = @StaffId, IsActive = @IsActive, MenuAccess = NULLIF(@MenuAccess, '') WHERE UserId = @UserId;
         IF ISNULL(@Password, '') <> ''
             UPDATE dbo.AppUser SET PasswordSalt = @salt, PasswordHash = dbo.fn_HashPassword(@salt, @Password) WHERE UserId = @UserId;
         SELECT @UserId AS UserId;
     END
 END
 GO
+/* menus of a signed-in staff user, read on every request so a change applies at once */
+CREATE OR ALTER PROCEDURE dbo.usp_User_Access @Username NVARCHAR(50) AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT Role, IsActive, MenuAccess FROM dbo.AppUser WHERE Username = @Username;
+END
+GO
 CREATE OR ALTER PROCEDURE dbo.usp_Staff_List @Designation NVARCHAR(40) = NULL AS
 BEGIN
     SET NOCOUNT ON;
+    DECLARE @multi BIT = CASE WHEN (SELECT COUNT(*) FROM dbo.Shift WHERE IsActive = 1) > 1 THEN 1 ELSE 0 END;
     SELECT st.StaffId, st.Name, st.Designation, st.Gender, st.Phone, st.Email, st.Subject, st.JoinDate, st.Salary,
-           st.ClassTeacherClassId, c.Name AS ClassTeacherClass, st.ClassTeacherSection, st.Status,
+           (SELECT STRING_AGG(c.Name + '-' + ct.Section + CASE WHEN @multi = 1 THEN ' (' + sh.Name + ')' ELSE '' END, ', ')
+                   WITHIN GROUP (ORDER BY sh.SortOrder, c.SortOrder, ct.Section)
+            FROM dbo.ClassTeacher ct JOIN dbo.Class c ON c.ClassId = ct.ClassId JOIN dbo.Shift sh ON sh.ShiftId = ct.ShiftId WHERE ct.StaffId = st.StaffId) AS ClassTeacherOf, st.Status,
            (SELECT COUNT(*) FROM dbo.Subject sb WHERE sb.TeacherStaffId = st.StaffId AND sb.IsActive = 1) AS SubjectCount
-    FROM dbo.Staff st LEFT JOIN dbo.Class c ON c.ClassId = st.ClassTeacherClassId
+    FROM dbo.Staff st
     WHERE @Designation IS NULL OR st.Designation = @Designation
     ORDER BY st.StaffId;
 END
@@ -154,14 +171,12 @@ CREATE OR ALTER PROCEDURE dbo.usp_Staff_Save
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF @ClassTeacherClassId IS NOT NULL
-        UPDATE dbo.Staff SET ClassTeacherClassId = NULL, ClassTeacherSection = NULL      -- one class teacher per class-section
-        WHERE ClassTeacherClassId = @ClassTeacherClassId AND ClassTeacherSection = @ClassTeacherSection AND StaffId <> ISNULL(@StaffId, '');
+    /* class teachers are set in Exam Setup → Teacher-wise (dbo.ClassTeacher); the two old parameters are ignored */
     IF @StaffId IS NULL
     BEGIN
         SELECT @StaffId = 'EMP-' + RIGHT('000' + CAST(ISNULL(MAX(CAST(SUBSTRING(StaffId, 5, 6) AS INT)), 0) + 1 AS VARCHAR(6)), 3) FROM dbo.Staff;
-        INSERT dbo.Staff (StaffId, Name, Designation, Gender, Phone, Email, Subject, JoinDate, Salary, ClassTeacherClassId, ClassTeacherSection, Status)
-        VALUES (@StaffId, @Name, @Designation, @Gender, @Phone, @Email, @Subject, @JoinDate, @Salary, @ClassTeacherClassId, @ClassTeacherSection, @Status);
+        INSERT dbo.Staff (StaffId, Name, Designation, Gender, Phone, Email, Subject, JoinDate, Salary, Status)
+        VALUES (@StaffId, @Name, @Designation, @Gender, @Phone, @Email, @Subject, @JoinDate, @Salary, @Status);
         IF @Salary > 0   -- the joining salary is the first salary revision
             INSERT dbo.StaffSalary (StaffId, Amount, EffectiveDate, Note) VALUES (@StaffId, @Salary, ISNULL(@JoinDate, CAST(GETDATE() AS DATE)), N'Joining salary');
     END
@@ -171,7 +186,7 @@ BEGIN
         IF NOT EXISTS (SELECT 1 FROM dbo.StaffSalary WHERE StaffId = @StaffId) AND @Salary > 0
             INSERT dbo.StaffSalary (StaffId, Amount, EffectiveDate, Note) VALUES (@StaffId, @Salary, ISNULL(@JoinDate, CAST(GETDATE() AS DATE)), N'Joining salary');
         UPDATE dbo.Staff SET Name = @Name, Designation = @Designation, Gender = @Gender, Phone = @Phone, Email = @Email, Subject = @Subject, JoinDate = @JoinDate,
-               ClassTeacherClassId = @ClassTeacherClassId, ClassTeacherSection = @ClassTeacherSection, Status = @Status,
+               Status = @Status,
                Salary = CASE WHEN EXISTS (SELECT 1 FROM dbo.StaffSalary WHERE StaffId = @StaffId) THEN Salary ELSE @Salary END
         WHERE StaffId = @StaffId;
     END
@@ -246,23 +261,26 @@ END
 GO
 /* ---------- students ---------- */
 CREATE OR ALTER PROCEDURE dbo.usp_Student_List
-    @ClassId INT = NULL, @Section CHAR(1) = NULL, @Status NVARCHAR(10) = NULL, @Search NVARCHAR(100) = NULL, @CategoryId INT = NULL, @FeeStatus VARCHAR(5) = NULL
+    @ClassId INT = NULL, @Section NVARCHAR(30) = NULL, @Status NVARCHAR(10) = NULL, @Search NVARCHAR(100) = NULL, @CategoryId INT = NULL, @FeeStatus VARCHAR(5) = NULL,
+    @ShiftId INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
     SELECT * FROM (
         SELECT s.StudentId, s.Name, s.Gender, s.ClassId, c.Name AS ClassName, c.SortOrder, s.Section, s.Roll, s.Guardian, s.Relation, s.Phone, s.SessionYear, s.Status,
-               s.InactiveReason, s.CategoryId, ISNULL(cat.Name, N'General') AS Category, s.PhotoPath, s.FatherName, s.MotherName,
+               s.InactiveReason, s.CategoryId, ISNULL(cat.Name, N'General') AS Category, s.PhotoPath, s.FatherName, s.MotherName, s.ShiftId, sh.Name AS ShiftName,
                ISNULL(d.Due, 0) AS Due, ISNULL(d.Paid, 0) AS Paid
         FROM dbo.Student s
         JOIN dbo.Class c ON c.ClassId = s.ClassId
         LEFT JOIN dbo.StudentCategory cat ON cat.CategoryId = s.CategoryId
+        LEFT JOIN dbo.Shift sh ON sh.ShiftId = s.ShiftId
         OUTER APPLY (SELECT SUM(CASE WHEN v.IsDue = 1 THEN v.Amount - v.Paid ELSE 0 END) AS Due, SUM(v.Paid) AS Paid
                      FROM dbo.vw_StudentFee v WHERE v.StudentId = s.StudentId) d
         WHERE (@ClassId IS NULL OR s.ClassId = @ClassId)
           AND (@Section IS NULL OR s.Section = @Section)
           AND (@Status IS NULL OR s.Status = @Status)
           AND (@CategoryId IS NULL OR s.CategoryId = @CategoryId)
+          AND (@ShiftId IS NULL OR s.ShiftId = @ShiftId)
           AND (@Search IS NULL OR s.StudentId LIKE @Search + '%' OR s.Name LIKE '%' + @Search + '%' OR s.Phone LIKE '%' + @Search + '%')
     ) t
     WHERE @FeeStatus IS NULL OR (@FeeStatus = 'Due' AND t.Due > 0) OR (@FeeStatus = 'Clear' AND t.Due <= 0)
@@ -275,23 +293,24 @@ BEGIN
     SELECT s.StudentId, s.Name, s.Gender, s.DateOfBirth, s.BloodGroup, s.ClassId, c.Name AS ClassName, s.Section, s.Roll, s.Guardian, s.Relation,
            s.Phone, s.Email, s.Address, s.AdmissionDate, s.SessionYear, s.Status, s.InactiveReason, s.InactiveNote, s.InactiveDate,
            s.FatherName, s.MotherName, s.CategoryId, ISNULL(cat.Name, N'General') AS Category, s.PhotoPath, s.CustomMonths,
-           ISNULL(s.AdmissionSession, YEAR(s.AdmissionDate)) AS AdmissionSession,
+           ISNULL(s.AdmissionSession, YEAR(s.AdmissionDate)) AS AdmissionSession, s.ShiftId, sh.Name AS ShiftName,
            ct.Name AS ClassTeacher
     FROM dbo.Student s
     JOIN dbo.Class c ON c.ClassId = s.ClassId
     LEFT JOIN dbo.StudentCategory cat ON cat.CategoryId = s.CategoryId
-    LEFT JOIN dbo.Staff ct ON ct.ClassTeacherClassId = s.ClassId AND ct.ClassTeacherSection = s.Section
+    LEFT JOIN dbo.Shift sh ON sh.ShiftId = s.ShiftId
+    LEFT JOIN dbo.ClassTeacher cth ON cth.ClassId = s.ClassId AND cth.Section = s.Section AND cth.ShiftId = s.ShiftId LEFT JOIN dbo.Staff ct ON ct.StaffId = cth.StaffId
     WHERE s.StudentId = @StudentId;
 END
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_Student_Save
     @StudentId VARCHAR(10) = NULL, @Name NVARCHAR(100), @Gender NVARCHAR(10), @DateOfBirth DATE = NULL, @BloodGroup NVARCHAR(5) = NULL,
-    @ClassId INT, @Section CHAR(1), @Roll INT = NULL, @Guardian NVARCHAR(100) = NULL, @Relation NVARCHAR(20) = NULL, @Phone NVARCHAR(30) = NULL,
+    @ClassId INT, @Section NVARCHAR(30), @Roll INT = NULL, @Guardian NVARCHAR(100) = NULL, @Relation NVARCHAR(20) = NULL, @Phone NVARCHAR(30) = NULL,
     @Email NVARCHAR(100) = NULL, @Address NVARCHAR(250) = NULL, @AdmissionDate DATE = NULL, @SessionYear INT = NULL, @Password NVARCHAR(200) = NULL,
     @FatherName NVARCHAR(100) = NULL, @MotherName NVARCHAR(100) = NULL, @CategoryId INT = NULL, @PhotoPath NVARCHAR(200) = NULL,
     @Status NVARCHAR(10) = NULL, @InactiveReason NVARCHAR(100) = NULL, @InactiveNote NVARCHAR(250) = NULL,
     @SetMonths BIT = 0, @CustomMonths BIT = 0, @Months dbo.MonthList READONLY,
-    @SetOverrides BIT = 0, @Overrides dbo.FeeOverrideList READONLY
+    @SetOverrides BIT = 0, @Overrides dbo.FeeOverrideList READONLY, @ShiftId INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON; SET XACT_ABORT ON;
@@ -301,15 +320,20 @@ BEGIN
                              ELSE ISNULL(@SessionYear, (SELECT CurrentYear FROM dbo.School WHERE SchoolId = 1)) END;
     IF @CategoryId IS NULL OR NOT EXISTS (SELECT 1 FROM dbo.StudentCategory WHERE CategoryId = @CategoryId)
         SET @CategoryId = (SELECT TOP 1 CategoryId FROM dbo.StudentCategory ORDER BY SortOrder, CategoryId);
+    /* no / unknown shift: keep the current one, else the first active shift */
+    IF @ShiftId IS NULL OR NOT EXISTS (SELECT 1 FROM dbo.Shift WHERE ShiftId = @ShiftId)
+        SET @ShiftId = ISNULL((SELECT ShiftId FROM dbo.Student WHERE StudentId = @StudentId), (SELECT TOP 1 ShiftId FROM dbo.Shift WHERE IsActive = 1 ORDER BY SortOrder, ShiftId));
+    SET @Section = LTRIM(RTRIM(@Section));
+    IF NOT EXISTS (SELECT 1 FROM dbo.Section WHERE Name = @Section) THROW 50015, N'Unknown section. Add it in Settings > Sections.', 1;
     SET @Status = CASE WHEN @Status = 'Inactive' THEN 'Inactive' WHEN @Status = 'Active' THEN 'Active' END;
     IF @Status = 'Inactive' AND ISNULL(@InactiveReason, '') = '' THROW 50011, 'Choose why the student is inactive.', 1;
     IF @Status = 'Inactive' AND @InactiveReason = N'Other' AND ISNULL(@InactiveNote, '') = '' THROW 50012, 'Write a note for the reason ''Other''.', 1;
     IF @SetMonths = 1 AND @CustomMonths = 1 AND NOT EXISTS (SELECT 1 FROM @Months) THROW 50013, 'Select at least one payable month, or use the class default.', 1;
     IF EXISTS (SELECT 1 FROM @Overrides WHERE Amount < 0) THROW 50014, 'A fee amount cannot be negative.', 1;
     IF @Roll IS NULL
-        SELECT @Roll = ISNULL(MAX(Roll), 0) + 1 FROM dbo.Student WHERE ClassId = @ClassId AND Section = @Section AND SessionYear = @year AND StudentId <> ISNULL(@StudentId, '');
-    IF EXISTS (SELECT 1 FROM dbo.Student WHERE ClassId = @ClassId AND Section = @Section AND SessionYear = @year AND Roll = @Roll AND Status = 'Active' AND StudentId <> ISNULL(@StudentId, ''))
-        THROW 50010, 'Another active student already has this roll in the class-section.', 1;
+        SELECT @Roll = ISNULL(MAX(Roll), 0) + 1 FROM dbo.Student WHERE ClassId = @ClassId AND Section = @Section AND ShiftId = @ShiftId AND SessionYear = @year AND StudentId <> ISNULL(@StudentId, '');
+    IF EXISTS (SELECT 1 FROM dbo.Student WHERE ClassId = @ClassId AND Section = @Section AND ShiftId = @ShiftId AND SessionYear = @year AND Roll = @Roll AND Status = 'Active' AND StudentId <> ISNULL(@StudentId, ''))
+        THROW 50010, 'Another active student already has this roll in the class-section and shift.', 1;
     BEGIN TRAN;
     IF @exists = 0
     BEGIN
@@ -322,18 +346,18 @@ BEGIN
         END
         DECLARE @salt NVARCHAR(36) = CONVERT(NVARCHAR(36), NEWID());
         INSERT dbo.Student (StudentId, Name, Gender, DateOfBirth, BloodGroup, ClassId, Section, Roll, Guardian, Relation, Phone, Email, Address, AdmissionDate, SessionYear,
-                            AdmissionSession, FatherName, MotherName, CategoryId, PhotoPath, Status, InactiveReason, InactiveNote, InactiveDate, PasswordSalt, PasswordHash)
+                            AdmissionSession, FatherName, MotherName, CategoryId, PhotoPath, Status, InactiveReason, InactiveNote, InactiveDate, PasswordSalt, PasswordHash, ShiftId)
         VALUES (@StudentId, @Name, @Gender, @DateOfBirth, @BloodGroup, @ClassId, @Section, @Roll, @Guardian, @Relation, @Phone, @Email, @Address,
                 ISNULL(@AdmissionDate, CAST(GETDATE() AS DATE)), @year, @year, @FatherName, @MotherName, @CategoryId, NULLIF(@PhotoPath, ''),
                 ISNULL(@Status, 'Active'), CASE WHEN @Status = 'Inactive' THEN @InactiveReason END, CASE WHEN @Status = 'Inactive' THEN @InactiveNote END,
                 CASE WHEN @Status = 'Inactive' THEN CAST(GETDATE() AS DATE) END,
-                @salt, dbo.fn_HashPassword(@salt, ISNULL(NULLIF(@Password, N''), N'1')));
+                @salt, dbo.fn_HashPassword(@salt, ISNULL(NULLIF(@Password, N''), N'1')), @ShiftId);
     END
     ELSE
     BEGIN
         UPDATE dbo.Student SET Name = @Name, Gender = @Gender, DateOfBirth = @DateOfBirth, BloodGroup = @BloodGroup, ClassId = @ClassId, Section = @Section, Roll = @Roll,
                Guardian = @Guardian, Relation = @Relation, Phone = @Phone, Email = @Email, Address = @Address, AdmissionDate = ISNULL(@AdmissionDate, AdmissionDate),
-               FatherName = @FatherName, MotherName = @MotherName, CategoryId = @CategoryId,
+               FatherName = @FatherName, MotherName = @MotherName, CategoryId = @CategoryId, ShiftId = @ShiftId,
                PhotoPath = CASE WHEN @PhotoPath IS NULL THEN PhotoPath ELSE NULLIF(@PhotoPath, '') END,
                InactiveDate = CASE WHEN @Status = 'Inactive' AND Status <> 'Inactive' THEN CAST(GETDATE() AS DATE) WHEN @Status = 'Active' THEN NULL ELSE InactiveDate END,
                Status = ISNULL(@Status, Status),
@@ -611,7 +635,7 @@ BEGIN
     ORDER BY r.ReceiptDate DESC, r.ReceiptNo DESC;
 END
 GO
-CREATE OR ALTER PROCEDURE dbo.usp_Report_Due @ClassId INT = NULL, @Section CHAR(1) = NULL AS
+CREATE OR ALTER PROCEDURE dbo.usp_Report_Due @ClassId INT = NULL, @Section NVARCHAR(30) = NULL AS
 BEGIN
     SET NOCOUNT ON;
     SELECT s.StudentId, s.Name, c.Name AS ClassName, c.SortOrder, s.Section, s.Roll, s.Guardian, s.Phone,
@@ -796,7 +820,7 @@ BEGIN
     ORDER BY c.SortOrder, sb.SortOrder;
 END
 GO
-CREATE OR ALTER PROCEDURE dbo.usp_Mark_Sheet @TermId INT, @SubjectId INT, @Section CHAR(1) = NULL AS
+CREATE OR ALTER PROCEDURE dbo.usp_Mark_Sheet @TermId INT, @SubjectId INT, @Section NVARCHAR(30) = NULL AS
 BEGIN
     SET NOCOUNT ON;
     DECLARE @cls INT = (SELECT ClassId FROM dbo.Subject WHERE SubjectId = @SubjectId), @year INT = (SELECT ExamYear FROM dbo.ExamTerm WHERE TermId = @TermId);
@@ -843,7 +867,7 @@ BEGIN
     DECLARE @year INT = (SELECT ExamYear FROM dbo.ExamTerm WHERE TermId = @TermId);
     SELECT s.StudentId, s.Name, y.Section, y.Roll, s.Guardian, s.Relation, y.SessionYear, c.Name AS ClassName, ct.Name AS ClassTeacher
     FROM dbo.vw_StudentYear y JOIN dbo.Student s ON s.StudentId = y.StudentId JOIN dbo.Class c ON c.ClassId = y.ClassId
-    LEFT JOIN dbo.Staff ct ON ct.ClassTeacherClassId = y.ClassId AND ct.ClassTeacherSection = y.Section
+    LEFT JOIN dbo.ClassTeacher cth ON cth.ClassId = y.ClassId AND cth.Section = y.Section AND cth.ShiftId = s.ShiftId LEFT JOIN dbo.Staff ct ON ct.StaffId = cth.StaffId
     WHERE y.ClassId = @ClassId AND y.SessionYear = @year
     ORDER BY y.Section, y.Roll;
     EXEC dbo.usp_FullMark_List @TermId, @ClassId;

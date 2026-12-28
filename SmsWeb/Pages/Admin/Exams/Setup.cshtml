@@ -1,14 +1,14 @@
 @page
 @model SmsWeb.Pages.Admin.Exams.SetupModel
 @{
-  ViewData["Title"] = "Exam Setup"; ViewData["Crumb"] = "Exam & Result";
+  ViewData["Title"] = "Exam Setup"; ViewData["Crumb"] = "Class & Exam";
   var cls = Model.Classes.First(c => c.ClassId == Model.ClassId); var rows = Model.Rows; var st = Model.State;
   string Act(string t) => Model.Tab == t ? "active" : "";
   string Pane(string t) => Model.Tab == t ? "show active" : "";
   var nameOf = Model.Classes.ToDictionary(c => c.ClassId, c => c.Name);
 }
 <div class="page-head">
-  <div><h2>Exam Setup</h2><p>Class-wise subjects, subject teachers, exam terms and the full mark of every subject in every term.</p></div>
+  <div><h2>Exam Setup</h2><p>Class-wise subjects, subject &amp; class teachers, exam terms and the full mark of every subject in every term.</p></div>
 </div>
 
 <div class="card">
@@ -148,21 +148,77 @@
     <!-- teacher-wise -->
     <div class="tab-pane fade @Pane("teach")" id="tTeach">
       <div class="p-3"><div class="row g-3">
-        @foreach (var t in Model.Teachers)
-        {
-          var list = Model.All.Where(s => s.TeacherStaffId == t.StaffId).ToList();
-          var sub = t.StaffId + (t.Subject != null ? " · " + t.Subject : "") + (t.ClassTeacherClass != null ? $" · Class teacher {t.ClassTeacherClass}-{t.ClassTeacherSection}" : "");
-          <div class="col-md-6 col-xl-4"><div class="border rounded-3 p-3 h-100">
-            <div class="d-flex align-items-center gap-2 mb-2">@Ui.Avatar(t.Name, 36)<div><div class="fw-semi">@t.Name</div><div class="small text-muted">@sub</div></div><span class="ms-auto badge bs-info">@list.Count</span></div>
-            <div class="d-flex flex-wrap gap-1">@foreach (var x in list) { <span class="badge bs-secondary fw-normal">@x.ClassName · @x.Name</span> }
-              @if (!list.Any()) { <span class="small text-muted">No subject tagged</span> }</div>
-          </div></div>
-        }
-        @if (!Model.Teachers.Any()) { <div class="col-12 text-center text-muted py-4">No active teachers.</div> }
+        <div class="@(Model.MultiShift || Model.Sections.Count > 2 ? "col-12" : "col-xl-5")">
+          <div class="border rounded-3 h-100">
+            <div class="px-3 py-2 border-bottom d-flex align-items-center"><h6 class="mb-0"><i class="bi bi-person-video3 me-1"></i>Class teachers</h6><span class="ms-auto small text-muted" id="ctCount"></span></div>
+            <div class="table-responsive"><table class="table table-sm align-middle mb-0" id="ctTbl">
+              <thead>@if (Model.MultiShift) { <tr><th rowspan="2" class="align-bottom">Class</th>@foreach (var sh in Model.Shifts) { <th colspan="@Model.Sections.Count" class="text-center border-start">@sh.Name shift</th> }</tr><tr>@foreach (var sh in Model.Shifts) { foreach (var sc in Model.Sections) { <th class="@(sc == Model.Sections[0] ? "border-start" : "")">@sc.Name</th> } }</tr> }
+                else { <tr><th>Class</th>@foreach (var sc in Model.Sections) { <th>Section @sc.Name</th> }</tr> }</thead>
+              <tbody>
+              @foreach (var g in Model.ClassTeachers.GroupBy(c => c.ClassId))
+              {
+                <tr><td class="fw-semi text-nowrap">@g.First().ClassName</td>
+                  @foreach (var c in g)
+                  {
+                    <td class="@(Model.MultiShift && c.Section == Model.SectionNames[0] ? "border-start" : "")"><select class="form-select form-select-sm ct-sel" data-class="@c.ClassId" data-sec="@c.Section" data-shift="@c.ShiftId" data-label="@c.Label" aria-label="Class teacher of @c.Label">
+                      <option value="">— none —</option>
+                      @foreach (var t in Model.Teachers) { <option value="@t.StaffId" selected="@(t.StaffId == c.StaffId)">@t.Name</option> }
+                    </select><div class="small text-muted mt-1">@(c.Students + " students")</div></td>
+                  }
+                </tr>
+              }
+              </tbody>
+            </table></div>
+            <div class="small text-muted px-3 py-2 border-top"><i class="bi bi-info-circle me-1"></i>One class teacher per class-section. A teacher can be class teacher of several classes and takes their attendance from the Teacher Portal.</div>
+          </div>
+        </div>
+        <div class="@(Model.MultiShift || Model.Sections.Count > 2 ? "col-12" : "col-xl-7")">
+          <div class="d-flex align-items-center mb-2"><h6 class="mb-0"><i class="bi bi-person-badge me-1"></i>Teachers &amp; their subjects</h6>
+            <input class="form-control form-control-sm ms-auto" style="max-width:220px" id="tSearch" placeholder="Search teacher…" aria-label="Search teacher"></div>
+          <div class="row g-3" id="tCards">
+          @foreach (var t in Model.Teachers)
+          {
+            var list = Model.All.Where(x => x.TeacherStaffId == t.StaffId).ToList();
+            <div class="col-md-6 @(Model.MultiShift || Model.Sections.Count > 2 ? "col-xl-4" : "") t-card" data-name="@t.Name.ToLower() @t.StaffId.ToLower()"><div class="border rounded-3 p-3 h-100 d-flex flex-column">
+              <div class="d-flex align-items-center gap-2 mb-2">@Ui.Avatar(t.Name, 36)<div class="min-w-0"><div class="fw-semi">@t.Name</div><div class="small text-muted">@t.StaffId@(t.Subject != null ? " · " + t.Subject : "")</div></div><span class="ms-auto badge bs-info" title="Subjects tagged">@list.Count</span></div>
+              <div class="small mb-2"><span class="text-muted">Class teacher:</span> <span class="ct-of" data-staff="@t.StaffId"></span></div>
+              <div class="d-flex flex-wrap gap-1 mb-2">@foreach (var x in list) { <span class="badge bs-secondary fw-normal">@x.ClassName · @x.Name</span> }
+                @if (!list.Any()) { <span class="small text-muted">No subject tagged</span> }</div>
+              <div class="mt-auto"><button type="button" class="btn btn-outline-primary btn-sm btn-tag" data-staff="@t.StaffId" data-name="@t.Name"><i class="bi bi-tags me-1"></i>Tag subjects</button></div>
+            </div></div>
+          }
+          @if (!Model.Teachers.Any()) { <div class="col-12 text-center text-muted py-4">No active teachers.</div> }
+          </div>
+        </div>
       </div></div>
     </div>
   </div>
 </div>
+
+@* subject tagging for one teacher, across every class *@
+<div class="modal fade" id="tagModal" tabindex="-1" aria-labelledby="tagTitle" aria-hidden="true"><div class="modal-dialog modal-lg modal-dialog-scrollable"><form class="modal-content" method="post" asp-page-handler="TagSubjects" asp-all-route-data="st">
+  <div class="modal-header"><h5 class="modal-title" id="tagTitle">Tag subjects</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+  <div class="modal-body">
+    <input type="hidden" name="staffId" id="tagStaff">
+    <div class="d-flex gap-2 align-items-center mb-3"><input class="form-control form-control-sm" id="tagSearch" placeholder="Filter subjects or classes…" aria-label="Filter subjects">
+      <label class="form-check text-nowrap small mb-0"><input type="checkbox" class="form-check-input" id="tagMine"> Only tagged</label></div>
+    <div class="row g-3">
+    @foreach (var g in Model.All.GroupBy(x => x.ClassId))
+    {
+      <div class="col-md-6 col-lg-4 tag-grp"><div class="border rounded-3 p-2 h-100">
+        <div class="fw-semi small mb-1 d-flex">@g.First().ClassName<span class="ms-auto text-muted tag-n"></span></div>
+        @foreach (var x in g)
+        {
+          <label class="form-check small tag-row" data-q="@((g.First().ClassName + " " + x.Name).ToLower())"><input type="checkbox" class="form-check-input tag-cb" name="subjectIds" value="@x.SubjectId" data-t="@x.TeacherStaffId" data-tn="@x.TeacherName">
+            @x.Name <span class="text-muted tag-other"></span></label>
+        }
+      </div></div>
+    }
+    </div>
+    <div class="small text-muted mt-3"><i class="bi bi-info-circle me-1"></i>Ticking a subject that already has another teacher moves it to this teacher. Unticked subjects of this teacher become untagged.</div>
+  </div>
+  <div class="modal-footer"><span class="me-auto small" id="tagSel"></span><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary"><i class="bi bi-check2 me-1"></i>Save</button></div>
+</form></div></div>
 
 @* hidden forms filled by the dialogs *@
 <form method="post" asp-page-handler="Copy" asp-all-route-data="st" id="copyForm" class="d-none"></form>
@@ -275,6 +331,49 @@ $(function () {
       const f = $('#fullForm')[0]; f.dataset.copy = '1'; f.submit();
     });
   });
+  /* ---------- teacher-wise ---------- */
+  const ct = @Json.Serialize(Model.ClassTeachers.Where(c => c.StaffId != null).ToDictionary(c => c.ClassId + "|" + c.Section + "|" + c.ShiftId, c => c.StaffId)),
+        ctLabel = {}; $('.ct-sel').each((_, e) => ctLabel[e.dataset.class + '|' + e.dataset.sec + '|' + e.dataset.shift] = e.dataset.label);
+  const ctRender = () => {
+    $('.ct-of').each(function () {
+      const mine = Object.keys(ct).filter(k => ct[k] === this.dataset.staff).map(k => ctLabel[k]);
+      $(this).html(mine.length ? mine.map(l => `<span class="badge bs-success fw-normal">${App.esc(l)}</span>`).join(' ') : '<span class="text-muted">—</span>');
+    });
+    $('#ctCount').text(`${Object.keys(ct).length} of ${$('.ct-sel').length} assigned`);
+  };
+  $('.ct-sel').on('change', function () {
+    const key = this.dataset.class + '|' + this.dataset.sec + '|' + this.dataset.shift, v = this.value, el = this, old = ct[key] || '';
+    post('ClassTeacher', { cls: this.dataset.class, section: this.dataset.sec, shiftId: this.dataset.shift, staffId: v }).done(r => {
+      if (!r.ok) { el.value = old; return App.toast(r.msg, 'error'); }
+      if (v) ct[key] = v; else delete ct[key];
+      ctRender(); App.toast(v ? `${this.dataset.label} → ${$(el).find('option:selected').text()}` : `${this.dataset.label}: class teacher removed`);
+    }).fail(() => { el.value = old; App.toast('Could not save – please reload', 'error'); });
+  });
+  ctRender();
+  $('#tSearch').on('input', function () { const q = this.value.trim().toLowerCase(); $('.t-card').each((_, c) => $(c).toggle(!q || c.dataset.name.includes(q))); });
+
+  const tagCount = () => {
+    $('#tagSel').text(`${$('.tag-cb:checked').length} subject(s) selected`);
+    $('.tag-grp').each(function () { const n = $(this).find('.tag-cb:checked').length; $(this).find('.tag-n').text(n ? n + ' ✓' : ''); });
+  };
+  const tagFilter = () => {
+    const q = $('#tagSearch').val().trim().toLowerCase(), only = $('#tagMine').prop('checked');
+    $('.tag-row').each(function () { const cb = $(this).find('.tag-cb')[0]; $(this).toggle((!q || this.dataset.q.includes(q)) && (!only || cb.checked)); });
+    $('.tag-grp').each(function () { $(this).toggle($(this).find('.tag-row').filter((_, r) => r.style.display !== 'none').length > 0); });
+  };
+  $('.btn-tag').on('click', function () {
+    const id = this.dataset.staff;
+    $('#tagStaff').val(id); $('#tagTitle').text('Tag subjects · ' + this.dataset.name);
+    $('.tag-cb').each(function () {
+      this.checked = this.dataset.t === id;
+      $(this).siblings('.tag-other').text(this.dataset.t && this.dataset.t !== id ? `(${this.dataset.tn})` : '');
+    });
+    $('#tagSearch').val(''); $('#tagMine').prop('checked', false); tagFilter(); tagCount();
+    bootstrap.Modal.getOrCreateInstance('#tagModal').show();
+  });
+  $('#tagModal').on('change', '.tag-cb', tagCount);
+  $('#tagSearch').on('input', tagFilter); $('#tagMine').on('change', tagFilter);
+
   total();
 });
 </script>

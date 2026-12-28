@@ -1,7 +1,7 @@
 @page
 @model SmsWeb.Pages.Admin.Fees.AdhocUploadModel
 @{
-  ViewData["Title"] = "Adhoc Fee Upload"; ViewData["Crumb"] = "Fees Setup";
+  ViewData["Title"] = "Adhoc Fee Upload"; ViewData["Crumb"] = "Fee Setup";
   string Act(string t) => Model.Tab == t ? "active" : "";
   string Pane(string t) => Model.Tab == t ? "show active" : "";
   var year = Model.School.CurrentYear;

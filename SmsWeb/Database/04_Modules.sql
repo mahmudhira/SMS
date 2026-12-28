@@ -299,3 +299,160 @@ GO
 IF TYPE_ID('dbo.SpecialPayList') IS NULL
     CREATE TYPE dbo.SpecialPayList AS TABLE (StaffId VARCHAR(10) NOT NULL PRIMARY KEY, Amount DECIMAL(12,2) NOT NULL, Remarks NVARCHAR(150) NULL);
 GO
+
+/* ---------- class teachers: one per class-section, a teacher may lead several ---------- */
+IF OBJECT_ID('dbo.ClassTeacher') IS NULL
+BEGIN
+    CREATE TABLE dbo.ClassTeacher (
+        ClassId INT         NOT NULL CONSTRAINT FK_ClassTeacher_Class REFERENCES dbo.Class(ClassId),
+        Section CHAR(1)     NOT NULL,
+        StaffId VARCHAR(10) NOT NULL CONSTRAINT FK_ClassTeacher_Staff REFERENCES dbo.Staff(StaffId),
+        CONSTRAINT PK_ClassTeacher PRIMARY KEY (ClassId, Section)
+    );
+    /* move the old one-class-per-teacher columns of Staff into the new table */
+    EXEC (N'INSERT dbo.ClassTeacher (ClassId, Section, StaffId)
+            SELECT ClassTeacherClassId, ClassTeacherSection, MIN(StaffId) FROM dbo.Staff
+            WHERE ClassTeacherClassId IS NOT NULL AND ClassTeacherSection IS NOT NULL
+            GROUP BY ClassTeacherClassId, ClassTeacherSection;
+          UPDATE dbo.Staff SET ClassTeacherClassId = NULL, ClassTeacherSection = NULL;');
+END
+GO
+
+/* ---------- class routine: school periods + one slot per class-section, day and period ---------- */
+IF OBJECT_ID('dbo.RoutinePeriod') IS NULL
+CREATE TABLE dbo.RoutinePeriod (
+    PeriodId  INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_RoutinePeriod PRIMARY KEY,
+    Label     NVARCHAR(30) NOT NULL,
+    StartTime TIME(0)      NOT NULL,
+    EndTime   TIME(0)      NOT NULL,
+    IsBreak   BIT          NOT NULL CONSTRAINT DF_RoutinePeriod_IsBreak DEFAULT 0,
+    CONSTRAINT CK_RoutinePeriod_Time CHECK (EndTime > StartTime)
+);
+GO
+IF OBJECT_ID('dbo.RoutineSlot') IS NULL
+CREATE TABLE dbo.RoutineSlot (
+    ClassId        INT          NOT NULL CONSTRAINT FK_RoutineSlot_Class REFERENCES dbo.Class(ClassId),
+    Section        CHAR(1)      NOT NULL,
+    DayNo          TINYINT      NOT NULL CONSTRAINT CK_RoutineSlot_Day CHECK (DayNo BETWEEN 0 AND 6),   -- 0 = Sunday … 6 = Saturday
+    PeriodId       INT          NOT NULL CONSTRAINT FK_RoutineSlot_Period REFERENCES dbo.RoutinePeriod(PeriodId) ON DELETE CASCADE,
+    SubjectId      INT          NULL CONSTRAINT FK_RoutineSlot_Subject REFERENCES dbo.Subject(SubjectId),
+    TeacherStaffId VARCHAR(10)  NULL CONSTRAINT FK_RoutineSlot_Staff REFERENCES dbo.Staff(StaffId),
+    Room           NVARCHAR(20) NULL,
+    CONSTRAINT PK_RoutineSlot PRIMARY KEY (ClassId, Section, DayNo, PeriodId)
+);
+GO
+IF TYPE_ID('dbo.RoutineSlotList') IS NULL
+    CREATE TYPE dbo.RoutineSlotList AS TABLE (DayNo TINYINT NOT NULL, PeriodId INT NOT NULL, SubjectId INT NULL, TeacherStaffId VARCHAR(10) NULL, Room NVARCHAR(20) NULL,
+                                              PRIMARY KEY (DayNo, PeriodId));
+GO
+
+/* ---------- notice board (exam routine, holidays, events …) ---------- */
+IF OBJECT_ID('dbo.Notice') IS NULL
+CREATE TABLE dbo.Notice (
+    NoticeId       INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_Notice PRIMARY KEY,
+    Title          NVARCHAR(150) NOT NULL,
+    Body           NVARCHAR(MAX) NULL,
+    Category       NVARCHAR(20)  NOT NULL CONSTRAINT DF_Notice_Category DEFAULT N'General',
+    Audience       NVARCHAR(10)  NOT NULL CONSTRAINT CK_Notice_Audience CHECK (Audience IN ('All','Students','Staff')),
+    PublishDate    DATE          NOT NULL,
+    ExpiryDate     DATE          NULL,
+    IsPinned       BIT           NOT NULL CONSTRAINT DF_Notice_IsPinned DEFAULT 0,
+    AttachmentPath NVARCHAR(200) NULL,
+    AttachmentName NVARCHAR(150) NULL,
+    CreatedBy      NVARCHAR(100) NOT NULL,
+    CreatedAt      DATETIME2(0)  NOT NULL CONSTRAINT DF_Notice_CreatedAt DEFAULT SYSDATETIME(),
+    UpdatedAt      DATETIME2(0)  NULL
+);
+GO
+IF OBJECT_ID('dbo.NoticeClass') IS NULL
+CREATE TABLE dbo.NoticeClass (
+    NoticeId INT NOT NULL CONSTRAINT FK_NoticeClass_Notice REFERENCES dbo.Notice(NoticeId) ON DELETE CASCADE,
+    ClassId  INT NOT NULL CONSTRAINT FK_NoticeClass_Class REFERENCES dbo.Class(ClassId),
+    CONSTRAINT PK_NoticeClass PRIMARY KEY (NoticeId, ClassId)
+);
+GO
+IF OBJECT_ID('dbo.NoticeExamRow') IS NULL
+CREATE TABLE dbo.NoticeExamRow (
+    NoticeId  INT           NOT NULL CONSTRAINT FK_NoticeExamRow_Notice REFERENCES dbo.Notice(NoticeId) ON DELETE CASCADE,
+    RowNo     INT           NOT NULL,
+    ExamDate  DATE          NOT NULL,
+    StartTime TIME(0)       NULL,
+    EndTime   TIME(0)       NULL,
+    Subject   NVARCHAR(100) NOT NULL,
+    CONSTRAINT PK_NoticeExamRow PRIMARY KEY (NoticeId, RowNo)
+);
+GO
+IF TYPE_ID('dbo.NoticeExamList') IS NULL
+    CREATE TYPE dbo.NoticeExamList AS TABLE (RowNo INT NOT NULL PRIMARY KEY, ExamDate DATE NOT NULL, StartTime TIME(0) NULL, EndTime TIME(0) NULL, Subject NVARCHAR(100) NOT NULL);
+GO
+
+/* ---------- shifts (Morning / Day …): a school runs one or more; class-section groups, class teachers and routines are per shift ---------- */
+IF OBJECT_ID('dbo.Shift') IS NULL
+BEGIN
+    CREATE TABLE dbo.Shift (
+        ShiftId   INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_Shift PRIMARY KEY,
+        Name      NVARCHAR(20) NOT NULL CONSTRAINT UQ_Shift_Name UNIQUE,
+        IsActive  BIT          NOT NULL CONSTRAINT DF_Shift_IsActive DEFAULT 1,
+        SortOrder INT          NOT NULL CONSTRAINT DF_Shift_Sort DEFAULT 0
+    );
+    EXEC (N'INSERT dbo.Shift (Name, IsActive, SortOrder) VALUES (N''Morning'', 1, 1), (N''Day'', 1, 2);');
+END
+GO
+/* school days of the week (0 = Sunday … 6 = Saturday); the rest are weekends */
+IF COL_LENGTH('dbo.School', 'SchoolDays') IS NULL
+    ALTER TABLE dbo.School ADD SchoolDays VARCHAR(20) NOT NULL CONSTRAINT DF_School_SchoolDays DEFAULT '0,1,2,3,4';
+GO
+IF COL_LENGTH('dbo.Student', 'ShiftId') IS NULL
+    ALTER TABLE dbo.Student ADD ShiftId INT NOT NULL CONSTRAINT DF_Student_Shift DEFAULT 1 CONSTRAINT FK_Student_Shift REFERENCES dbo.Shift(ShiftId);
+GO
+IF COL_LENGTH('dbo.RoutinePeriod', 'ShiftId') IS NULL
+    ALTER TABLE dbo.RoutinePeriod ADD ShiftId INT NOT NULL CONSTRAINT DF_RoutinePeriod_Shift DEFAULT 1 CONSTRAINT FK_RoutinePeriod_Shift REFERENCES dbo.Shift(ShiftId);
+GO
+IF COL_LENGTH('dbo.ClassTeacher', 'ShiftId') IS NULL
+BEGIN
+    ALTER TABLE dbo.ClassTeacher ADD ShiftId INT NOT NULL CONSTRAINT DF_ClassTeacher_Shift DEFAULT 1 CONSTRAINT FK_ClassTeacher_Shift REFERENCES dbo.Shift(ShiftId);
+    EXEC (N'ALTER TABLE dbo.ClassTeacher DROP CONSTRAINT PK_ClassTeacher;
+            ALTER TABLE dbo.ClassTeacher ADD CONSTRAINT PK_ClassTeacher PRIMARY KEY (ClassId, Section, ShiftId);');
+END
+GO
+
+/* ---------- sections: names set by the admin (A, B, C … or Joba, Dolon Chapa …); used by every class ---------- */
+IF OBJECT_ID('dbo.Section') IS NULL
+BEGIN
+    CREATE TABLE dbo.Section (
+        SectionId INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_Section PRIMARY KEY,
+        Name      NVARCHAR(30) NOT NULL CONSTRAINT UQ_Section_Name UNIQUE,
+        SortOrder INT          NOT NULL CONSTRAINT DF_Section_Sort DEFAULT 0,
+        IsActive  BIT          NOT NULL CONSTRAINT DF_Section_IsActive DEFAULT 1
+    );
+    EXEC (N'INSERT dbo.Section (Name, SortOrder) VALUES (N''A'', 1), (N''B'', 2);');
+END
+GO
+/* section columns were CHAR(1) (A / B only): widen them to hold any section name */
+IF (SELECT max_length FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Student') AND name = 'Section') = 1
+BEGIN
+    EXEC (N'DROP INDEX IX_Student_Class ON dbo.Student;
+            DROP INDEX IX_StudentAtt_Class ON dbo.StudentAttendance;
+            ALTER TABLE dbo.ClassTeacher DROP CONSTRAINT PK_ClassTeacher;
+            ALTER TABLE dbo.RoutineSlot DROP CONSTRAINT PK_RoutineSlot;');
+    EXEC (N'ALTER TABLE dbo.Student ALTER COLUMN Section NVARCHAR(30) NOT NULL;
+            ALTER TABLE dbo.StudentHistory ALTER COLUMN Section NVARCHAR(30) NOT NULL;
+            ALTER TABLE dbo.StudentAttendance ALTER COLUMN Section NVARCHAR(30) NOT NULL;
+            ALTER TABLE dbo.ClassTeacher ALTER COLUMN Section NVARCHAR(30) NOT NULL;
+            ALTER TABLE dbo.RoutineSlot ALTER COLUMN Section NVARCHAR(30) NOT NULL;');
+    EXEC (N'CREATE INDEX IX_Student_Class ON dbo.Student(ClassId, Section, Roll);
+            CREATE INDEX IX_StudentAtt_Class ON dbo.StudentAttendance(ClassId, Section, AttDate);
+            ALTER TABLE dbo.ClassTeacher ADD CONSTRAINT PK_ClassTeacher PRIMARY KEY (ClassId, Section, ShiftId);
+            ALTER TABLE dbo.RoutineSlot ADD CONSTRAINT PK_RoutineSlot PRIMARY KEY (ClassId, Section, DayNo, PeriodId);');
+END
+GO
+
+/* ---------- per-user menu access (NULL = every menu the role allows) ---------- */
+IF COL_LENGTH('dbo.AppUser', 'MenuAccess') IS NULL
+    ALTER TABLE dbo.AppUser ADD MenuAccess VARCHAR(1000) NULL;
+GO
+
+/* ---------- school logo uploaded in Settings (NULL = the built-in logo) ---------- */
+IF COL_LENGTH('dbo.School', 'LogoPath') IS NULL
+    ALTER TABLE dbo.School ADD LogoPath NVARCHAR(200) NULL;
+GO

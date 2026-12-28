@@ -7,7 +7,7 @@
 </div>
 <form class="card mb-3 no-print" method="get"><div class="card-body"><div class="row g-2 align-items-end">
   <div class="col-sm-6 col-lg-3"><label class="form-label">Class</label><select class="form-select" name="classId" data-autosubmit><option value="">All classes</option>@foreach (var c in Model.Classes) { <option value="@c.ClassId" selected="@(Model.ClassId == c.ClassId)">@c.Name</option> }</select></div>
-  <div class="col-sm-6 col-lg-2"><label class="form-label">Section</label><select class="form-select" name="section" data-autosubmit><option value="">All</option><option selected="@(Model.Section == "A")">A</option><option selected="@(Model.Section == "B")">B</option></select></div>
+  <div class="col-sm-6 col-lg-2"><label class="form-label">Section</label><select class="form-select" name="section" data-autosubmit><option value="">All</option>@foreach (var x in Model.SectionNames) { <option selected="@(Model.Section == x)">@x</option> }</select></div>
 </div></div></form>
 <div class="row g-3 mb-3">
   @Ui.Kpi("bi-people", "red", "Students with due", Model.Rows.Count.ToString())

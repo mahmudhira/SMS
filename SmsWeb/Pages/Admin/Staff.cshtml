@@ -12,9 +12,9 @@
   @foreach (var s in Model.Rows)
   {
     <tr class="@(s.Status == "Active" ? "" : "row-inactive")"><td data-order="@s.StaffId">@Ui.Person(s.Name, s.StaffId)</td><td>@s.Designation</td><td>@s.Subject</td>
-      <td>@(s.ClassTeacherClass != null ? $"{s.ClassTeacherClass}-{s.ClassTeacherSection}" : "—")</td><td class="amt">@(s.Designation == "Teacher" ? s.SubjectCount.ToString() : "—")</td>
+      <td class="small">@(s.ClassTeacherOf ?? "—")</td><td class="amt">@(s.Designation == "Teacher" ? s.SubjectCount.ToString() : "—")</td>
       <td class="mono">@s.Phone</td><td class="amt" data-order="@s.Salary">@Fmt.Money(s.Salary)<div><button type="button" class="btn btn-link btn-sm p-0 small" data-bs-toggle="modal" data-bs-target="#salModal" data-id="@s.StaffId" data-name="@s.Name" data-cur="@s.Salary"><i class="bi bi-clock-history me-1"></i>History (@(Model.Revisions.GetValueOrDefault(s.StaffId)?.Count ?? 0))</button></div></td><td>@Ui.Status(s.Status)</td>
-      <td class="text-end"><button class="btn btn-light btn-xs" data-bs-toggle="modal" data-bs-target="#staffModal" data-s='@Json.Serialize(new { s.StaffId, s.Name, s.Designation, s.Gender, s.Phone, s.Email, s.Subject, JoinDate = s.JoinDate?.ToString("yyyy-MM-dd"), s.Salary, ct = s.ClassTeacherClassId != null ? $"{s.ClassTeacherClassId}|{s.ClassTeacherSection}" : "", s.Status })'><i class="bi bi-pencil"></i></button></td></tr>
+      <td class="text-end"><button class="btn btn-light btn-xs" data-bs-toggle="modal" data-bs-target="#staffModal" data-s='@Json.Serialize(new { s.StaffId, s.Name, s.Designation, s.Gender, s.Phone, s.Email, s.Subject, JoinDate = s.JoinDate?.ToString("yyyy-MM-dd"), s.Salary, s.Status })'><i class="bi bi-pencil"></i></button></td></tr>
   }
   </tbody></table></div></div>
 <div class="modal fade" id="staffModal" tabindex="-1"><div class="modal-dialog modal-lg"><form class="modal-content" method="post">
@@ -30,8 +30,7 @@
     <div class="col-md-4"><label class="form-label">Join date</label><input type="date" class="form-control" name="s.JoinDate" id="fJoin"></div>
     <div class="col-md-4"><label class="form-label">Monthly salary (৳)</label><input type="number" min="0" step="500" class="form-control" name="s.Salary" id="fSal"><div class="form-text d-none" id="salHint">Change salary from <b>History</b> (with an effective date).</div></div>
     <div class="col-md-4"><label class="form-label">Status</label><select class="form-select" name="s.Status" id="fStatus"><option>Active</option><option>Inactive</option></select></div>
-    <div class="col-md-6"><label class="form-label">Class teacher of</label><select class="form-select" name="classTeacher" id="fCt"><option value="">— none —</option>@foreach (var c in Model.Classes) { foreach (var sec in new[] { "A", "B" }) { <option value="@c.ClassId|@sec">@c.Name-@sec</option> } }</select>
-      <div class="form-text">One class teacher per class-section; choosing a taken class moves it to this teacher.</div></div>
+    <div class="col-12"><div class="form-text"><i class="bi bi-info-circle me-1"></i>Class teachers and subject teachers are set in <a href="/Admin/Exams/Setup?tab=teach">Exam Setup → Teacher-wise</a>. A teacher can be class teacher of several classes.</div></div>
   </div></div>
   <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary">Save</button></div>
 </form></div></div>
@@ -58,6 +57,6 @@ $(document).on('click', '.del-rev', function () { $('#delRevId').val($(this).dat
 $('#staffModal').on('show.bs.modal', e => { const s = $(e.relatedTarget).data('s') || {};
   $('#smTitle').text(s.staffId ? 'Edit ' + s.staffId : 'Add staff'); $('#fId').val(s.staffId || ''); $('#fName').val(s.name || ''); $('#fDes').val(s.designation || 'Teacher');
   $('#fGen').val(s.gender || 'Male'); $('#fPhone').val(s.phone || ''); $('#fEmail').val(s.email || ''); $('#fSub').val(s.subject || ''); $('#fJoin').val(s.joinDate || '');
-  $('#fSal').val(s.salary || '').prop('readonly', !!s.staffId); $('#salHint').toggleClass('d-none', !s.staffId); $('#fStatus').val(s.status || 'Active'); $('#fCt').val(s.ct || ''); });
+  $('#fSal').val(s.salary || '').prop('readonly', !!s.staffId); $('#salHint').toggleClass('d-none', !s.staffId); $('#fStatus').val(s.status || 'Active'); });
 </script>
 }

@@ -55,16 +55,18 @@ public class BulkModel(Db db) : AppPage(db)
             var err = new List<string>();
             var cls = Classes.FirstOrDefault(c => string.Equals(c.Name, V("cls"), StringComparison.OrdinalIgnoreCase) || string.Equals("Class " + V("cls"), c.Name, StringComparison.OrdinalIgnoreCase));
             var gender = V("gender")?.ToUpperInvariant() switch { "M" or "MALE" => "Male", "F" or "FEMALE" => "Female", _ => null };
-            var sec = V("section")?.ToUpperInvariant();
+            var sec = V("section") is { } sv ? SectionNames.FirstOrDefault(x => string.Equals(x, sv, StringComparison.OrdinalIgnoreCase)) ?? sv : null;
             var phone = new string((V("phone") ?? "").Where(char.IsDigit).ToArray());
             if (phone.StartsWith("8801")) phone = phone[2..];
             if (phone.Length == 10 && phone.StartsWith('1')) phone = "0" + phone;   // Excel drops the leading 0
             if (name.Length == 0) err.Add("Name missing");
             if (gender == null) err.Add("Gender must be Male/Female");
             if (cls == null) err.Add(V("cls") == null ? "Class missing" : $"Unknown class “{V("cls")}”");
-            if (sec is not ("A" or "B")) err.Add(sec == null ? "Section missing" : $"Unknown section “{sec}”");
+            if (!IsSection(sec)) err.Add(sec == null ? "Section missing" : $"Unknown section “{sec}”");
             if (phone.Length != 11 || !phone.StartsWith("01")) err.Add("Invalid phone");
             int? roll = int.TryParse(V("roll"), out var ro) && ro > 0 ? ro : null;
+            var shift = V("shift") is { } shn ? Shifts.FirstOrDefault(x => string.Equals(x.Name, shn, StringComparison.OrdinalIgnoreCase)) : Shifts.FirstOrDefault();
+            if (shift == null) err.Add($"Unknown shift “{V("shift")}”");
             if (roll == null) err.Add("Roll must be a number");
             DateTime? D(string k, string label) { var s = V(k); if (s == null) return null; if (DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)) return d; err.Add(label + " not YYYY-MM-DD"); return null; }
             var dob = D("dob", "DOB"); var adm = D("admission", "Admission date");
@@ -89,12 +91,12 @@ public class BulkModel(Db db) : AppPage(db)
                 var newId = await Db.One<string>("dbo.usp_Student_Save", new
                 {
                     StudentId = id, Name = System.Text.RegularExpressions.Regex.Replace(name, @"\s+", " "), Gender = gender, DateOfBirth = dob, BloodGroup = blood,
-                    ClassId = cls!.ClassId, Section = sec, Roll = roll,
+                    ClassId = cls!.ClassId, Section = sec, Roll = roll, ShiftId = shift!.ShiftId,
                     Guardian = father ?? mother, Relation = father != null ? "Father" : mother != null ? "Mother" : null,
                     Phone = phone, Email = email, Address = V("address"), AdmissionDate = adm ?? DateTime.Today, SessionYear = sess, Password = pwd,
                     FatherName = father, MotherName = mother, CategoryId = cat!.CategoryId
                 });
-                Results.Add(new(rowNo, "ok", newId, name, $"{cls.Name}-{sec} · session {sess}"));
+                Results.Add(new(rowNo, "ok", newId, name, $"{cls.Name}-{sec}{(MultiShift ? " · " + shift.Name : "")} · session {sess}"));
                 Added.Add(await Describe(newId!, pwd, cat.Name));
             }
             catch (Exception ex) when (Data.Db.UserMessage(ex) is { } msg) { Results.Add(new(rowNo, "error", null, name, msg)); }

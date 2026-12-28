@@ -104,6 +104,32 @@ public class Db(IConfiguration config)
         return t.AsTableValuedParameter("dbo.SpecialPayList");
     }
 
+    public static SqlMapper.ICustomQueryParameter RoutineSlotList(IEnumerable<RoutineSlot> rows)
+    {
+        var t = new DataTable();
+        t.Columns.Add("DayNo", typeof(byte));
+        t.Columns.Add("PeriodId", typeof(int));
+        t.Columns.Add("SubjectId", typeof(int));
+        t.Columns.Add("TeacherStaffId", typeof(string));
+        t.Columns.Add("Room", typeof(string));
+        foreach (var r in rows.DistinctBy(r => (r.DayNo, r.PeriodId)))
+            t.Rows.Add((byte)r.DayNo, r.PeriodId, (object?)r.SubjectId ?? DBNull.Value, (object?)r.TeacherStaffId ?? DBNull.Value, (object?)r.Room ?? DBNull.Value);
+        return t.AsTableValuedParameter("dbo.RoutineSlotList");
+    }
+
+    public static SqlMapper.ICustomQueryParameter NoticeExamList(IEnumerable<NoticeExamRow> rows)
+    {
+        var t = new DataTable();
+        t.Columns.Add("RowNo", typeof(int));
+        t.Columns.Add("ExamDate", typeof(DateTime));
+        t.Columns.Add("StartTime", typeof(TimeSpan));
+        t.Columns.Add("EndTime", typeof(TimeSpan));
+        t.Columns.Add("Subject", typeof(string));
+        int n = 0;
+        foreach (var r in rows) t.Rows.Add(++n, r.ExamDate, (object?)r.StartTime ?? DBNull.Value, (object?)r.EndTime ?? DBNull.Value, r.Subject);
+        return t.AsTableValuedParameter("dbo.NoticeExamList");
+    }
+
     public static SqlMapper.ICustomQueryParameter AdhocLineList(IEnumerable<(string StudentId, decimal Amount, string? Particulars)> rows)
     {
         var t = new DataTable();

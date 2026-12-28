@@ -1,0 +1,47 @@
+@model SmsWeb.Data.RoutineGrid
+@{
+  var now = DateTime.Now; var today = (int)now.DayOfWeek; var school = ViewData["School"] as School ?? new School();
+}
+<div class="print-only mb-3 text-center">
+  <h5 class="mb-0">@school.Name</h5>
+  <div class="fw-semi">@Model.Title</div>
+  @if (Model.Sub != null) { <div class="small">@Model.Sub</div> }
+</div>
+@if (!Model.Periods.Any())
+{
+  <div class="empty-state py-4"><i class="bi bi-clock"></i>No periods are set yet.</div>
+}
+else
+{
+<div class="table-responsive"><table class="table table-bordered rt-grid mb-0">
+  <thead><tr><th class="rt-time">Period</th>
+    @foreach (var d in Week.SchoolDays) { <th class="@(d == today ? "rt-today" : "")">@Week.Name(d)@if (d == today) { <span class="badge bs-primary ms-1 no-print">Today</span> }</th> }
+  </tr></thead>
+  <tbody>
+  @foreach (var p in Model.Periods)
+  {
+    if (p.IsBreak)
+    {
+      <tr class="rt-break"><td class="rt-time"><div class="fw-semi">@p.Label</div><div class="small text-muted">@p.Time</div></td><td colspan="@Week.SchoolDays.Length"><i class="bi bi-cup-hot me-1"></i>@p.Label</td></tr>
+      continue;
+    }
+    <tr><td class="rt-time"><div class="fw-semi">@p.Label</div><div class="small text-muted">@p.Time</div></td>
+    @foreach (var d in Week.SchoolDays)
+    {
+      var c = Model.At(d, p.PeriodId); var live = d == today && p.IsNow(now);
+      <td class="@(d == today ? "rt-today" : "") @(live ? "rt-now" : "")">
+        @if (c != null && (c.Subject != null || c.TeacherStaffId != null))
+        {
+          <div class="rt-s">@(c.Subject ?? "—")</div>
+          <div class="rt-t">@(Model.TeacherView ? $"{c.ClassName}-{c.Section}" : c.TeacherName ?? "")</div>
+          @if (!string.IsNullOrEmpty(c.Room)) { <div class="rt-r"><i class="bi bi-door-open me-1"></i>@c.Room</div> }
+          @if (live) { <span class="badge bs-success no-print">Now</span> }
+        }
+        else { <span class="text-muted small">@(Model.TeacherView ? "Free" : "—")</span> }
+      </td>
+    }
+    </tr>
+  }
+  </tbody>
+</table></div>
+}

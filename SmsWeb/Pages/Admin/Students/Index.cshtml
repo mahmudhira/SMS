@@ -10,14 +10,20 @@
   </div>
 </div>
 <form class="filter-bar" method="get">
+  @if (!string.IsNullOrEmpty(Model.Q)) { <input type="hidden" name="Q" value="@Model.Q"> }
   <div class="row g-2 align-items-end">
-    <div class="col-6 col-md-3 col-xl-2"><label class="form-label">Class</label><select class="form-select" name="ClassId" data-autosubmit><option value="">All Classes</option>@foreach (var c in Model.Classes) { <option value="@c.ClassId" selected="@(Model.ClassId == c.ClassId)">@c.Name</option> }</select></div>
-    <div class="col-6 col-md-3 col-xl-2"><label class="form-label">Section</label><select class="form-select" name="Section" data-autosubmit><option value="">All Sections</option>@foreach (var x in new[] { "A", "B" }) { <option selected="@(Model.Section == x)">@x</option> }</select></div>
-    <div class="col-6 col-md-3 col-xl-2"><label class="form-label">Category</label><select class="form-select" name="CategoryId" data-autosubmit><option value="">All Categories</option>@foreach (var c in Model.Categories) { <option value="@c.CategoryId" selected="@(Model.CategoryId == c.CategoryId)">@c.Name</option> }</select></div>
-    <div class="col-6 col-md-3 col-xl-2"><label class="form-label">Fee Status</label><select class="form-select" name="Fee" data-autosubmit><option value="">All</option>@foreach (var x in new[] { "Due", "Clear" }) { <option selected="@(Model.Fee == x)">@x</option> }</select></div>
-    <div class="col-6 col-md-3 col-xl-2"><label class="form-label">Student Status</label><select class="form-select" name="Status" data-autosubmit>@foreach (var (v, t) in new[] { ("Active", "Active"), ("Inactive", "Inactive"), ("All", "All") }) { <option value="@v" selected="@(Model.Status == v)">@t</option> }</select></div>
-    <div class="col-md-12 col-xl-2 text-xl-end"><a class="btn btn-light" href="/Admin/Students"><i class="bi bi-x-circle me-1"></i>Reset filters</a></div>
+    <div class="col-6 col-md-3 col-xl-2"><label class="form-label">Class</label><select class="form-select" name="ClassId"><option value="">All Classes</option>@foreach (var c in Model.Classes) { <option value="@c.ClassId" selected="@(Model.ClassId == c.ClassId)">@c.Name</option> }</select></div>
+    <div class="col-6 col-md-3 col-xl-2"><label class="form-label">Section</label><select class="form-select" name="Section"><option value="">All Sections</option>@foreach (var x in Model.SectionNames) { <option selected="@(Model.Section == x)">@x</option> }</select></div>
+    @if (Model.MultiShift)
+    {
+      <div class="col-6 col-md-3 col-xl-2"><label class="form-label">Shift</label><select class="form-select" name="ShiftId"><option value="">All Shifts</option>@foreach (var x in Model.Shifts) { <option value="@x.ShiftId" selected="@(Model.ShiftId == x.ShiftId)">@x.Name</option> }</select></div>
+    }
+    <div class="col-6 col-md-3 col-xl-2"><label class="form-label">Category</label><select class="form-select" name="CategoryId"><option value="">All Categories</option>@foreach (var c in Model.Categories) { <option value="@c.CategoryId" selected="@(Model.CategoryId == c.CategoryId)">@c.Name</option> }</select></div>
+    <div class="col-6 col-md-3 col-xl-2"><label class="form-label">Fee Status</label><select class="form-select" name="Fee"><option value="">All</option>@foreach (var x in new[] { "Due", "Clear" }) { <option selected="@(Model.Fee == x)">@x</option> }</select></div>
+    <div class="col-6 col-md-3 col-xl-2"><label class="form-label">Student Status</label><select class="form-select" name="Status">@foreach (var (v, t) in new[] { ("Active", "Active"), ("Inactive", "Inactive"), ("All", "All") }) { <option value="@v" selected="@(Model.Status == v)">@t</option> }</select></div>
+    <div class="col-12 col-md-6 col-xl-4 d-flex gap-2"><button class="btn btn-primary" name="Go" value="1"><i class="bi bi-search me-1"></i>Search</button><a class="btn btn-light" href="/Admin/Students"><i class="bi bi-x-circle me-1"></i>Reset filters</a></div>
   </div>
+  @if (!string.IsNullOrEmpty(Model.Q)) { <div class="mt-2 small">Showing students matching <span class="chip">@Model.Q</span> <a href="@Url.Page("Index", new { Model.ClassId, Model.Section, Model.ShiftId, Model.CategoryId, Model.Fee, Model.Status, Go = 1 })" class="ms-1">clear</a></div> }
 </form>
 <div class="card"><div class="table-responsive">
   <table class="table table-hover js-dt" id="tbl" style="width:100%" data-order="[[0,&quot;asc&quot;]]">
@@ -25,10 +31,10 @@
     <tbody>
     @foreach (var s in Model.Rows)
     {
-      <tr>
+      <tr data-id="@s.StudentId">
         <td><span class="mono fw-semi">@s.StudentId</span></td>
-        <td data-order="@s.Name">@Ui.Person(s.Name, string.IsNullOrEmpty(s.FatherName) ? (s.MotherName ?? "") : "Father: " + s.FatherName, s.PhotoPath)</td>
-        <td data-order="@(s.SortOrder * 10 + (s.Section == "B" ? 1 : 0))">@s.ClassName – @s.Section</td>
+        <td data-order="@s.Name" data-search="@s.StudentId @s.Name @s.FatherName @s.MotherName @s.Phone">@Ui.Person(s.Name, string.IsNullOrEmpty(s.FatherName) ? (s.MotherName ?? "") : "Father: " + s.FatherName, s.PhotoPath)</td>
+        <td data-order="@(s.SortOrder * 100 + Model.SectionOrder(s.Section))">@s.ClassName – @s.Section@if (Model.MultiShift) { <div class="small text-muted">@s.ShiftName</div> }</td>
         <td>@s.Roll</td>
         <td>@Ui.Badge(s.Category, s.Category == "General" ? "secondary" : "info")</td>
         <td class="mono">@s.Phone</td>
@@ -44,3 +50,19 @@
     </tbody>
   </table>
 </div></div>
+@section Scripts {
+<script>
+// clean columns for Excel / PDF: name, father and mother in their own columns
+// (only the rows left by the table's search box, in the table's order)
+const MULTI = @Json.Serialize(Model.MultiShift);
+App.exportSources['#tbl'] = () => {
+  const byId = Object.fromEntries(ROWS.map(r => [r.id, r]));
+  const ids = $('#tbl').DataTable().rows({ search: 'applied', order: 'applied' }).nodes().toArray().map(tr => String(tr.dataset.id));
+  const head = ['Student ID', 'Name', 'Father', 'Mother', 'Class', 'Section', 'Shift', 'Roll', 'Category', 'Phone', 'Due', 'Status'];
+  const cut = a => MULTI ? a : a.filter((_, i) => i !== 6);
+  return { head: cut(head), amt: [cut(head).indexOf('Due')],
+    rows: ids.map(id => byId[id]).filter(Boolean).map(r => cut([r.id, r.name, r.father, r.mother, r.cls, r.sec, r.shift, r.roll, r.cat, r.phone, r.due, r.status])) };
+};
+const ROWS = @Json.Serialize(Model.Rows.Select(r => new { id = r.StudentId, name = r.Name, father = r.FatherName ?? "", mother = r.MotherName ?? "", cls = r.ClassName, sec = r.Section, shift = r.ShiftName ?? "", roll = r.Roll, cat = r.Category, phone = r.Phone ?? "", due = r.Due, status = r.Status == "Inactive" ? "Inactive" : r.Due > 0 ? "Due" : "Clear" }));
+</script>
+}

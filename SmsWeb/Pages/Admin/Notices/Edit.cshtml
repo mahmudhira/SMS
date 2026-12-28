@@ -1,0 +1,124 @@
+@page
+@model SmsWeb.Pages.Admin.Notices.EditModel
+@{
+  var n = Model.N; var isNew = Model.Id == null;
+  ViewData["Title"] = isNew ? "New Notice" : "Edit Notice"; ViewData["Crumb"] = "Notice Board";
+  var picked = n.ClassIds;
+}
+<div class="page-head">
+  <div><h2>@(isNew ? "New notice" : "Edit notice")</h2><p>Students see notices for <b>Everyone</b> or <b>Students</b> in their portal; staff see <b>Everyone</b> or <b>Staff</b> notices.</p></div>
+  <a class="btn btn-light" href="/Admin/Notices"><i class="bi bi-arrow-left me-1"></i>Back</a>
+</div>
+<form method="post" enctype="multipart/form-data" id="ntForm">
+<div class="row g-3">
+  <div class="col-xl-8">
+    <div class="card mb-3"><div class="card-body"><div class="row g-3">
+      <div class="col-12"><label class="form-label" for="nTitle">Title <span class="text-danger">*</span></label>
+        <input class="form-control" name="n.Title" id="nTitle" maxlength="150" required value="@n.Title" placeholder="e.g. Annual Examination 2026 – Routine"></div>
+      <div class="col-md-6"><label class="form-label" for="nCat">Category</label>
+        <select class="form-select" name="n.Category" id="nCat">@foreach (var c in Notice.Categories) { <option selected="@(c == n.Category)">@c</option> }</select></div>
+      <div class="col-md-6"><label class="form-label" for="nAud">Show to</label>
+        <select class="form-select" name="n.Audience" id="nAud">
+          <option value="All" selected="@(n.Audience == "All")">Everyone (students &amp; staff)</option>
+          <option value="Students" selected="@(n.Audience == "Students")">Students only</option>
+          <option value="Staff" selected="@(n.Audience == "Staff")">Staff only</option></select></div>
+      <div class="col-12" id="clsBox"><label class="form-label mb-1">Classes</label>
+        <div class="form-text mt-0 mb-2">Leave all unticked to show the notice to every class.</div>
+        <div class="d-flex flex-wrap gap-2">
+          @foreach (var c in Model.Classes) { <label class="form-check form-check-inline me-1"><input type="checkbox" class="form-check-input cls-cb" name="classes" value="@c.ClassId" checked="@picked.Contains(c.ClassId)"> @c.Name</label> }
+        </div></div>
+      <div class="col-12"><label class="form-label" for="nBody">Notice text</label>
+        <textarea class="form-control" name="n.Body" id="nBody" rows="7" placeholder="Write the notice…">@n.Body</textarea></div>
+    </div></div></div>
+
+    <div class="card" id="exCard">
+      <div class="card-header d-flex flex-wrap gap-2 align-items-center"><h5 class="mb-0 me-auto"><i class="bi bi-calendar2-week me-1"></i>Exam schedule <span class="small text-muted fw-normal">(optional)</span></h5>
+        <div class="input-group input-group-sm" style="width:auto">
+          <select class="form-select form-select-sm" id="fillCls" aria-label="Class to take subjects from">@foreach (var c in Model.Classes.Where(c => Model.SubjectsByClass.ContainsKey(c.ClassId))) { <option value="@c.ClassId">@c.Name</option> }</select>
+          <button type="button" class="btn btn-outline-secondary" id="btnFill"><i class="bi bi-magic me-1"></i>Fill subjects</button></div>
+        <button type="button" class="btn btn-outline-primary btn-sm" id="btnRow"><i class="bi bi-plus-lg me-1"></i>Add row</button>
+      </div>
+      <div class="table-responsive"><table class="table table-sm align-middle mb-0" id="exTbl">
+        <thead><tr><th style="width:40px">#</th><th style="width:170px">Date</th><th style="width:120px">Start</th><th style="width:120px">End</th><th>Subject</th><th style="width:44px"></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <div class="card-body py-2 small text-muted border-top"><i class="bi bi-info-circle me-1"></i><b>Fill subjects</b> adds every subject of the chosen class, one per school day (@Week.WeekendText skipped) from the first date. Rows without a subject are ignored.</div>
+    </div>
+  </div>
+
+  <div class="col-xl-4">
+    <div class="card mb-3"><div class="card-body"><div class="row g-3">
+      <div class="col-6 col-xl-12"><label class="form-label" for="nPub">Publish on</label><input type="date" class="form-control" name="n.PublishDate" id="nPub" required value="@n.PublishDate.ToString("yyyy-MM-dd")"></div>
+      <div class="col-6 col-xl-12"><label class="form-label" for="nExp">Show until <span class="small text-muted">(optional)</span></label><input type="date" class="form-control" name="n.ExpiryDate" id="nExp" value="@n.ExpiryDate?.ToString("yyyy-MM-dd")">
+        <div class="form-text">After this date the notice is hidden from the portals.</div></div>
+      <div class="col-12"><label class="form-check"><input type="checkbox" class="form-check-input" name="n.IsPinned" value="true" checked="@n.IsPinned"> <i class="bi bi-pin-angle me-1"></i>Pin to the top</label></div>
+    </div></div></div>
+    <div class="card mb-3"><div class="card-header"><h5><i class="bi bi-paperclip me-1"></i>Attachment</h5></div><div class="card-body">
+      @if (n.AttachmentPath != null)
+      {
+        <div class="d-flex align-items-center gap-2 mb-2 small"><i class="bi bi-file-earmark"></i><a href="@n.AttachmentPath" target="_blank" class="text-truncate">@(n.AttachmentName ?? "Attachment")</a></div>
+        <label class="form-check small mb-2"><input type="checkbox" class="form-check-input" name="removeFile" value="true"> Remove this file</label>
+      }
+      <input type="file" class="form-control" name="file" id="nFile" accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx" aria-label="Attachment">
+      <div class="form-text">PDF, image, Word or Excel · up to 5 MB. @(n.AttachmentPath != null ? "A new file replaces the current one." : "e.g. a scanned exam routine.")</div>
+    </div></div>
+    <div class="d-grid gap-2"><button class="btn btn-primary btn-lg"><i class="bi bi-megaphone me-1"></i>@(isNew ? "Publish notice" : "Save changes")</button>
+      <a class="btn btn-light" href="/Admin/Notices">Cancel</a></div>
+  </div>
+</div>
+</form>
+
+@section Scripts {
+<script>
+$(function () {
+  const subjects = @Json.Serialize(Model.SubjectsByClass.ToDictionary(k => k.Key.ToString(), v => v.Value)),
+        rows = @Json.Serialize(Model.Rows.Select(r => new { d = r.ExamDate.ToString("yyyy-MM-dd"), s = r.StartTime?.ToString(@"hh\:mm"), e = r.EndTime?.ToString(@"hh\:mm"), sub = r.Subject }));
+  const $tb = $('#exTbl tbody'), schoolDays = @Json.Serialize(Week.SchoolDays);
+  const renum = () => { $tb.find('tr').each((i, tr) => $(tr).find('.n').text(i + 1)); if (!$tb.find('tr').length) $tb.append('<tr class="ex-empty"><td colspan="6" class="text-center text-muted py-3">No exam rows. Use <b>Add row</b> or <b>Fill subjects</b>.</td></tr>'); };
+  const add = r => {
+    $tb.find('.ex-empty').remove();
+    $tb.append(`<tr><td class="n"></td>
+      <td><input type="date" class="form-control form-control-sm" name="exDate" value="${r.d || ''}" aria-label="Exam date"></td>
+      <td><input type="time" class="form-control form-control-sm" name="exStart" value="${r.s || ''}" aria-label="Start time"></td>
+      <td><input type="time" class="form-control form-control-sm" name="exEnd" value="${r.e || ''}" aria-label="End time"></td>
+      <td><input class="form-control form-control-sm" name="exSubject" maxlength="100" value="${App.esc(r.sub || '')}" placeholder="Subject" aria-label="Subject"></td>
+      <td><button type="button" class="btn btn-light btn-xs ex-del" aria-label="Remove row"><i class="bi bi-x-lg text-danger"></i></button></td></tr>`);
+    renum();
+  };
+  rows.forEach(add); renum();
+  const lastRow = () => { const $l = $tb.find('tr:not(.ex-empty)').last(); return $l.length ? { d: $l.find('[name=exDate]').val(), s: $l.find('[name=exStart]').val(), e: $l.find('[name=exEnd]').val() } : null; };
+  const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const nextDay = s => { const d = s ? new Date(s + 'T00:00') : new Date(); if (s) d.setDate(d.getDate() + 1); for (let i = 0; i < 7 && !schoolDays.includes(d.getDay()); i++) d.setDate(d.getDate() + 1); return iso(d); };
+  $('#btnRow').on('click', () => { const l = lastRow(); add({ d: l ? nextDay(l.d) : '', s: l?.s || '10:00', e: l?.e || '13:00' }); $tb.find('[name=exSubject]').last().trigger('focus'); });
+  $tb.on('click', '.ex-del', function () { $(this).closest('tr').remove(); renum(); });
+  $('#btnFill').on('click', () => {
+    const list = subjects[$('#fillCls').val()] || [];
+    if (!list.length) return App.toast('This class has no subjects', 'error');
+    Swal.fire({ title: 'Fill exam schedule', confirmButtonText: 'Fill', showCancelButton: true, confirmButtonColor: '#1E3A8A',
+      html: `<div class="text-start small"><p>${list.length} subjects of <b>${App.esc($('#fillCls option:selected').text())}</b> will be added.</p>
+        <div class="row g-2"><div class="col-12"><label class="form-label">First exam date</label><input type="date" class="form-control" id="fFirst" value="${nextDay(lastRow()?.d || '')}"></div>
+        <div class="col-6"><label class="form-label">Start</label><input type="time" class="form-control" id="fS" value="10:00"></div>
+        <div class="col-6"><label class="form-label">End</label><input type="time" class="form-control" id="fE" value="13:00"></div></div>
+        <label class="form-check mt-2"><input type="checkbox" class="form-check-input" id="fRep"> Replace the existing rows</label></div>`,
+      preConfirm: () => { const f = $('#fFirst').val(); if (!f) return Swal.showValidationMessage('Choose the first date'); return { f, s: $('#fS').val(), e: $('#fE').val(), rep: $('#fRep').prop('checked') }; }
+    }).then(r => {
+      if (!r.isConfirmed) return;
+      if (r.value.rep) $tb.empty();
+      let d = nextDay(r.value.f); const first = new Date(r.value.f + 'T00:00'); if (schoolDays.includes(first.getDay())) d = r.value.f;
+      list.forEach((s, i) => { add({ d, s: r.value.s, e: r.value.e, sub: s }); d = nextDay(d); });
+      if (!$('#nTitle').val()) $('#nTitle').val(`Exam Routine – ${$('#fillCls option:selected').text()}`);
+      if ($('#nCat').val() === 'General') $('#nCat').val('Exam Routine');
+      const cb = $(`.cls-cb[value="${$('#fillCls').val()}"]`); if (!$('.cls-cb:checked').length) cb.prop('checked', true);
+      App.toast(`${list.length} rows added`);
+    });
+  });
+  const aud = () => $('#clsBox').toggle($('#nAud').val() !== 'Staff');
+  $('#nAud').on('change', aud); aud();
+  $('#ntForm').on('submit', function (e) {
+    const p = $('#nPub').val(), x = $('#nExp').val();
+    if (x && p && x < p) { e.preventDefault(); App.toast('Show-until date cannot be before the publish date', 'error'); return; }
+    const f = $('#nFile')[0].files[0]; if (f && f.size > 5 * 1024 * 1024) { e.preventDefault(); App.toast('Attachment must be 5 MB or smaller', 'error'); }
+  });
+});
+</script>
+}

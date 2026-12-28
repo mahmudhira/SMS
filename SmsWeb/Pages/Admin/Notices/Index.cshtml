@@ -1,0 +1,70 @@
+@page
+@model SmsWeb.Pages.Admin.Notices.IndexModel
+@{
+  ViewData["Title"] = "Notice Board"; ViewData["Crumb"] = "Main";
+  var rows = Model.Rows;
+  string State(Notice n) => n.IsLive ? "Live" : n.PublishDate > DateTime.Today ? "Scheduled" : "Expired";
+  var list = rows.Where(n => (Model.Cat == null || n.Category == Model.Cat) && (Model.Show == null || State(n) == Model.Show)).ToList();
+}
+<div class="page-head">
+  <div><h2>Notice Board</h2><p>@(Model.CanManage ? "Exam routines, holidays, events and other notices for students and staff." : "Notices from the office.")</p></div>
+  @if (Model.CanManage) { <a class="btn btn-primary" href="/Admin/Notices/Edit"><i class="bi bi-plus-lg me-1"></i>New notice</a> }
+</div>
+
+@if (!Model.CanManage)
+{
+  <div class="row g-3">
+    @foreach (var n in rows)
+    {
+      <div class="col-md-6 col-xl-4"><a class="card h-100 term-tile text-decoration-none" href="/Admin/Notices/View?id=@n.NoticeId"><div class="card-body">
+        <div class="d-flex gap-2 align-items-start mb-2"><div class="kpi-icon ic-@Notice.Tone(n.Category)"><i class="bi @Notice.Icon(n.Category)"></i></div>
+          <div class="min-w-0"><div class="fw-semi text-body">@if (n.IsPinned) { <i class="bi bi-pin-angle-fill text-warning me-1"></i> }@n.Title</div><div class="small text-muted">@Fmt.Date(n.PublishDate) · @n.Category</div></div>
+          @if (n.IsNew) { <span class="badge bs-danger ms-auto">New</span> }</div>
+        <div class="small text-body-secondary">@n.Excerpt()</div>
+        @if (n.AttachmentPath != null || n.ExamRows > 0) { <div class="small text-muted mt-2">@if (n.ExamRows > 0) { <span class="me-2"><i class="bi bi-calendar2-week me-1"></i>@(n.ExamRows + " exams")</span> }@if (n.AttachmentPath != null) { <span><i class="bi bi-paperclip"></i> attachment</span> }</div> }
+      </div></a></div>
+    }
+    @if (!rows.Any()) { <div class="col-12"><div class="card"><div class="card-body empty-state"><i class="bi bi-megaphone"></i>No notice right now.</div></div></div> }
+  </div>
+  return;
+}
+
+<div class="row g-3 mb-3">
+  @Ui.Kpi("bi-megaphone", "blue", "Live notices", rows.Count(n => n.IsLive).ToString(), $"{rows.Count(n => n.IsLive && n.Audience != "Staff")} for students")
+  @Ui.Kpi("bi-calendar2-week", "violet", "Exam routines", rows.Count(n => n.Category == "Exam Routine" && n.IsLive).ToString(), "live")
+  @Ui.Kpi("bi-hourglass-split", "amber", "Scheduled", rows.Count(n => State(n) == "Scheduled").ToString(), "publish later")
+  @Ui.Kpi("bi-archive", "teal", "Expired", rows.Count(n => State(n) == "Expired").ToString(), "no longer shown")
+</div>
+<div class="card">
+  <div class="card-header d-flex flex-wrap gap-2 align-items-center">
+    <h5 class="mb-0 me-auto">All notices</h5>
+    <form method="get" class="d-flex gap-2">
+      <select class="form-select form-select-sm" name="cat" data-autosubmit aria-label="Category"><option value="">All categories</option>@foreach (var c in Notice.Categories) { <option selected="@(c == Model.Cat)">@c</option> }</select>
+      <select class="form-select form-select-sm" name="show" data-autosubmit aria-label="Status"><option value="">Any status</option>@foreach (var c in new[] { "Live", "Scheduled", "Expired" }) { <option selected="@(c == Model.Show)">@c</option> }</select>
+    </form>
+  </div>
+  <div class="table-responsive"><table class="table align-middle mb-0 js-dt">
+    <thead><tr><th>Notice</th><th>For</th><th>Published</th><th>Shown until</th><th>Status</th><th class="no-sort no-export"></th></tr></thead>
+    <tbody>
+    @foreach (var n in list)
+    {
+      var stt = State(n);
+      <tr class="@(stt == "Expired" ? "row-inactive" : "")">
+        <td><div class="d-flex gap-2 align-items-start"><div class="kpi-icon ic-@Notice.Tone(n.Category)" style="width:34px;height:34px;font-size:1rem"><i class="bi @Notice.Icon(n.Category)"></i></div>
+          <div><a class="fw-semi" href="/Admin/Notices/View?id=@n.NoticeId">@if (n.IsPinned) { <i class="bi bi-pin-angle-fill text-warning me-1" title="Pinned"></i> }@n.Title</a>
+            <div class="small text-muted">@n.Category@(n.ExamRows > 0 ? $" · {n.ExamRows} exams" : "")@(n.AttachmentPath != null ? " · attachment" : "")</div></div></div></td>
+        <td class="small">@(n.Audience == "All" ? "Everyone" : n.Audience)<div class="text-muted">@(n.Audience == "Staff" ? "" : n.ClassNames ?? "All classes")</div></td>
+        <td data-order="@n.PublishDate.ToString("yyyyMMdd")">@Fmt.Date(n.PublishDate)</td>
+        <td data-order="@(n.ExpiryDate?.ToString("yyyyMMdd") ?? "99999999")">@(n.ExpiryDate != null ? Fmt.Date(n.ExpiryDate) : "—")</td>
+        <td>@Ui.Badge(stt, stt == "Live" ? "success" : stt == "Scheduled" ? "warning" : "secondary")</td>
+        <td class="text-end text-nowrap">
+          <a class="btn btn-light btn-xs" href="/Admin/Notices/View?id=@n.NoticeId" title="View"><i class="bi bi-eye"></i></a>
+          <a class="btn btn-light btn-xs" href="/Admin/Notices/Edit?id=@n.NoticeId" title="Edit"><i class="bi bi-pencil"></i></a>
+          <form method="post" asp-page-handler="Pin" class="d-inline"><input type="hidden" name="id" value="@n.NoticeId"><button class="btn btn-light btn-xs" title="@(n.IsPinned ? "Unpin" : "Pin to top")"><i class="bi @(n.IsPinned ? "bi-pin-angle-fill text-warning" : "bi-pin-angle")"></i></button></form>
+          <form method="post" asp-page-handler="Delete" class="d-inline" data-confirm="Delete the notice “@n.Title”?"><input type="hidden" name="id" value="@n.NoticeId"><button class="btn btn-light btn-xs" title="Delete"><i class="bi bi-trash text-danger"></i></button></form>
+        </td>
+      </tr>
+    }
+    </tbody>
+  </table></div>
+</div>

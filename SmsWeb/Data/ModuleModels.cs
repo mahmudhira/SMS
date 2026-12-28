@@ -167,6 +167,8 @@ public class AttOverviewRow
     public int ClassId { get; set; }
     public string ClassName { get; set; } = "";
     public string Section { get; set; } = "";
+    public int ShiftId { get; set; } = 1;
+    public string? ShiftName { get; set; }
     public int Students { get; set; }
     public int Marked { get; set; }
     public int Present { get; set; }
@@ -411,3 +413,178 @@ public class SpecialPayment
 }
 
 public class SpecialPayResult { public int Paid { get; set; } public decimal Total { get; set; } public string? FirstVoucher { get; set; } public string? LastVoucher { get; set; } public int? FirstId { get; set; } }
+
+/* ---------- class teachers ---------- */
+public class ClassTeacherRow
+{
+    public int ClassId { get; set; }
+    public string ClassName { get; set; } = "";
+    public string Section { get; set; } = "";
+    public string? StaffId { get; set; }
+    public string? TeacherName { get; set; }
+    public int Students { get; set; }
+    public int ShiftId { get; set; } = 1;
+    public string? ShiftName { get; set; }
+    public string Label => Week.Group(ClassName, Section, ShiftName);
+}
+
+public class TeacherClass
+{
+    public int ClassId { get; set; }
+    public string ClassName { get; set; } = "";
+    public string Section { get; set; } = "";
+    public int ShiftId { get; set; } = 1;
+    public string? ShiftName { get; set; }
+    public string Label => Week.Group(ClassName, Section, ShiftName);
+}
+
+/* ---------- class routine ---------- */
+public class RoutinePeriod
+{
+    public int PeriodId { get; set; }
+    public int ShiftId { get; set; } = 1;
+    public string Label { get; set; } = "";
+    public TimeSpan StartTime { get; set; }
+    public TimeSpan EndTime { get; set; }
+    public bool IsBreak { get; set; }
+    public int Used { get; set; }
+    public string Time => $"{DateTime.Today.Add(StartTime):h:mm} – {DateTime.Today.Add(EndTime):h:mm tt}";
+    public bool IsNow(DateTime now) => now.TimeOfDay >= StartTime && now.TimeOfDay < EndTime;
+}
+
+public class RoutineSlot
+{
+    public int DayNo { get; set; }
+    public int PeriodId { get; set; }
+    public int? SubjectId { get; set; }
+    public string? Subject { get; set; }
+    public string? TeacherStaffId { get; set; }
+    public string? TeacherName { get; set; }
+    public string? Room { get; set; }
+    /* teacher view */
+    public int ClassId { get; set; }
+    public string? ClassName { get; set; }
+    public string? Section { get; set; }
+    public int ShiftId { get; set; }
+    public string? ShiftName { get; set; }
+    public TimeSpan StartTime { get; set; }
+    public TimeSpan EndTime { get; set; }
+    public string Group => Week.Group(ClassName ?? "", Section ?? "", ShiftName);
+}
+
+public class RoutineOverview
+{
+    public int ClassId { get; set; }
+    public string ClassName { get; set; } = "";
+    public string Section { get; set; } = "";
+    public int Filled { get; set; }
+    public int NoTeacher { get; set; }
+}
+
+/// <summary>School week and shifts. Set from the school settings at the start of every request (one school per app).</summary>
+public static class Week
+{
+    /// <summary>Day numbers follow DayOfWeek (0 = Sunday); the week is shown from Saturday.</summary>
+    public static readonly int[] All = [6, 0, 1, 2, 3, 4, 5];
+    /// <summary>School days in week order (Saturday first). The other days are weekends.</summary>
+    public static int[] SchoolDays { get; private set; } = [0, 1, 2, 3, 4];
+    public static bool MultiShift { get; set; }
+
+    public static void SetDays(string? csv)
+    {
+        var set = (csv ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(x => int.TryParse(x, out var d) ? d : -1).Where(d => d is >= 0 and <= 6).ToHashSet();
+        SchoolDays = set.Count == 0 ? [0, 1, 2, 3, 4] : All.Where(set.Contains).ToArray();
+    }
+
+    public static bool IsSchoolDay(DateTime d) => SchoolDays.Contains((int)d.DayOfWeek);
+    public static string Name(int d) => ((DayOfWeek)d).ToString();
+    public static string Short(int d) => Name(d)[..3];
+    public static IEnumerable<int> Weekends => All.Where(d => !SchoolDays.Contains(d));
+    /// <summary>"Friday and Saturday" style list of the weekend days, or "none".</summary>
+    public static string WeekendText
+    {
+        get
+        {
+            var w = Weekends.Select(d => Name(d) + "s").ToList();
+            return w.Count == 0 ? "No weekly holiday" : w.Count == 1 ? w[0] : string.Join(", ", w.Take(w.Count - 1)) + " and " + w[^1];
+        }
+    }
+    /// <summary>"Sat – Thu" or a list when the days are not in a row.</summary>
+    public static string Range
+    {
+        get
+        {
+            var idx = SchoolDays.Select(d => Array.IndexOf(All, d)).ToArray();
+            var inRow = idx.Zip(idx.Skip(1), (a, b) => b - a).All(x => x == 1);
+            return SchoolDays.Length == 0 ? "" : inRow && SchoolDays.Length > 2 ? $"{Short(SchoolDays[0])} – {Short(SchoolDays[^1])}" : string.Join(", ", SchoolDays.Select(Short));
+        }
+    }
+    /// <summary>Class-section label, with the shift when the school runs more than one.</summary>
+    public static string Group(string cls, string sec, string? shift)
+    {
+        var g = sec.Length > 1 ? $"{cls} · {sec}" : $"{cls}-{sec}";      // long names (Dolon Chapa) read better with a dot
+        return MultiShift && !string.IsNullOrEmpty(shift) ? $"{g} ({shift})" : g;
+    }
+}
+
+/* ---------- notice board ---------- */
+public class Notice
+{
+    public int NoticeId { get; set; }
+    public string Title { get; set; } = "";
+    public string? Body { get; set; }
+    public string Category { get; set; } = "General";
+    public string Audience { get; set; } = "All";
+    public DateTime PublishDate { get; set; } = DateTime.Today;
+    public DateTime? ExpiryDate { get; set; }
+    public bool IsPinned { get; set; }
+    public string? AttachmentPath { get; set; }
+    public string? AttachmentName { get; set; }
+    public string CreatedBy { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public DateTime? UpdatedAt { get; set; }
+    public string? ClassCsv { get; set; }
+    public string? ClassNames { get; set; }
+    public int ExamRows { get; set; }
+    public bool IsLive { get; set; }
+    public int[] ClassIds => string.IsNullOrEmpty(ClassCsv) ? [] : ClassCsv.Split(',').Select(int.Parse).ToArray();
+    public bool IsNew => (DateTime.Today - PublishDate).TotalDays <= 3;
+    public string? Excerpt(int n = 140) => Body is null ? null : (Body.Length > n ? Body[..n].TrimEnd() + "…" : Body);
+
+    public static readonly string[] Categories = ["General", "Exam Routine", "Exam", "Holiday", "Event", "Fees", "Admission"];
+    public static string Tone(string c) => c switch
+    {
+        "Exam Routine" or "Exam" => "violet", "Holiday" => "amber", "Event" => "teal", "Fees" => "red", "Admission" => "green", _ => "blue"
+    };
+    public static string BadgeTone(string c) => Tone(c) switch { "amber" => "warning", "red" => "danger", "green" => "success", "blue" => "primary", var t => t };
+    public static string Icon(string c) => c switch
+    {
+        "Exam Routine" => "bi-calendar2-week", "Exam" => "bi-journal-text", "Holiday" => "bi-calendar-event", "Event" => "bi-stars",
+        "Fees" => "bi-cash-coin", "Admission" => "bi-person-plus", _ => "bi-megaphone"
+    };
+}
+
+public class NoticeExamRow
+{
+    public int RowNo { get; set; }
+    public DateTime ExamDate { get; set; }
+    public TimeSpan? StartTime { get; set; }
+    public TimeSpan? EndTime { get; set; }
+    public string Subject { get; set; } = "";
+    public string Time => StartTime is { } s ? DateTime.Today.Add(s).ToString("h:mm tt") + (EndTime is { } e ? " – " + DateTime.Today.Add(e).ToString("h:mm tt") : "") : "";
+}
+
+/// <summary>Read-only weekly routine (student portal, teacher portal, print).</summary>
+public class RoutineGrid
+{
+    public List<RoutinePeriod> Periods { get; set; } = [];
+    public List<RoutineSlot> Slots { get; set; } = [];
+    /// <summary>Teacher view: cells show the class instead of the teacher.</summary>
+    public bool TeacherView { get; set; }
+    public string? Title { get; set; }
+    public string? Sub { get; set; }
+    /// <summary>Optional heading shown above the grid on screen (e.g. the shift).</summary>
+    public string? Heading { get; set; }
+    public RoutineSlot? At(int day, int period) => Slots.FirstOrDefault(s => s.DayNo == day && s.PeriodId == period);
+}

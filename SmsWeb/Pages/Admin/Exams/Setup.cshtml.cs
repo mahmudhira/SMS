@@ -20,6 +20,7 @@ public class SetupModel(Db db) : AppPage(db)
     public Term? FTerm => Terms.FirstOrDefault(t => t.TermId == TermId);
     public List<ClassItem> FClasses => FTerm == null ? [] : Classes.Where(c => FTerm.HeldFor(c.ClassId)).ToList();
     public List<FullMarkRow> FullRows { get; set; } = [];
+    public List<ClassTeacherRow> ClassTeachers { get; set; } = [];
 
     public static readonly string[] Suggest = ["Bangla", "English", "Mathematics", "Science", "Social Science", "ICT", "Religion", "Drawing",
         "General Knowledge", "Physical Education", "Arabic", "Higher Mathematics", "Physics", "Chemistry", "Biology", "Agriculture", "Home Science"];
@@ -38,6 +39,7 @@ public class SetupModel(Db db) : AppPage(db)
         All = await Db.List<SubjectRow>("dbo.usp_Subject_List");
         Teachers = (await Db.List<StaffRow>("dbo.usp_Staff_List", new { Designation = "Teacher" })).Where(t => t.Status == "Active").ToList();
         Terms = await Db.List<Term>("dbo.usp_Term_List", new { Year = School.CurrentYear });
+        ClassTeachers = await Db.List<ClassTeacherRow>("dbo.usp_ClassTeacher_List");
         if (FTerm == null) TermId = (Terms.FirstOrDefault(t => t.IsOpen) ?? Terms.FirstOrDefault())?.TermId ?? 0;
         if (!FClasses.Any(c => c.ClassId == FClassId)) FClassId = FClasses.FirstOrDefault()?.ClassId ?? 0;
         if (TermId > 0 && FClassId > 0) FullRows = await Db.List<FullMarkRow>("dbo.usp_FullMark_List", new { TermId, ClassId = FClassId });
@@ -95,6 +97,27 @@ public class SetupModel(Db db) : AppPage(db)
             await Db.Exec("dbo.usp_Subject_CopyToClass", new { FromClassId = ClassId, ToClassId = c, WithTeachers = withTeachers });
         Flash($"Copied to {list.Count} class{(list.Count > 1 ? "es" : "")}");
         return Home("sub");
+    }
+
+    /* ---------- teacher-wise ---------- */
+    /// <summary>Set / clear the class teacher of one class-section (AJAX).</summary>
+    public async Task<IActionResult> OnPostClassTeacherAsync(int cls, string section, int shiftId, string? staffId)
+    {
+        try
+        {
+            await Db.Exec("dbo.usp_ClassTeacher_Set", new { ClassId = cls, Section = section, ShiftId = shiftId, StaffId = string.IsNullOrEmpty(staffId) ? null : staffId });
+            return new JsonResult(new { ok = true });
+        }
+        catch (Exception ex) when (Data.Db.UserMessage(ex) is { } msg) { return new JsonResult(new { ok = false, msg }); }
+    }
+
+    /// <summary>Tag the ticked subjects of any class to one teacher; their other subjects are untagged.</summary>
+    public async Task<IActionResult> OnPostTagSubjectsAsync(string staffId, int[] subjectIds)
+    {
+        var name = (await Db.List<StaffRow>("dbo.usp_Staff_List")).FirstOrDefault(t => t.StaffId == staffId)?.Name ?? staffId;
+        await Try(() => Db.Exec("dbo.usp_Subject_TagTeacher", new { StaffId = staffId, SubjectIds = Data.Db.IdList(subjectIds) }),
+            $"{name}: {subjectIds.Distinct().Count()} subject(s) tagged");
+        return Home("teach");
     }
 
     /* ---------- exam terms ---------- */

@@ -1,7 +1,7 @@
 @page
 @model SmsWeb.Pages.Admin.Exams.MarksModel
 @{
-    ViewData["Title"] = "Marks Entry"; ViewData["Crumb"] = "Exam & Result"; var h = Model.Head;
+    ViewData["Title"] = "Marks Entry"; ViewData["Crumb"] = "Class & Exam"; var h = Model.Head;
     var entered = Model.Rows.Count(r => r.HasMark); var nums = Model.Rows.Where(r => r.Marks.HasValue).Select(r => r.Marks!.Value).ToList();
 }
 <div class="page-head">
@@ -26,7 +26,7 @@
   <div class="col-sm-6 col-lg-5"><label class="form-label">Class · Subject</label><select class="form-select" name="subjectId" data-autosubmit>
     @foreach (var g in Model.Subjects.GroupBy(s => s.ClassName)) { <optgroup label="@g.Key">@foreach (var s in g) { <option value="@s.SubjectId" selected="@(s.SubjectId == Model.SubjectId)">@g.Key · @s.Name@(s.TeacherName != null ? " — " + s.TeacherName : "")</option> }</optgroup> }
   </select></div>
-  <div class="col-sm-6 col-lg-2"><label class="form-label">Section</label><select class="form-select" name="section" data-autosubmit><option value="">All</option><option selected="@(Model.Section == "A")">A</option><option selected="@(Model.Section == "B")">B</option></select></div>
+  <div class="col-sm-6 col-lg-2"><label class="form-label">Section</label><select class="form-select" name="section" data-autosubmit><option value="">All</option>@foreach (var x in Model.SectionNames) { <option selected="@(Model.Section == x)">@x</option> }</select></div>
 </div></div></form>
 @if (h == null) { <div class="card"><div class="card-body text-center text-muted py-5">Choose an exam and a subject.</div></div> return; }
 <div class="row g-3 mb-3">

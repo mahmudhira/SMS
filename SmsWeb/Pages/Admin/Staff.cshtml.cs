@@ -29,14 +29,12 @@ public class StaffModel(Db db) : AppPage(db)
         return Redirect("/Admin/Staff");
     }
 
-    public async Task<IActionResult> OnPostAsync(StaffRow s, string? classTeacher)
+    public async Task<IActionResult> OnPostAsync(StaffRow s)
     {
-        int? cls = null; string? sec = null;
-        if (!string.IsNullOrEmpty(classTeacher)) { var p = classTeacher.Split('|'); cls = int.Parse(p[0]); sec = p[1]; }
         await Try(() => Db.Exec("dbo.usp_Staff_Save", new
         {
             StaffId = string.IsNullOrEmpty(s.StaffId) ? null : s.StaffId, s.Name, s.Designation, s.Gender, s.Phone, s.Email, s.Subject, s.JoinDate, s.Salary,
-            ClassTeacherClassId = cls, ClassTeacherSection = sec, s.Status
+            s.Status
         }), string.IsNullOrEmpty(s.StaffId) ? "Staff added" : "Staff updated");
         return Redirect("/Admin/Staff");
     }

@@ -1,44 +1,119 @@
 @page
 @model SmsWeb.Pages.Admin.UsersModel
-@{ ViewData["Title"] = "Users & Access"; ViewData["Crumb"] = "System"; }
+@{
+    ViewData["Title"] = "Users & Access"; ViewData["Crumb"] = "System";
+    string RoleTone(string r) => r switch { "Admin" => "danger", "Manager" => "violet", "Accountant" => "teal", _ => "info" };
+    var groups = Menu.Items.GroupBy(m => Menu.SectionOf(m)).ToList();
+    var roles = new[] { Roles.Admin, Roles.Manager, Roles.Accountant, Roles.Teacher };
+    var roleMenus = roles.ToDictionary(r => r, r => Menu.OfRole(r).Select(m => m.Key).ToArray());
+}
 <div class="page-head">
-  <div><h2>Users &amp; Access</h2><p>Staff logins. The role decides the menus a user gets.</p></div>
-  <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#userModal" data-u="{}"><i class="bi bi-person-plus me-1"></i>New user</button>
+  <div><h2>Users &amp; Access</h2><p>Create login users for staff, and choose exactly which menus each user can see.</p></div>
+  <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#userModal" data-u="{}"><i class="bi bi-person-plus me-1"></i>Create User</button>
 </div>
 <div class="row g-3 mb-3">
-  @foreach (var r in new[] { ("Admin", "Everything, including users and settings.", "red"), ("Manager", "Everything except users and settings.", "violet"), ("Accountant", "Fee collection, students (view) and reports.", "teal"), ("Teacher", "Dashboard and marks entry for tagged subjects only.", "blue") })
-  { <div class="col-md-6 col-xl-3"><div class="card h-100"><div class="card-body"><div class="fw-semi">@Ui.Badge(r.Item1, r.Item3 == "red" ? "danger" : r.Item3 == "teal" ? "teal" : r.Item3 == "violet" ? "violet" : "primary")</div><div class="small text-muted mt-1">@r.Item2</div></div></div></div> }
+  @Ui.Kpi("bi-people", "blue", "Users", Model.Rows.Count.ToString())
+  @Ui.Kpi("bi-person-check", "green", "Active", Model.Rows.Count(u => u.IsActive).ToString())
+  @Ui.Kpi("bi-easel", "teal", "Teachers", Model.Rows.Count(u => u.Role == Roles.Teacher).ToString())
+  @Ui.Kpi("bi-shield-lock", "red", "Admins", Model.Rows.Count(u => u.Role == Roles.Admin).ToString())
 </div>
 <div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
-  <thead><tr><th>User</th><th>Role</th><th>Linked staff</th><th>Last login</th><th>Status</th><th></th></tr></thead>
+  <thead><tr><th>User</th><th>Username</th><th>Role</th><th>Linked staff</th><th>Menu access</th><th>Last login</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
   <tbody>
   @foreach (var u in Model.Rows)
   {
-    <tr class="@(u.IsActive ? "" : "row-inactive")"><td>@Ui.Person(u.FullName, u.Username)</td><td>@u.Role</td><td>@(u.StaffId != null ? $"{u.StaffId} · {u.Designation}" : "—")</td><td class="small">@(u.LastLoginAt != null ? Fmt.DateTime(u.LastLoginAt) : "Never")</td><td>@Ui.Status(u.IsActive ? "Active" : "Inactive")</td>
-      <td class="text-end"><button class="btn btn-light btn-xs" data-bs-toggle="modal" data-bs-target="#userModal" data-u='@Json.Serialize(new { u.UserId, u.Username, u.FullName, u.Role, u.StaffId, u.IsActive })'><i class="bi bi-pencil"></i></button></td></tr>
+    var menus = UsersModel.MenusOf(u);
+    var all = Menu.OfRole(u.Role).Count();
+    <tr class="@(u.IsActive ? "" : "row-inactive")">
+      <td>@Ui.Person(u.FullName, u.Username == Model.UserId ? "You" : u.Designation)</td>
+      <td class="mono">@u.Username</td>
+      <td>@Ui.Badge(u.Role, RoleTone(u.Role))</td>
+      <td class="small">@(u.StaffId != null ? $"{u.StaffId} · {u.Designation}" : "—")</td>
+      <td class="small" style="max-width:340px">
+        @if (u.Role == Roles.Teacher) { <span class="badge bs-info"><i class="bi bi-person-video3 me-1"></i>Teacher Portal</span> }
+        else if (u.MenuAccess == null) { <b>All @u.Role menus</b> <span class="text-muted">(@all)</span> }
+        else
+        {
+            foreach (var m in menus.Take(4)) { <span class="chip">@m.Title</span> }
+            if (menus.Count > 4) { <span class="text-muted">+@(menus.Count - 4) more</span> }
+            <div class="text-muted" style="font-size:.72rem">@menus.Count of @all menus</div>
+        }
+      </td>
+      <td class="small">@(u.LastLoginAt != null ? Fmt.DateTime(u.LastLoginAt) : "Never")</td>
+      <td>@Ui.Status(u.IsActive ? "Active" : "Inactive")</td>
+      <td class="text-end"><button class="btn btn-light btn-xs" data-bs-toggle="modal" data-bs-target="#userModal" title="Edit"
+          data-u='@Json.Serialize(new { u.UserId, u.Username, u.FullName, u.Role, u.StaffId, u.IsActive, Menus = u.Role == Roles.Teacher ? Array.Empty<string>() : menus.Select(m => m.Key).ToArray() })'><i class="bi bi-pencil"></i></button></td>
+    </tr>
   }
   </tbody></table></div></div>
-<div class="modal fade" id="userModal" tabindex="-1"><div class="modal-dialog"><form class="modal-content" method="post">
+
+<div class="modal fade" id="userModal" tabindex="-1"><div class="modal-dialog modal-xl modal-dialog-scrollable"><form class="modal-content" method="post" id="uForm">
   <div class="modal-header"><h5 class="modal-title" id="umTitle">User</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
   <div class="modal-body">
     <input type="hidden" name="userId" id="uId">
-    <div class="row g-2">
-      <div class="col-6"><label class="form-label">Username</label><input class="form-control" name="username" id="uName" required></div>
-      <div class="col-6"><label class="form-label">Role</label><select class="form-select" name="role" id="uRole"><option>Admin</option><option>Manager</option><option>Accountant</option><option>Teacher</option></select></div>
-      <div class="col-12"><label class="form-label">Linked staff <span class="text-muted small">(required for Teacher)</span></label><select class="form-select" name="staffId" id="uStaff"><option value="">— none —</option>@foreach (var s in Model.Staff) { <option value="@s.StaffId" data-name="@s.Name">@s.StaffId · @s.Name (@s.Designation)</option> }</select></div>
-      <div class="col-12"><label class="form-label">Full name</label><input class="form-control" name="fullName" id="uFull" required></div>
-      <div class="col-12"><label class="form-label">Password <span class="text-muted small" id="uPwHint"></span></label><input type="text" class="form-control" name="password" id="uPw" autocomplete="new-password"></div>
+    <div class="row g-3">
+      <div class="col-md-4"><label class="form-label">Link to staff <span class="text-muted small">(required for Teacher)</span></label><select class="form-select" name="staffId" id="uStaff"><option value="">— none —</option>@foreach (var s in Model.Staff) { <option value="@s.StaffId" data-name="@s.Name">@s.StaffId · @s.Name (@s.Designation)</option> }</select><div class="form-text">Optional for others. Fills the name.</div></div>
+      <div class="col-md-4"><label class="form-label">Full name <span class="req">*</span></label><input class="form-control" name="fullName" id="uFull" required></div>
+      <div class="col-md-4"><label class="form-label">Role <span class="req">*</span></label><select class="form-select" name="role" id="uRole">@foreach (var r in roles) { <option>@r</option> }</select><div class="form-text">Choosing a role loads its default menus. You can change them below.</div></div>
+      <div class="col-md-4"><label class="form-label">Username <span class="req">*</span></label><input class="form-control mono" name="username" id="uName" required></div>
+      <div class="col-md-4"><label class="form-label">Password <span class="text-muted small" id="uPwHint"></span></label><input type="text" class="form-control mono" name="password" id="uPw" autocomplete="new-password"></div>
+      <div class="col-md-4 d-flex align-items-end"><div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" name="isActive" value="true" id="uActive" checked><label class="form-check-label" for="uActive">Active (can sign in)</label></div></div>
     </div>
-    <div class="form-check form-switch mt-3"><input class="form-check-input" type="checkbox" name="isActive" value="true" id="uActive" checked><label class="form-check-label" for="uActive">Active</label></div>
+
+    <div class="alert alert-info mt-4 mb-0 d-flex gap-2" id="tInfo"><i class="bi bi-person-video3 fs-5"></i><div><b>Teacher Portal.</b> A teacher sees only the dashboard, notice board, own routine and profile, student attendance of own classes, holidays and marks entry for tagged subjects.
+      Classes and subjects come from <a href="/Admin/Exams/Setup?tab=teacher">Exam Setup → Teacher-wise</a>. Admin menus are not used.</div></div>
+    <div id="menuBox">
+      <div class="form-section-title mt-4"><i class="bi bi-list-check"></i>Menu access <span class="ms-auto small fw-normal text-none"><a href="#" id="mAll">Select all</a> · <a href="#" id="mDef">Role default</a> · <a href="#" id="mNone">None</a> · <span id="mCount" class="text-muted"></span></span></div>
+      <div class="row g-3" id="menuGrid">
+        @for (var gi = 0; gi < groups.Count; gi++)
+        {
+            var g = groups[gi];
+            <div class="col-md-6 col-xl-4"><div class="menu-box h-100" data-g="@gi">
+              <div class="d-flex align-items-center mb-1"><i class="bi @(g.Key == "Main" ? "bi-house" : Menu.SectionIcon(g.Key)) me-1 text-primary"></i><b class="small text-uppercase text-muted">@g.Key</b>
+                <div class="form-check ms-auto mb-0"><input class="form-check-input grp" type="checkbox" id="g@(gi)" data-g="@gi"><label class="form-check-label small" for="g@(gi)">all</label></div></div>
+              @foreach (var m in g)
+              {
+                <div class="form-check"><input class="form-check-input mchk" type="checkbox" name="menus" id="m-@m.Key" value="@m.Key" data-g="@gi" data-roles="@m.Roles">
+                  <label class="form-check-label" for="m-@m.Key"><i class="bi @m.Icon me-1 text-muted"></i>@m.Title</label></div>
+              }
+            </div></div>
+        }
+      </div>
+      <div class="small text-muted mt-2"><i class="bi bi-info-circle me-1"></i>Greyed menus are not part of the chosen role. A user cannot open a page whose menu is not ticked.</div>
+    </div>
   </div>
-  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary">Save</button></div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary"><i class="bi bi-check2 me-1"></i>Save user</button></div>
 </form></div></div>
 @section Scripts {
 <script>
+const ROLE_MENUS = @Json.Serialize(roleMenus), ME = @Json.Serialize(Model.UserId);
+let editing = null;
+const inRole = (el, role) => String(el.dataset.roles).split(',').includes(role);
+function syncChecks() {
+  const role = $('#uRole').val(), teacher = role === 'Teacher';
+  $('.mchk').each((_, e) => { const ok = inRole(e, role); if (!ok) e.checked = false; e.disabled = !ok; $(e).closest('.form-check').toggleClass('opacity-50', !ok); });
+  $('.grp').each((_, g) => { const b = $(`.mchk[data-g=${g.dataset.g}]:enabled`); g.disabled = !b.length; g.checked = b.length > 0 && b.length === b.filter(':checked').length; });
+  $('#mCount').text(`${$('.mchk:checked').length} of ${$('.mchk:enabled').length} menus`);
+  $('#menuBox').toggle(!teacher); $('#tInfo').toggle(teacher);
+}
+const setMenus = keys => { $('.mchk').each((_, e) => { e.checked = keys.includes(e.value); }); syncChecks(); };
+$(document).on('change', '.mchk', syncChecks);
+$(document).on('change', '.grp', function () { $(`.mchk[data-g=${this.dataset.g}]:enabled`).prop('checked', this.checked); syncChecks(); });
+$('#mAll, #mDef').on('click', e => { e.preventDefault(); setMenus(ROLE_MENUS[$('#uRole').val()] || []); });
+$('#mNone').on('click', e => { e.preventDefault(); setMenus([]); });
+$('#uRole').on('change', () => setMenus(ROLE_MENUS[$('#uRole').val()] || []));
+
 $('#userModal').on('show.bs.modal', e => { const u = $(e.relatedTarget).data('u') || {}, isNew = !u.userId;
-  $('#umTitle').text(isNew ? 'New user' : 'Edit ' + u.username); $('#uId').val(u.userId || ''); $('#uName').val(u.username || ''); $('#uRole').val(u.role || 'Teacher');
+  editing = isNew ? null : u;
+  $('#umTitle').text(isNew ? 'Create user' : 'Edit ' + u.username); $('#uId').val(u.userId || ''); $('#uName').val(u.username || ''); $('#uRole').val(u.role || 'Teacher');
   $('#uStaff').val(u.staffId || ''); $('#uFull').val(u.fullName || ''); $('#uPw').val(isNew ? '1' : '').prop('required', isNew);
-  $('#uPwHint').text(isNew ? '' : '(leave blank to keep)'); $('#uActive').prop('checked', isNew ? true : u.isActive); });
+  $('#uPwHint').text(isNew ? '*' : '(leave blank to keep)'); $('#uActive').prop('checked', isNew ? true : u.isActive);
+  setMenus(isNew ? (ROLE_MENUS[$('#uRole').val()] || []) : (u.menus || [])); });
 $('#uStaff').on('change', function () { const n = $(this).find(':selected').data('name'); if (n && !$('#uFull').val()) $('#uFull').val(n); });
+$('#uForm').on('submit', e => {
+  if ($('#uRole').val() === 'Teacher') return;
+  if (!$('.mchk:checked').length) { e.preventDefault(); App.toast('Give at least one menu', 'error'); return; }
+  if (editing && editing.username === ME && !$('#m-users').is(':checked')) { e.preventDefault(); App.toast('You cannot remove your own Users & Access menu', 'error'); }
+});
 </script>
 }

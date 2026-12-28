@@ -35,7 +35,7 @@
         <div class="card-body">
           <div class="row g-3">
             <div class="col-md-6"><label class="form-label">Pre-fill Class <small class="text-muted">(optional)</small></label><select class="form-select" id="tClass"><option value="">— none —</option>@foreach (var c in Model.Classes) { <option>@c.Name</option> }</select></div>
-            <div class="col-md-3"><label class="form-label">Section</label><select class="form-select" id="tSec"><option value="">—</option><option>A</option><option>B</option></select></div>
+            <div class="col-md-3"><label class="form-label">Section</label><select class="form-select" id="tSec"><option value="">—</option>@foreach (var x in Model.SectionNames) { <option>@x</option> }</select></div>
             <div class="col-md-3"><label class="form-label">Blank rows</label><input type="number" class="form-control" id="tRows" value="30" min="0" max="500"></div>
           </div>
           <div class="form-check form-switch mt-3"><input class="form-check-input" type="checkbox" id="tSample" checked><label class="form-check-label" for="tSample">Include 2 example rows (delete them before uploading)</label></div>
@@ -138,11 +138,11 @@ $(function () {
   const YEAR = @y, SESSIONS = [YEAR, YEAR + 1];
   const CLASSES = @Json.Serialize(Model.Classes.Select(c => c.Name));
   const CATS = @Json.Serialize(Model.Categories.Select(c => c.Name));
-  const EXIST = @Json.Serialize(Model.Existing.Select(e => new { id = e.StudentId, name = e.Name, cls = e.ClassName, sec = e.Section, roll = e.Roll, phone = e.Phone, session = e.SessionYear, active = e.Status == "Active" }));
+  const EXIST = @Json.Serialize(Model.Existing.Select(e => new { id = e.StudentId, name = e.Name, cls = e.ClassName, sec = e.Section, shift = e.ShiftName, roll = e.Roll, phone = e.Phone, session = e.SessionYear, active = e.Status == "Active" }));
   const pad = n => String(n).padStart(2, '0');
   const t = new Date(), todayISO = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
   const genders = ['Male', 'Female'], bloods = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
-  const sections = ['A', 'B'];
+  const sections = @Json.Serialize(Model.SectionNames), SHIFTS = @Json.Serialize(Model.Shifts.Select(x => x.Name)), MULTI = SHIFTS.length > 1;
 
   /* Column definition: header text, key, required, help. Headers are matched by name, so column order does not matter. */
   const COLS = [
@@ -153,7 +153,8 @@ $(function () {
     { h: 'Blood Group', k: 'blood', help: bloods.join(', ') },
     { h: 'Class', k: 'cls', req: 1, help: CLASSES.join(', ') },
     { h: 'Section', k: 'section', req: 1, help: sections.join(', ') },
-    { h: 'Roll', k: 'roll', req: 1, help: 'Number; unique within class + section' },
+    ...(MULTI ? [{ h: 'Shift', k: 'shift', help: SHIFTS.join(' / ') + ' (blank = ' + SHIFTS[0] + ')' }] : []),
+    { h: 'Roll', k: 'roll', req: 1, help: 'Number; unique within class + section' + (MULTI ? ' + shift' : '') },
     { h: 'Category', k: 'category', help: CATS.join(', ') + ' (blank = ' + (CATS[0] || 'General') + ')' },
     { h: 'Admission Date', k: 'admission', help: 'YYYY-MM-DD (blank = today)' },
     { h: "Father's Name", k: 'father', help: 'Optional' },
@@ -187,8 +188,8 @@ $(function () {
     const cls = $('#tClass').val(), sec = $('#tSec').val(), n = Math.min(500, Math.max(0, +$('#tRows').val() || 0));
     const aoa = [COLS.map(c => c.h + (c.req ? ' *' : ''))];
     if ($('#tSample').is(':checked')) {
-      aoa.push(row({ name: 'Rafiq Islam', gender: 'Male', dob: '2016-04-12', blood: 'B+', cls: cls || CLASSES[5] || CLASSES[0], section: sec || 'A', roll: 21, category: CATS[0] || 'General', admission: todayISO, father: 'Md. Karim Islam', mother: 'Mst. Salma Begum', phone: '01711223344', email: 'karim@mail.com', address: 'Mirpur-10, Dhaka', session: sess() }));
-      aoa.push(row({ name: 'Nusrat Jahan', gender: 'Female', dob: '2015-09-30', blood: 'O+', cls: cls || CLASSES[6] || CLASSES[0], section: sec || 'B', roll: 22, category: CATS[1] || CATS[0] || 'General', admission: todayISO, father: 'Md. Abdul Hai', mother: 'Mst. Rokeya Begum', phone: '01812345678', address: 'Uttara Sector 7, Dhaka', session: sess() }));
+      aoa.push(row({ name: 'Rafiq Islam', gender: 'Male', dob: '2016-04-12', blood: 'B+', cls: cls || CLASSES[5] || CLASSES[0], section: sec || sections[0], roll: 21, category: CATS[0] || 'General', admission: todayISO, father: 'Md. Karim Islam', mother: 'Mst. Salma Begum', phone: '01711223344', email: 'karim@mail.com', address: 'Mirpur-10, Dhaka', session: sess() }));
+      aoa.push(row({ name: 'Nusrat Jahan', gender: 'Female', dob: '2015-09-30', blood: 'O+', cls: cls || CLASSES[6] || CLASSES[0], section: sec || sections[1] || sections[0], roll: 22, category: CATS[1] || CATS[0] || 'General', admission: todayISO, father: 'Md. Abdul Hai', mother: 'Mst. Rokeya Begum', phone: '01812345678', address: 'Uttara Sector 7, Dhaka', session: sess() }));
     }
     for (let i = 0; i < n; i++) aoa.push(row({ cls: cls || '', section: sec || '', session: sess() }));
     return aoa;
@@ -224,7 +225,7 @@ $(function () {
   $('#file').on('change', function () { readFile(this.files[0]); this.value = ''; });
   const norm = t => String(t || '').toLowerCase().replace(/\*/g, '').replace(/[^a-z]/g, '');
   const aliases = { studentid: 'id', id: 'id', studentname: 'name', name: 'name', gender: 'gender', sex: 'gender', dateofbirth: 'dob', dob: 'dob', birthdate: 'dob', bloodgroup: 'blood', blood: 'blood',
-    class: 'cls', section: 'section', sec: 'section', roll: 'roll', rollno: 'roll', category: 'category', admissiondate: 'admission', admission: 'admission',
+    class: 'cls', section: 'section', sec: 'section', roll: 'roll', rollno: 'roll', shift: 'shift', category: 'category', admissiondate: 'admission', admission: 'admission',
     fathersname: 'father', fathername: 'father', father: 'father', mothersname: 'mother', mothername: 'mother', mother: 'mother',
     phone: 'phone', guardianphone: 'phone', mobile: 'phone', phoneno: 'phone', email: 'email', address: 'address', password: 'password', session: 'session' };
   function readFile(f) {
@@ -252,7 +253,7 @@ $(function () {
     srcFile = 'sample_students.xlsx (demo)';
     const fn = ['Arian', 'Mim', 'Sabbir', 'Tanha', 'Rudro', 'Afrin', 'Ishraq', 'Labiba', 'Nayeem', 'Proma'], ln = ['Hasan', 'Akter', 'Rahman', 'Sultana', 'Das', 'Khanam', 'Kabir', 'Noor', 'Islam', 'Ferdous'];
     const c1 = CLASSES[4] || CLASSES[0], c2 = CLASSES[8] || CLASSES[0];
-    const list = fn.map((f, i) => ({ _row: i + 2, name: `${f} ${ln[i]}`, gender: i % 2 ? 'F' : 'M', dob: `${2014 + (i % 4)}-0${1 + (i % 9)}-1${i % 9}`, blood: bloods[i % 8], cls: i < 5 ? c1 : c2, section: i % 3 ? 'A' : 'B', roll: String(60 + i),
+    const list = fn.map((f, i) => ({ _row: i + 2, name: `${f} ${ln[i]}`, gender: i % 2 ? 'F' : 'M', dob: `${2014 + (i % 4)}-0${1 + (i % 9)}-1${i % 9}`, blood: bloods[i % 8], cls: i < 5 ? c1 : c2, section: i % 3 ? sections[0] : (sections[1] || sections[0]), roll: String(60 + i),
       category: i === 3 ? (CATS[1] || '') : i === 6 ? (CATS[2] || '') : '', father: `Md. ${['Jamal', 'Kamal', 'Rafiq', 'Shafiq', 'Anis'][i % 5]} ${ln[i]}`, mother: `Mst. ${['Rina', 'Shila', 'Moni', 'Lipi', 'Popy'][i % 5]} Begum`,
       phone: '017' + String(10000000 + i * 1234567).slice(0, 8), email: '', address: 'Mirpur, Dhaka', password: '', session: '' }));
     list[4].cls = 'Class 11';                       // error: unknown class
@@ -274,7 +275,7 @@ $(function () {
   function validate(rows) {
     lastRows = rows;
     const rollSeen = {}, idSeen = {}, nameSeen = {};
-    EXIST.filter(s => s.active).forEach(s => { rollSeen[`${s.session}|${s.cls}|${s.sec}|${s.roll}`] = 'existing student ' + s.id; });
+    EXIST.filter(s => s.active).forEach(s => { rollSeen[`${s.session}|${s.cls}|${s.sec}|${s.shift}|${s.roll}`] = 'existing student ' + s.id; });
     parsed = rows.map(r => {
       const e = [], w = [];
       const o = {
@@ -282,7 +283,7 @@ $(function () {
         gender: pick(r.gender, genders) || (/^m$/i.test(r.gender) ? 'Male' : /^f$/i.test(r.gender) ? 'Female' : r.gender || ''),
         dob: toISO(r.dob || ''), blood: (r.blood || '').toUpperCase().replace(/\s/g, ''),
         cls: pick(r.cls, CLASSES) || (/^\d{1,2}$/.test(r.cls) ? 'Class ' + +r.cls : r.cls || ''),
-        section: (r.section || '').toUpperCase(), roll: r.roll || '',
+        section: r.section ? (pick(r.section, sections) || String(r.section).trim()) : '', roll: r.roll || '', shift: r.shift ? (pick(r.shift, SHIFTS) || r.shift) : SHIFTS[0],
         category: r.category ? (pick(r.category, CATS) || r.category) : (CATS[0] || 'General'),
         admission: toISO(r.admission || '') || todayISO, father: r.father || '', mother: r.mother || '',
         phone: (r.phone || '').replace(/[\s\-+]/g, '').replace(/^88(?=01)/, ''), email: r.email || '', address: r.address || '', password: r.password || '1',
@@ -294,6 +295,7 @@ $(function () {
       if (!CLASSES.includes(o.cls)) e.push(o.cls ? `Unknown class “${o.cls}”` : 'Class missing');
       if (!sections.includes(o.section)) e.push(o.section ? `Unknown section “${o.section}”` : 'Section missing');
       if (!/^\d+$/.test(o.roll) || +o.roll < 1) e.push('Roll must be a number');
+      if (!SHIFTS.includes(o.shift)) e.push(`Unknown shift “${o.shift}”`);
       if (!CATS.includes(o.category)) e.push(`Unknown category “${o.category}”`);
       if (!/^01[3-9]\d{8}$/.test(o.phone)) e.push('Invalid phone');
       if (o.dob && !isDate(o.dob)) e.push('DOB not YYYY-MM-DD');
@@ -309,7 +311,7 @@ $(function () {
         idSeen[o.id] = o._row;
       }
       if (CLASSES.includes(o.cls) && sections.includes(o.section) && o.roll) {
-        const k = `${o.session}|${o.cls}|${o.section}|${+o.roll}`;
+        const k = `${o.session}|${o.cls}|${o.section}|${o.shift}|${+o.roll}`;
         if (rollSeen[k]) e.push(`Roll ${+o.roll} taken (${rollSeen[k]})`);
         else rollSeen[k] = 'row ' + o._row;
       }
@@ -337,7 +339,7 @@ $(function () {
     const list = parsed.filter(p => f === 'all' || p.state === f);
     $('#pvBody').html(list.map(p => `<tr class="${p.state === 'bad' ? 'row-invalid' : p.state === 'warn' ? 'row-warn' : ''}">
       <td class="text-muted">${p._row}</td><td class="mono">${p.id ? App.esc(p.id) : '<span class="text-muted small">auto</span>'}</td><td class="fw-semi">${App.esc(p.name || '—')}</td><td>${App.esc(p.gender)}</td><td class="small">${App.esc(p.dob || '—')}</td>
-      <td>${App.esc(p.cls)}-${App.esc(p.section)}</td><td>${sessBadge(p.session)}</td><td>${App.esc(p.roll)}</td><td>${App.esc(p.category)}</td><td class="small">${App.esc(p.father || '—')}</td><td class="mono small">${App.esc(p.phone)}</td>
+      <td>${App.esc(p.cls)}-${App.esc(p.section)}${MULTI ? `<div class="small text-muted">${App.esc(p.shift)}</div>` : ''}</td><td>${sessBadge(p.session)}</td><td>${App.esc(p.roll)}</td><td>${App.esc(p.category)}</td><td class="small">${App.esc(p.father || '—')}</td><td class="mono small">${App.esc(p.phone)}</td>
       <td class="small">${p.errors.map(x => `<div class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>${App.esc(x)}</div>`).join('')}${p.warnings.map(x => `<div class="text-warning-emphasis"><i class="bi bi-exclamation-triangle-fill me-1"></i>${App.esc(x)}</div>`).join('')}${p.state === 'ok' ? '<span class="text-success"><i class="bi bi-check-circle-fill me-1"></i>Valid</span>' : ''}</td></tr>`).join('') ||
       '<tr><td colspan="12" class="text-center text-muted py-4">Nothing to show</td></tr>');
     $('#btnImport').prop('disabled', !importable.length).html(`<i class="bi bi-check2-circle me-1"></i>Import ${importable.length} student${importable.length === 1 ? '' : 's'}`);
@@ -361,7 +363,7 @@ $(function () {
       html: `<b>${list.length}</b> students will be added${skipped ? `, <b>${skipped}</b> rows skipped` : ''}.<br>${years.map(yy => `Session <b>${yy}</b>: ${list.filter(p => p.session === yy).length}`).join(' · ')}<br><small class="text-muted">Student IDs are generated class-wise where blank.</small>` })
       .then(r => {
         if (!r.isConfirmed) return;
-        $('#rowsJson').val(JSON.stringify(list.map(p => ({ _row: String(p._row), id: p.id, name: p.name, gender: p.gender, dob: p.dob, blood: bloods.includes(p.blood) ? p.blood : '', cls: p.cls, section: p.section, roll: String(p.roll), category: p.category, admission: p.admission, father: p.father, mother: p.mother, phone: p.phone, email: p.email, address: p.address, password: p.password, session: String(p.session) }))));
+        $('#rowsJson').val(JSON.stringify(list.map(p => ({ _row: String(p._row), id: p.id, name: p.name, gender: p.gender, dob: p.dob, blood: bloods.includes(p.blood) ? p.blood : '', cls: p.cls, section: p.section, shift: p.shift, roll: String(p.roll), category: p.category, admission: p.admission, father: p.father, mother: p.mother, phone: p.phone, email: p.email, address: p.address, password: p.password, session: String(p.session) }))));
         $('#sessVal').val(sess()); $('#fileVal').val(srcFile);
         confirmed = true;
         $('#btnImport').prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Importing…');

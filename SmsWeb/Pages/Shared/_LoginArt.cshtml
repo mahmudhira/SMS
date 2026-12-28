@@ -1,6 +1,6 @@
 @{ var school = ViewData["School"] as School ?? new School(); var student = ViewData["Kind"] as string == "student"; }
 <div class="login-art">
-  <div class="d-flex align-items-center gap-2">@Ui.Logo(Url.Content("~/"), 52)<div><div class="fw-bold">Olympious</div><small class="opacity-75">High School</small></div></div>
+  <div class="d-flex align-items-center gap-2">@Ui.Logo(Url.Content("~/"), 52)<div><div class="fw-bold">@school.Name</div><small class="opacity-75">@(string.IsNullOrWhiteSpace(school.Address) ? "School Management" : school.Address)</small></div></div>
   <div>
     @if (student)
     {

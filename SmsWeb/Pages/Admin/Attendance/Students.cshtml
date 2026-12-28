@@ -12,20 +12,36 @@
 </div>
 @if (Model.Allowed.Count == 0)
 {
-  <div class="card"><div class="card-body empty-state"><i class="bi bi-person-video3 fs-1 d-block mb-2"></i>You are not class teacher of any class yet. Ask the admin to set it in Staff.</div></div>
+  <div class="card"><div class="card-body empty-state"><i class="bi bi-person-video3 fs-1 d-block mb-2"></i>You are not class teacher of any class yet. Ask the admin to set it in Exam Setup → Teacher-wise.</div></div>
   return;
 }
 <form class="card mb-3" method="get"><div class="card-body"><div class="row g-2 align-items-end">
   <div class="col-sm-4 col-lg-3"><label class="form-label">Date</label><input type="date" class="form-control" name="date" value="@Model.Date?.ToString("yyyy-MM-dd")" max="@today" data-autosubmit></div>
   @if (Model.IsTeacher)
   {
-    <input type="hidden" name="classId" value="@Model.ClassId"><input type="hidden" name="section" value="@Model.Section">
-    <div class="col-sm-8 col-lg-6"><div class="small text-muted"><i class="bi bi-person-video3 me-1"></i>You are class teacher of</div><div class="fw-bold fs-5">@Model.Allowed[0].Label</div></div>
+    <input type="hidden" name="classId" value="@Model.ClassId"><input type="hidden" name="section" value="@Model.Section"><input type="hidden" name="shiftId" value="@Model.ShiftId">
+    <div class="col-sm-8 col-lg-6"><div class="small text-muted"><i class="bi bi-person-video3 me-1"></i>You are class teacher of</div>
+      @if (Model.Allowed.Count == 1) { <div class="fw-bold fs-5">@Model.Allowed[0].Label</div> }
+      else
+      {
+        <div class="btn-group flex-wrap mt-1" role="group" aria-label="My classes">
+          @foreach (var a in Model.Allowed)
+          {
+            var on = a.ClassId == Model.ClassId && a.Section == Model.Section && a.ShiftId == Model.ShiftId;
+            <a class="btn btn-sm @(on ? "btn-primary" : "btn-outline-primary")" href="?date=@Model.Date?.ToString("yyyy-MM-dd")&classId=@a.ClassId&section=@a.Section&shiftId=@a.ShiftId">@a.Label</a>
+          }
+        </div>
+      }</div>
   }
   else
   {
     <div class="col-sm-4 col-lg-3"><label class="form-label">Class</label><select class="form-select" name="classId" data-autosubmit>@foreach (var c in Model.Classes) { <option value="@c.ClassId" selected="@(c.ClassId == Model.ClassId)">@c.Name</option> }</select></div>
-    <div class="col-sm-4 col-lg-2"><label class="form-label">Section</label><select class="form-select" name="section" data-autosubmit>@foreach (var s in new[] { "A", "B" }) { <option selected="@(s == Model.Section)">@s</option> }</select></div>
+    @if (Model.MultiShift)
+    {
+      <div class="col-sm-4 col-lg-2"><label class="form-label">Shift</label><select class="form-select" name="shiftId" data-autosubmit>@foreach (var x in Model.Shifts) { <option value="@x.ShiftId" selected="@(x.ShiftId == Model.ShiftId)">@x.Name</option> }</select></div>
+    }
+    else { <input type="hidden" name="shiftId" value="@Model.ShiftId"> }
+    <div class="col-sm-4 col-lg-2"><label class="form-label">Section</label><select class="form-select" name="section" data-autosubmit>@foreach (var x in Model.SectionNames) { <option selected="@(Model.Section == x)">@x</option> }</select></div>
   }
   <div class="col-lg-3 ms-auto text-lg-end">
     @if (taken) { <span class="badge bs-success"><i class="bi bi-check2-circle me-1"></i>Taken by @Model.Head.TakenBy · @Fmt.DateTime(Model.Head.TakenAt)</span> }
@@ -45,9 +61,9 @@
   @Ui.Kpi("bi-calendar-minus", "teal", "Leave", Cnt("V").ToString(), null, "col-6 col-md")
 </div>
 <form method="post" id="attForm">
-<input type="hidden" name="date" value="@Model.Date?.ToString("yyyy-MM-dd")"><input type="hidden" name="classId" value="@Model.ClassId"><input type="hidden" name="section" value="@Model.Section">
+<input type="hidden" name="date" value="@Model.Date?.ToString("yyyy-MM-dd")"><input type="hidden" name="classId" value="@Model.ClassId"><input type="hidden" name="section" value="@Model.Section"><input type="hidden" name="shiftId" value="@Model.ShiftId">
 <div class="card mb-3">
-  <div class="card-header d-flex flex-wrap gap-2 align-items-center"><h5 class="mb-0 me-auto">@Model.Allowed.First(a => a.ClassId == Model.ClassId && a.Section == Model.Section).Label · @Fmt.Date(Model.Date)</h5>
+  <div class="card-header d-flex flex-wrap gap-2 align-items-center"><h5 class="mb-0 me-auto">@Model.Current · @Fmt.Date(Model.Date)</h5>
     @if (string.IsNullOrEmpty(off) && Model.Rows.Count > 0) { <button type="button" class="btn btn-light btn-sm" id="allP"><i class="bi bi-check-all me-1"></i>Mark all present</button> }</div>
   <div class="table-responsive"><table class="table align-middle mb-0" id="tbl">
     <thead><tr><th style="width:70px">Roll</th><th>Student</th><th>Absent (30 days)</th><th>Attendance</th></tr></thead>
@@ -81,10 +97,10 @@
     <tbody>
     @foreach (var o in Model.Overview)
     {
-      <tr class="@(o.ClassId == Model.ClassId && o.Section == Model.Section ? "table-active" : "")"><td class="fw-semi">@o.ClassName-@o.Section</td><td class="small">@(o.ClassTeacher ?? "—")</td><td class="amt">@o.Students</td>
+      <tr class="@(o.ClassId == Model.ClassId && o.Section == Model.Section && o.ShiftId == Model.ShiftId ? "table-active" : "")"><td class="fw-semi">@Week.Group(o.ClassName, o.Section, o.ShiftName)</td><td class="small">@(o.ClassTeacher ?? "—")</td><td class="amt">@o.Students</td>
         <td class="amt">@(o.Marked > 0 ? o.Present.ToString() : "—")</td><td class="amt">@(o.Marked > 0 ? o.Absent.ToString() : "—")</td>
         <td>@(o.Marked > 0 ? Ui.Badge("Taken", "success") : !string.IsNullOrEmpty(off) ? Ui.Badge("Off day", "secondary") : Ui.Badge("Pending", "warning"))</td>
-        <td class="text-end"><a class="btn btn-light btn-xs" href="?date=@Model.Date?.ToString("yyyy-MM-dd")&classId=@o.ClassId&section=@o.Section">Open</a></td></tr>
+        <td class="text-end"><a class="btn btn-light btn-xs" href="?date=@Model.Date?.ToString("yyyy-MM-dd")&classId=@o.ClassId&section=@o.Section&shiftId=@o.ShiftId">Open</a></td></tr>
     }
     </tbody></table></div></div>
 }

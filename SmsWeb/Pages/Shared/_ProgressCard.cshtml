@@ -5,7 +5,7 @@
     string Tone(string g) => g == "F" ? "#DC2626" : g == "A+" ? "#15803D" : "#1E3A8A";
 }
 <div class="result-card">
-  <div class="rc-head"><img src="~/img/logo-512.webp" alt="logo" class="rc-logo">
+  <div class="rc-head"><img src="@Ui.LogoSrc()" alt="logo" class="rc-logo">
     <div class="text-center flex-grow-1"><div class="rc-school">@sc.Name</div><div class="small">@sc.Address · EIIN @sc.EIIN</div>
       <div class="rc-title">Progress Report</div><div class="fw-semi">All exams · @items.First().T.ExamYear</div></div><div class="rc-logo"></div></div>
   <table class="rc-info">

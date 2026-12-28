@@ -1,7 +1,7 @@
 @page
 @model SmsWeb.Pages.Admin.Exams.ResultsModel
 @{
-    ViewData["Title"] = "Results & Result Cards"; ViewData["Crumb"] = "Exam & Result"; var d = Model.Data;
+    ViewData["Title"] = "Results & Result Cards"; ViewData["Crumb"] = "Class & Exam"; var d = Model.Data;
     var cls = Model.Classes.First(c => c.ClassId == Model.ClassId);
     string Tone(string g) => g == "F" ? "danger" : g == "A+" ? "success" : g.StartsWith("A") ? "teal" : g == "" ? "secondary" : "info";
 }
@@ -16,7 +16,7 @@
 <form class="card mb-3 no-print" method="get"><div class="card-body"><div class="row g-2 align-items-end">
   <div class="col-sm-6 col-lg-3"><label class="form-label">Exam term</label><select class="form-select" name="termId" data-autosubmit>@foreach (var t in Model.Terms) { <option value="@t.TermId" selected="@(t.TermId == Model.TermId)">@t.Name@(t.IsPublished ? "" : " (not published)")</option> }</select></div>
   <div class="col-sm-6 col-lg-3"><label class="form-label">Class</label><select class="form-select" name="classId" data-autosubmit>@foreach (var c in Model.Classes) { <option value="@c.ClassId" selected="@(c.ClassId == Model.ClassId)">@c.Name</option> }</select></div>
-  <div class="col-sm-6 col-lg-2"><label class="form-label">Section</label><select class="form-select" name="section" data-autosubmit><option value="">All sections</option><option selected="@(Model.Section == "A")">A</option><option selected="@(Model.Section == "B")">B</option></select></div>
+  <div class="col-sm-6 col-lg-2"><label class="form-label">Section</label><select class="form-select" name="section" data-autosubmit><option value="">All sections</option>@foreach (var x in Model.SectionNames) { <option selected="@(Model.Section == x)">@x</option> }</select></div>
   <div class="col-sm-6 col-lg-2"><label class="form-label">Result</label><select class="form-select" name="status" data-autosubmit><option value="">All</option>@foreach (var s in new[] { "Passed", "Failed", "Incomplete" }) { <option selected="@(Model.Status == s)">@s</option> }</select></div>
 </div></div></form>
 @if (d == null) { <div class="alert alert-info">Add an exam term first.</div> return; }

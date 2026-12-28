@@ -7,14 +7,40 @@
     <a class="btn btn-primary" href="/Admin/Exams/Marks"><i class="bi bi-pencil-square me-1"></i>Enter marks</a></div>
   <div class="row g-3 mb-3">
     <div class="col-lg-6"><partial name="_CheckIn" model="Model.MyToday" /></div>
-    @if (Model.Me?.ClassTeacherClassId != null)
+    @if (Model.MyClasses.Any())
     {
-      <div class="col-sm-6 col-lg-3"><a class="card h-100 text-decoration-none" href="/Admin/Attendance/Students"><div class="card-body kpi"><div class="kpi-icon ic-teal"><i class="bi bi-person-check"></i></div><div><div class="kpi-label">My class</div><div class="kpi-value text-body">@Model.Me.ClassTeacherClass-@Model.Me.ClassTeacherSection</div><div class="kpi-sub">Take attendance →</div></div></div></a></div>
+      <div class="col-sm-6 col-lg-3"><a class="card h-100 text-decoration-none" href="/Admin/Attendance/Students"><div class="card-body kpi"><div class="kpi-icon ic-teal"><i class="bi bi-person-check"></i></div><div><div class="kpi-label">@(Model.MyClasses.Count > 1 ? "My classes" : "My class")</div><div class="@(Model.MyClasses.Count > 2 ? "fw-bold" : "kpi-value") text-body">@string.Join(", ", Model.MyClasses.Select(c => c.Label))</div><div class="kpi-sub">Take attendance →</div></div></div></a></div>
     }
     @if (Model.Acc.NextHoliday != null)
     {
       <div class="col-sm-6 col-lg-3"><a class="card h-100 text-decoration-none" href="/Admin/Holidays"><div class="card-body kpi"><div class="kpi-icon ic-amber"><i class="bi bi-calendar-event"></i></div><div><div class="kpi-label">Next holiday</div><div class="fw-bold text-body">@Model.Acc.NextHoliday</div><div class="kpi-sub">@Fmt.Date(Model.Acc.NextHolidayDate)</div></div></div></a></div>
     }
+  </div>
+  <div class="row g-3 mb-3">
+    <div class="col-lg-7"><div class="card h-100">
+      <div class="card-header"><h5><i class="bi bi-calendar-day me-1"></i>Today's classes</h5><a href="/Admin/Routine/Mine" class="ms-auto small">My routine</a></div>
+      <ul class="list-group list-group-flush">
+        @foreach (var (p, s) in Model.TodayClasses)
+        {
+          var live = p.IsNow(DateTime.Now); var past = DateTime.Now.TimeOfDay >= p.EndTime;
+          <li class="list-group-item d-flex align-items-center gap-3 @(past ? "text-muted" : "")"><div class="small text-nowrap" style="width:120px"><div class="fw-semi">@p.Label</div>@p.Time</div>
+            <div><div class="fw-semi">@s.Group</div><small class="text-muted">@(s.Subject ?? "—")@(string.IsNullOrEmpty(s.Room) ? "" : " · " + s.Room)</small></div>
+            @if (live) { <span class="ms-auto badge bs-success">Now</span> }</li>
+        }
+        @if (!Model.TodayClasses.Any()) { <li class="list-group-item empty-state"><i class="bi bi-cup-hot"></i>@(Ui.IsWeekend(DateTime.Today) ? "Weekend – no classes" : "No class for you today")</li> }
+      </ul>
+    </div></div>
+    <div class="col-lg-5"><div class="card h-100">
+      <div class="card-header"><h5><i class="bi bi-megaphone me-1"></i>Notice board</h5><a href="/Admin/Notices" class="ms-auto small">All notices</a></div>
+      <ul class="list-group list-group-flush">
+        @foreach (var n in Model.Notices)
+        {
+          <li class="list-group-item"><a class="d-flex align-items-start gap-2 text-decoration-none" href="/Admin/Notices/View?id=@n.NoticeId"><i class="bi @Notice.Icon(n.Category) mt-1"></i>
+            <div class="min-w-0"><div class="fw-semi text-body">@n.Title</div><small class="text-muted">@Fmt.Date(n.PublishDate) · @n.Category</small></div>@if (n.IsNew) { <span class="badge bs-danger ms-auto">New</span> }</a></li>
+        }
+        @if (!Model.Notices.Any()) { <li class="list-group-item empty-state"><i class="bi bi-megaphone"></i>No notice right now</li> }
+      </ul>
+    </div></div>
   </div>
   <h5 class="mb-2">My subjects</h5>
   <div class="row g-3">

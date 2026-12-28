@@ -14,6 +14,9 @@ public class IndexModel(Db db) : AppPage(db)
     public DashboardAccounts Acc { get; set; } = new();
     public AttToday MyToday { get; set; } = new();
     public StaffRow? Me { get; set; }
+    public List<TeacherClass> MyClasses { get; set; } = [];
+    public List<(RoutinePeriod P, RoutineSlot S)> TodayClasses { get; set; } = [];
+    public List<Notice> Notices { get; set; } = [];
 
     public async Task OnGetAsync()
     {
@@ -26,8 +29,13 @@ public class IndexModel(Db db) : AppPage(db)
             {
                 MyToday = await Db.Multi("dbo.usp_StaffAtt_Month", new { StaffId, DateTime.Today.Year, DateTime.Today.Month }, async g => { await g.ReadAsync<AttDay>(); await g.ReadAsync<Holiday>(); return await g.ReadFirstAsync<AttToday>(); });
                 Me = (await Db.List<StaffRow>("dbo.usp_Staff_List")).FirstOrDefault(s => s.StaffId == StaffId);
+                MyClasses = await Db.List<TeacherClass>("dbo.usp_Teacher_Classes", new { StaffId });
+                var periods = await Db.List<RoutinePeriod>("dbo.usp_Period_List");
+                var week = await Db.List<RoutineSlot>("dbo.usp_Routine_Teacher", new { StaffId });
+                TodayClasses = SmsWeb.Pages.Admin.Routine.MineModel.TodayOf(periods, week);
             }
             Acc = await Db.One<DashboardAccounts>("dbo.usp_Dashboard_Accounts") ?? new();
+            Notices = await Db.List<Notice>("dbo.usp_Notice_List", new { Scope = "Staff", Top = 4 });
             return;
         }
         (Kpi, Months, Recent, ClassDues, Channels) = await Db.Multi("dbo.usp_Dashboard_Admin", null, async g => (

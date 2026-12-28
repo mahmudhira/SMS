@@ -42,6 +42,8 @@ Role access:
 - **Accountant:** fee collection, students, salary, expenditure and finance reports.
 - **Teacher:** a dashboard with self check-in and their subjects; marks entry for the subjects tagged to them while the term is open; attendance of the class they are class teacher of; the holiday calendar; and My Profile (own attendance and payslips).
 
+Per-user menu access: in **Users & Access**, each Admin, Manager or Accountant user can be limited to chosen menus (for example a second admin with only Add Student and Fee Collection). A user cannot open a page whose menu is not ticked, even by typing its URL. No menu list means every menu of the role. A teacher always uses the teacher portal menus.
+
 ## Features
 - **Dashboard:** KPIs, monthly collection chart, collection by channel, recent receipts, class-wise due, this month's expense, net for the year, last month's unpaid salaries and today's attendance.
 - **Students:**
@@ -79,12 +81,22 @@ Role access:
     - Subjects & Teachers: class-wise subjects, rename inline, tag a teacher, reorder, copy a class's list to other classes.
     - Exam Terms: Open/Closed (marks entry), Published (visible to students), the classes the exam is held for (none = all), and entry progress in mark sheets.
     - Full Marks: full and pass mark per term and class (0 = not examined), with save & copy to other classes.
-    - Teacher-wise: the subjects tagged to each teacher.
+    - Teacher-wise: set the **class teacher** of every class-section (one teacher can lead several classes), and tag any subjects of any class to a teacher.
   - Marks entry with live grades.
   - Tabulation with GPA-5, grade, and class and section positions.
   - Printable result cards for one student or a whole class, plus a combined progress report.
-- **Student portal:** dashboard, my fees, payment history (receipts), my results (published terms only), my attendance (month calendar), my profile, and change password.
-- **Staff, Users & Access, Settings** (school profile).
+- **Sections:** the admin sets the section names in **Settings → Sections** (A, B, C … or names like Joba, Dolon Chapa), their order, and switches them on/off. Every class uses the same list (Add Student, Bulk Add, filters, attendance, class teachers, routines, results). Renaming a section carries the new name to all records; a used section cannot be deleted.
+- **Shifts & school days:**
+  - The school runs one or more shifts (Morning, Day …), added, renamed or switched off in Class Routine → Days, Shifts & Periods. With one active shift the shift choice is hidden everywhere.
+  - Every student has a shift (Add / Update Student, Bulk Add column **Shift**, student list filter). Roll numbers are unique per class, section and shift; class teachers, attendance and routines are per class-section **and shift**.
+  - School days of the week are set there too (e.g. Sat – Thu or Sun – Thu); the other days are weekends for the routine, attendance and the holiday calendar.
+- **Class Routine:**
+  - Periods with times for each shift (copy them from another shift with a new start time); tiffin / prayer marked as a break.
+  - Weekly routine for the school days per class-section and shift: subject, teacher (filled from the subject teacher) and room. A teacher who is busy in another class at an overlapping time (in any shift) is flagged and cannot be saved. Copy from the other section, clear, print.
+  - Teacher-wise view with periods a week. Teachers see **My Routine**; students see their class routine. Both dashboards show today's classes.
+- **Notice Board:** notices for everyone, students only or staff only, optionally for selected classes. Categories (Exam Routine, Exam, Holiday, Event, Fees …), publish / show-until dates, pin to top, an attachment (PDF, image, Word, Excel up to 5 MB, saved under `wwwroot/uploads/notices/`) and an exam schedule table that can be filled from a class's subjects. Shown on the student portal, the teacher portal and the dashboards.
+- **Student portal:** dashboard (today's classes, notices), my fees, payment history (receipts), my results (published terms only), my attendance (month calendar), class routine, notices, my profile, and change password.
+- **Staff, Users & Access, Settings** (school profile, sections).
 
 ## Structure
 ```

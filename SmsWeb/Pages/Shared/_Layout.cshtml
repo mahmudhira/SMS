@@ -1,38 +1,43 @@
 @{
     var school = ViewData["School"] as School ?? new School();
     var path = Context.Request.Path.Value ?? "";
-    var items = Menu.For(User).ToList();
-    var active = items.Where(i => path.Equals(i.Url, StringComparison.OrdinalIgnoreCase) || (i.Url != "/Admin" && path.StartsWith(i.Url + "/", StringComparison.OrdinalIgnoreCase)))
-                      .OrderByDescending(i => i.Url.Length).FirstOrDefault();
+    var items = Menu.For(Context).ToList();
+    var active = Menu.Match(path.TrimEnd('/') is { Length: > 0 } p ? p : "/Admin");
+    if (active != null && !items.Contains(active)) active = null;
     var role = User.FindFirstValue(ClaimTypes.Role);
 }
 <!DOCTYPE html>
 <html lang="en">
 <head><partial name="_Head" /></head>
-<body data-role="admin">
+<body data-role="admin" data-logo="@Ui.LogoSrc()" data-school="@school.Name" data-school-sub="@string.Join(" · ", new[] { school.Address, school.Phone != null ? "Phone " + school.Phone : null, school.EIIN != null ? "EIIN " + school.EIIN : null }.Where(x => !string.IsNullOrWhiteSpace(x)))">
 <aside class="sidebar" aria-label="Main navigation">
   <div class="sb-brand"><div class="sb-logo">@Ui.Logo(Url.Content("~/"), 40)</div><div class="sb-text"><strong>@school.Name</strong><small>School Management</small></div></div>
   <nav class="sb-nav">
+    @{ string? zone = null; }
     @foreach (var g in items.GroupBy(m => Menu.SectionOf(m)))
     {
+        // a small heading (Academic, Accounts, Administration) above the first group of each zone
+        var z = Menu.ZoneOf(g.Key);
+        if (z != null && z != zone) { <div class="sb-head">@z</div> }
+        zone = z;
         // Main items and one-item groups stay flat; every other section is a collapsible group (only the active one starts open)
         if (g.Key == "Main" || g.Count() == 1)
         {
-            foreach (var m in g) { <a class="sb-link @(m == active ? "active" : "")" href="@m.Url" title="@m.Title"><i class="bi @m.Icon"></i><span>@m.Title</span></a> }
+            foreach (var m in g) { <a class="sb-link @(m == active ? "active" : "")" href="@m.Url" title="@m.Title" data-tone="@(g.Key == "Main" ? "main" : Menu.SectionTone(g.Key))"><i class="bi @m.Icon sb-tile"></i><span>@m.Title</span></a> }
             continue;
         }
         var open = g.Contains(active!);
         var gid = "sbg-" + g.Key.Replace(" ", "").Replace("&", "");
         <div class="sb-group @(open ? "open" : "")">
-          <button type="button" class="sb-link sb-group-btn @(open ? "has-active" : "")" aria-expanded="@(open ? "true" : "false")" aria-controls="@gid" title="@g.Key">
-            <i class="bi @Menu.SectionIcon(g.Key)"></i><span>@g.Key</span><i class="bi bi-chevron-down sb-caret"></i></button>
-          <div class="sb-sub" id="@gid">
+          <button type="button" class="sb-link sb-group-btn @(open ? "has-active" : "")" aria-expanded="@(open ? "true" : "false")" aria-controls="@gid" title="@g.Key" data-tone="@Menu.SectionTone(g.Key)">
+            <i class="bi @Menu.SectionIcon(g.Key) sb-tile"></i><span>@g.Key</span><span class="sb-count">@g.Count()</span><i class="bi bi-chevron-down sb-caret"></i></button>
+          <div class="sb-sub" id="@gid"><div class="sb-sub-in">
             @foreach (var m in g) { <a class="sb-link @(m == active ? "active" : "")" href="@m.Url" title="@m.Title"><i class="bi @m.Icon"></i><span>@m.Title</span></a> }
-          </div>
+          </div></div>
         </div>
     }
   </nav>
-  <div class="sb-foot sb-text"><i class="bi bi-calendar-check me-1"></i>Academic Year @school.CurrentYear</div>
+  <div class="sb-foot"><a class="sb-me" href="/Account/ChangePassword" title="@User.Identity?.Name">@Ui.Avatar(User.Identity?.Name, 34)<div class="sb-text lh-sm"><b>@User.Identity?.Name</b><small>@(role == "Admin" ? "Super Admin" : role) · AY @school.CurrentYear</small></div></a></div>
 </aside>
 <div class="sb-backdrop"></div>
 <div class="main">
@@ -43,14 +48,14 @@
       <div class="crumb"><a href="/Admin">Home</a>@(ViewData["Crumb"] is string c ? " / " + c : "") / @ViewData["Title"]</div>
     </div>
     <div class="ms-auto d-flex align-items-center gap-2">
-      @if (User.IsInRole("Admin") || User.IsInRole("Manager") || User.IsInRole("Accountant"))
+      @if (items.Any(i => i.Key == "collection"))
       {
-        <form class="tb-search d-none d-lg-block" action="/Admin/Collection" method="get"><i class="bi bi-search"></i><input class="form-control form-control-sm" name="id" placeholder="Student ID → collect fee" aria-label="Quick student search"></form>
+        <form class="tb-search d-none d-lg-block" action="/Admin/Collection" method="get" id="tbSearch" autocomplete="off"><i class="bi bi-search"></i><input class="form-control form-control-sm" name="id" placeholder="Student ID / name → collect fee" aria-label="Quick student search" required><button class="tb-go" title="Search" aria-label="Search"><i class="bi bi-arrow-right"></i></button><div class="tb-sugg dropdown-menu" role="listbox"></div></form>
       }
       <div class="dropdown">
         <a href="#" class="tb-user" data-bs-toggle="dropdown">@Ui.Avatar(User.Identity?.Name, 34)<div class="d-none d-md-block lh-sm"><div class="fw-semi">@User.Identity?.Name</div><small class="text-muted">@(role == "Admin" ? "Super Admin" : role) · @User.FindFirstValue(ClaimTypes.NameIdentifier)</small></div><i class="bi bi-chevron-down small text-muted"></i></a>
         <ul class="dropdown-menu dropdown-menu-end">
-          @if (role == "Admin") { <li><a class="dropdown-item" href="/Admin/Settings"><i class="bi bi-gear me-2"></i>Settings</a></li><li><a class="dropdown-item" href="/Admin/Users"><i class="bi bi-shield-lock me-2"></i>Users &amp; Access</a></li> }
+          @foreach (var m in items.Where(i => i.Key is "settings" or "users")) { <li><a class="dropdown-item" href="@m.Url"><i class="bi @m.Icon me-2"></i>@m.Title</a></li> }
           @if (User.FindFirstValue("staffId") is { Length: > 0 }) { <li><a class="dropdown-item" href="/Admin/Me"><i class="bi bi-person-vcard me-2"></i>My profile &amp; payslips</a></li> }
           <li><a class="dropdown-item" href="/Account/ChangePassword"><i class="bi bi-key me-2"></i>Change password</a></li>
           <li><hr class="dropdown-divider"></li>

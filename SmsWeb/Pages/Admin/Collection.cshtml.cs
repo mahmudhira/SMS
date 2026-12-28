@@ -44,16 +44,38 @@ public class CollectionModel(Db db) : AppPage(db)
     public decimal LateFine(LedgerLine l) => Heads.FirstOrDefault(h => h.FeeHeadId == l.FeeHeadId)?.LateFine ?? 0;
     public decimal Arrear => Rows.Where(r => r.Arrear).Sum(r => r.Due);
 
-    public async Task OnGetAsync()
+    /// <summary>Top bar quick search: students whose ID, name, phone or father's name match (active ones first).</summary>
+    public async Task<IActionResult> OnGetFindAsync(string? q)
+    {
+        q = (q ?? "").Trim();
+        if (q.Length == 0) return new JsonResult(Array.Empty<object>());
+        var all = await Db.List<SmsWeb.Pages.Admin.Students.EditModel.PickRow>("dbo.usp_Student_Pick");
+        bool Has(string? v) => v != null && v.Contains(q, StringComparison.OrdinalIgnoreCase);
+        var hits = all.Where(s => Has(s.StudentId) || Has(s.Name) || Has(s.Phone))
+            .OrderBy(s => s.Status == "Active" ? 0 : 1)
+            .ThenBy(s => s.StudentId.Equals(q, StringComparison.OrdinalIgnoreCase) ? 0 : s.StudentId.StartsWith(q, StringComparison.OrdinalIgnoreCase) || s.Name.StartsWith(q, StringComparison.OrdinalIgnoreCase) ? 1 : 2)
+            .Take(8)
+            .Select(s => new { id = s.StudentId, name = s.Name, cls = $"{s.ClassName} – {s.Section}", roll = s.Roll, phone = s.Phone, status = s.Status, shift = MultiShift ? s.ShiftName : null });
+        return new JsonResult(hits);
+    }
+
+    public async Task<IActionResult> OnGetAsync()
     {
         Heads = await Db.List<FeeHead>("dbo.usp_FeeHead_List");
         Today = await Db.List<TodayRow>("dbo.usp_Collection_Today");
         Pick = await Db.List<SmsWeb.Pages.Admin.Students.EditModel.PickRow>("dbo.usp_Student_Pick");
         if (!string.IsNullOrEmpty(Rcpt)) Saved = await Db.One<ReceiptHeader>("dbo.usp_Receipt_Get", new { ReceiptNo = Rcpt });
-        if (string.IsNullOrWhiteSpace(Id)) return;
+        if (string.IsNullOrWhiteSpace(Id)) return Page();
         Id = Id.Trim();
         S = await Db.One<SmsWeb.Data.Student>("dbo.usp_Student_Get", new { StudentId = Id });
-        if (S == null) { Flash("No student found with ID " + Id, "error"); return; }
+        if (S == null)
+        {
+            // not an exact Student ID (a name, phone or part of an ID): show the matching students instead
+            if (Menu.Allows(HttpContext.Items[Menu.AccessKey] as ISet<string>, "/Admin/Students", null))
+                return Redirect("/Admin/Students?Status=All&Q=" + Uri.EscapeDataString(Id));
+            Flash("No student found with ID " + Id, "error");
+            return Page();
+        }
         (Sum, Lines) = await Db.Multi("dbo.usp_Student_Ledger", new { S.StudentId }, async g => (await g.ReadFirstAsync<LedgerSummary>(), (await g.ReadAsync<LedgerLine>()).ToList()));
         History = await Db.List<ReceiptHeader>("dbo.usp_Receipt_ListByStudent", new { S.StudentId });
 
@@ -63,6 +85,7 @@ public class CollectionModel(Db db) : AppPage(db)
         Cols = shown.Select(l => l.FeeHeadId).Distinct().OrderBy(id => order.GetValueOrDefault(id, 99)).Select(id => Heads.First(h => h.FeeHeadId == id)).ToList();
         Rows = shown.GroupBy(l => (l.FeeYear, M: l.FeeMonth ?? 1)).OrderBy(g => g.Key.FeeYear).ThenBy(g => g.Key.M)
             .Select(g => new Row(g.Key.FeeYear, g.Key.M, g.ToList(), g.All(i => !i.IsDue), g.Key.FeeYear < S.SessionYear, g.Any(IsOverdue))).ToList();
+        return Page();
     }
 
     public async Task<IActionResult> OnPostAsync(string id, int[] feeIds, decimal waiver, string? waiverReason, string? waiverNote, decimal fine,

@@ -34,7 +34,7 @@
       <div class="flex-grow-1">
         <div class="d-flex flex-wrap align-items-center gap-2"><h5 class="mb-0">@s.Name</h5><span class="badge bs-warning"><i class="bi bi-pencil-square me-1"></i>Editing</span>
           <span>@Ui.Status(s.Status)@if (s.Status == "Inactive" && !string.IsNullOrEmpty(s.InactiveReason)) { <small class="text-muted"> @s.InactiveReason@(s.InactiveDate.HasValue ? " · since " + Fmt.Date(s.InactiveDate) : "")</small> }</span></div>
-        <div class="small text-muted mt-1"><span class="mono fw-semi text-dark">ID @s.StudentId</span> · @s.ClassName – @s.Section · Roll @s.Roll · @s.Category · Admitted @Fmt.Date(s.AdmissionDate)</div>
+        <div class="small text-muted mt-1"><span class="mono fw-semi text-dark">ID @s.StudentId</span> · @s.ClassName – @s.Section@(Model.MultiShift ? " · " + s.ShiftName + " shift" : "") · Roll @s.Roll · @s.Category · Admitted @Fmt.Date(s.AdmissionDate)</div>
         <div class="small mt-1">
           <i class="bi bi-telephone me-1 text-muted"></i>@s.Phone
           @if (!string.IsNullOrEmpty(s.Email)) { <i class="bi bi-envelope ms-2 me-1 text-muted"></i>@s.Email }
@@ -89,7 +89,13 @@
         <div class="form-section-title"><i class="bi bi-mortarboard"></i>Academic Information</div>
         <div class="row g-3">
           <div class="col-md-4"><label class="form-label">Class <span class="req">*</span></label><select class="form-select" id="cls" name="S.ClassId" required>@foreach (var c in Model.Classes) { <option value="@c.ClassId" selected="@(c.ClassId == s.ClassId)">@c.Name</option> }</select></div>
-          <div class="col-md-2"><label class="form-label">Section <span class="req">*</span></label><select class="form-select" id="section" name="S.Section">@foreach (var x in new[] { "A", "B" }) { <option selected="@(s.Section == x)">@x</option> }</select></div>
+          @if (Model.MultiShift)
+          {
+            <div class="col-md-2"><label class="form-label" for="shift">Shift <span class="req">*</span></label><select class="form-select" id="shift" name="S.ShiftId">@foreach (var x in Model.Shifts) { <option value="@x.ShiftId" selected="@(s.ShiftId == x.ShiftId)">@x.Name</option> }</select></div>
+          }
+          else { <input type="hidden" id="shift" name="S.ShiftId" value="@(Model.Shifts.FirstOrDefault()?.ShiftId ?? 1)"> }
+          <div class="col-md-2"><label class="form-label">Section <span class="req">*</span></label><select class="form-select" id="section" name="S.Section">@foreach (var x in Model.SectionNames) { <option selected="@(s.Section == x)">@x</option> }@if (!Model.IsSection(s.Section) && Model.IsEdit) { <option selected>@s.Section</option> }</select>
+            @if (Model.IsAdmin) { <a class="small" href="/Admin/Settings#sections" target="_blank"><i class="bi bi-gear me-1"></i>Manage sections</a> }</div>
           <div class="col-md-2"><label class="form-label">Roll <span class="req">*</span></label><input type="number" min="1" class="form-control" id="roll" name="S.Roll" value="@s.Roll" required></div>
           <div class="col-md-4"><label class="form-label">Category <span class="req">*</span></label><select class="form-select" id="category" name="S.CategoryId">@foreach (var c in Model.Categories) { <option value="@c.CategoryId" selected="@(c.CategoryId == s.CategoryId)">@c.Name</option> }</select></div>
           <div class="col-md-4"><label class="form-label">Session <span class="req">*</span></label>
@@ -171,8 +177,8 @@ $(function () {
     pick: @Json.Serialize(Model.Pick)
   };
   const mShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const FIELDS = ['name', 'dob', 'gender', 'blood', 'cls', 'section', 'roll', 'category', 'admission', 'status', 'inactiveReason', 'inactiveNote', 'father', 'mother', 'phone', 'email', 'address'];
-  const LABELS = { name: 'Name', dob: 'Date of birth', gender: 'Gender', blood: 'Blood group', cls: 'Class', section: 'Section', roll: 'Roll', category: 'Category', admission: 'Admission date', status: 'Status', inactiveReason: 'Inactive reason', inactiveNote: 'Inactive note', father: "Father's name", mother: "Mother's name", phone: 'Phone', email: 'Email', address: 'Address', pwd: 'Password', months: 'Payable months', ovr: 'Student-specific fee', photo: 'Photo' };
+  const FIELDS = ['name', 'dob', 'gender', 'blood', 'cls', 'shift', 'section', 'roll', 'category', 'admission', 'status', 'inactiveReason', 'inactiveNote', 'father', 'mother', 'phone', 'email', 'address'];
+  const LABELS = { name: 'Name', dob: 'Date of birth', gender: 'Gender', blood: 'Blood group', cls: 'Class', shift: 'Shift', section: 'Section', roll: 'Roll', category: 'Category', admission: 'Admission date', status: 'Status', inactiveReason: 'Inactive reason', inactiveNote: 'Inactive note', father: "Father's name", mother: "Mother's name", phone: 'Phone', email: 'Email', address: 'Address', pwd: 'Password', months: 'Payable months', ovr: 'Student-specific fee', photo: 'Photo' };
 
   /* ---- fee engine (same priority as the server): Student > Class + Category > Category > Class Default ---- */
   const findRule = (head, scope, cls, cat, month) => {
@@ -214,7 +220,7 @@ $(function () {
     if (!D.edit) $('#sessHelp').text(curSess() > D.year ? `Admitted now for ${curSess()}: Jan–Dec ${curSess()} payable (advance).` : 'Running session.');
   }
   const nextId = () => (D.nextIds.find(x => x.classId === curCls() && x.sessionYear === curSess()) || {}).nextId || '';
-  const nextRoll = () => (D.nextRolls.find(x => x.classId === curCls() && x.section === $('#section').val() && x.sessionYear === curSess()) || {}).nextRoll || 1;
+  const nextRoll = () => (D.nextRolls.find(x => x.classId === curCls() && x.section === $('#section').val() && x.shiftId === +$('#shift').val() && x.sessionYear === curSess()) || {}).nextRoll || 1;
   const syncInactive = () => { const off = $('#status').val() === 'Inactive'; $('.inact-box').toggle(off); if (!off) $('#inactiveNote').removeClass('is-invalid'); };
 
   /* ---- snapshot of the loaded student, to list and confirm changes ---- */
@@ -267,7 +273,7 @@ $(function () {
   $('#status').on('change', syncInactive);
   $('#session').on('change', () => { if (!D.edit) { $('#sid').val(nextId()); $('#roll').val(nextRoll()); } syncSess(); });
   $('#cls').on('change', () => { if (!D.edit) { $('#sid').val(nextId()); $('#roll').val(nextRoll()); } renderMonths(checkedMonths()); renderOverrides(); });
-  $('#section').on('change', () => { if (!D.edit) $('#roll').val(nextRoll()); });
+  $('#section, #shift').on('change', () => { if (!D.edit) $('#roll').val(nextRoll()); });
   $('#category').on('change', renderOverrides);
   $('#genId').on('click', () => $('#sid').val(nextId()));
   $('#useDefault').on('change', () => renderMonths(checkedMonths()));

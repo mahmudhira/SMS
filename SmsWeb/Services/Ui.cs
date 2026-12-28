@@ -45,8 +45,13 @@ public static class Ui
     public static IHtmlContent Badge(string? text, string tone) => new HtmlString($"<span class=\"badge bs-{tone}\">{E(text)}</span>");
     public static IHtmlContent Status(string? s) => Badge(s, Fmt.StatusTone(s));
 
+    /// <summary>The logo uploaded in Settings (set on every request); null = the built-in logo.</summary>
+    public static string? CustomLogo { get; set; }
+    /// <summary>URL of the school logo: the uploaded one, else the built-in small (160 px) or large (512 px) file.</summary>
+    public static string LogoSrc(bool large = true) => CustomLogo ?? (large ? "/img/logo-512.webp" : "/img/logo-160.webp");
+
     public static IHtmlContent Logo(string basePath, int size = 40, string cls = "") =>
-        new HtmlString($"<img src=\"{basePath}img/logo-{(size > 90 ? 512 : 160)}.webp\" alt=\"School logo\" class=\"school-logo {cls}\" width=\"{size}\" height=\"{size}\">");
+        new HtmlString($"<img src=\"{E(LogoSrc(size > 90))}\" alt=\"School logo\" class=\"school-logo {cls}\" width=\"{size}\" height=\"{size}\">");
 
     public static IHtmlContent Kpi(string icon, string tone, string label, string value, string? sub = null, string col = "col-6 col-xl-3") =>
         new HtmlString($"<div class=\"{col}\"><div class=\"card h-100\"><div class=\"card-body kpi\"><div class=\"kpi-icon ic-{tone}\"><i class=\"bi {icon}\"></i></div><div><div class=\"kpi-label\">{E(label)}</div><div class=\"kpi-value\">{E(value)}</div>{(sub != null ? $"<div class=\"kpi-sub\">{E(sub)}</div>" : "")}</div></div></div></div>");
@@ -56,10 +61,10 @@ public static class Ui
         ["P"] = ("Present", "success"), ["L"] = ("Late", "warning"), ["A"] = ("Absent", "danger"), ["V"] = ("Leave", "info")
     };
     public static IHtmlContent AttBadge(string? s) => s != null && Att.TryGetValue(s, out var a) ? Badge(a.Label, a.Tone) : Badge("Not taken", "secondary");
-    public static bool IsWeekend(DateTime d) => d.DayOfWeek is DayOfWeek.Friday or DayOfWeek.Saturday;
+    public static bool IsWeekend(DateTime d) => !SmsWeb.Data.Week.IsSchoolDay(d);
     public static string HolidayClass(string? type) => type switch { "Religious" => "t-religious", "School vacation" => "t-vacation", "Exam break" => "t-exam", "Other" => "t-other", _ => "" };
 
-    /// <summary>Month calendar (week starts Saturday; Friday and Saturday are weekends). The cell callback returns extra classes, a tooltip and inner HTML.</summary>
+    /// <summary>Month calendar (week starts Saturday; weekends follow the school days setting). The cell callback returns extra classes, a tooltip and inner HTML.</summary>
     public static IHtmlContent Calendar(int year, int month, Func<DateTime, (string Cls, string Title, string Html)> cell)
     {
         var first = new DateTime(year, month, 1);

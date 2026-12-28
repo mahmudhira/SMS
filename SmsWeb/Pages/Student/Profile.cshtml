@@ -5,7 +5,7 @@
 <div class="row g-3">
   <div class="col-lg-4"><div class="card h-100"><div class="card-body text-center">
     @Ui.Avatar(s.Name, 88)<h4 class="mt-3 mb-0">@s.Name</h4><div class="text-muted">ID <span class="mono">@s.StudentId</span></div>
-    <div class="mt-2">@Ui.Status(s.Status) <span class="badge bs-primary">@s.ClassName-@s.Section · Roll @s.Roll</span></div>
+    <div class="mt-2">@Ui.Status(s.Status) <span class="badge bs-primary">@s.ClassName-@s.Section · Roll @s.Roll</span>@if (Model.MultiShift) { <span class="badge bs-teal ms-1">@s.ShiftName shift</span> }</div>
     <div class="small text-muted mt-2">Session @s.SessionYear · Class teacher @(s.ClassTeacher ?? "—")</div>
   </div></div></div>
   <div class="col-lg-8">

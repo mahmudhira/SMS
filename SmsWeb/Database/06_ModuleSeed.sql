@@ -108,7 +108,7 @@ BEGIN
                ISNULL(ct.Name, N'Class teacher'), DATEADD(MINUTE, 555, CAST(d.D AS DATETIME2(0)))
         FROM dbo.fn_SchoolDays(@from, @to) d
         JOIN dbo.Student s ON s.Status = 'Active' AND s.SessionYear = @y AND s.AdmissionDate <= d.D
-        LEFT JOIN dbo.Staff ct ON ct.ClassTeacherClassId = s.ClassId AND ct.ClassTeacherSection = s.Section
+        LEFT JOIN dbo.ClassTeacher cth ON cth.ClassId = s.ClassId AND cth.Section = s.Section AND cth.ShiftId = s.ShiftId LEFT JOIN dbo.Staff ct ON ct.StaffId = cth.StaffId
         CROSS APPLY (SELECT ABS(CHECKSUM(HASHBYTES('MD5', CONCAT(s.StudentId, d.D)))) % 100 AS v) h;
     END
 END
@@ -178,4 +178,12 @@ IF NOT EXISTS (SELECT 1 FROM dbo.SpecialPayHead)
         (N'Overtime', N'Work beyond office hours', 2),
         (N'Exam Script Evaluation', N'Checking exam answer scripts (khata dekha)', 3),
         (N'Invigilation Allowance', N'Exam hall duty', 4);
+GO
+
+/* class routine: a default school day (8 periods of 40 minutes, tiffin after the 4th) */
+IF NOT EXISTS (SELECT 1 FROM dbo.RoutinePeriod)
+    INSERT dbo.RoutinePeriod (Label, StartTime, EndTime, IsBreak) VALUES
+        (N'1st Period', '08:00', '08:40', 0), (N'2nd Period', '08:40', '09:20', 0), (N'3rd Period', '09:20', '10:00', 0), (N'4th Period', '10:00', '10:40', 0),
+        (N'Tiffin', '10:40', '11:10', 1),
+        (N'5th Period', '11:10', '11:50', 0), (N'6th Period', '11:50', '12:30', 0), (N'7th Period', '12:30', '13:10', 0);
 GO

@@ -48,7 +48,7 @@ public class EditModel(Db db, IWebHostEnvironment env) : AppPage(db)
             S.AdmissionDate = DateTime.Today;
             S.Relation = "Father";
             if (int.TryParse(Request.Query["classId"], out var cid)) S.ClassId = cid;
-            if (Request.Query["section"] is { Count: > 0 } sec && sec[0] is "A" or "B") S.Section = sec[0]!;
+            if (Request.Query["section"] is { Count: > 0 } sec && IsSection(sec[0])) S.Section = sec[0]!;
         }
         await LoadLookups();
         if (!IsEdit)
@@ -123,7 +123,7 @@ public class EditModel(Db db, IWebHostEnvironment env) : AppPage(db)
         var ovr = ReadOverrides();
         var ok = await Try(() => Db.Exec("dbo.usp_Student_Save", new
         {
-            StudentId = id, Name = S.Name.Trim(), S.Gender, S.DateOfBirth, S.BloodGroup, S.ClassId, S.Section, S.Roll,
+            StudentId = id, Name = S.Name.Trim(), S.Gender, S.DateOfBirth, S.BloodGroup, S.ClassId, S.Section, S.Roll, S.ShiftId,
             Guardian = guardian, Relation = relation, Phone = S.Phone?.Trim(), Email = S.Email?.Trim(), Address = S.Address?.Trim(),
             S.AdmissionDate, SessionYear = year, Password = string.IsNullOrEmpty(Password) ? null : Password,
             FatherName = father, MotherName = mother, S.CategoryId, PhotoPath = photoPath,
@@ -152,7 +152,7 @@ public class EditModel(Db db, IWebHostEnvironment env) : AppPage(db)
     }
 
     public class IdSlot { public int ClassId { get; set; } public int SessionYear { get; set; } public string NextId { get; set; } = ""; }
-    public class RollSlot { public int ClassId { get; set; } public string Section { get; set; } = ""; public int SessionYear { get; set; } public int NextRoll { get; set; } }
+    public class RollSlot { public int ClassId { get; set; } public string Section { get; set; } = ""; public int ShiftId { get; set; } public int SessionYear { get; set; } public int NextRoll { get; set; } }
     public class PickRow
     {
         public string StudentId { get; set; } = "";
@@ -164,5 +164,6 @@ public class EditModel(Db db, IWebHostEnvironment env) : AppPage(db)
         public string Status { get; set; } = "";
         public string? PhotoPath { get; set; }
         public int SessionYear { get; set; }
+        public string? ShiftName { get; set; }
     }
 }

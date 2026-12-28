@@ -1,7 +1,7 @@
 @page
 @model SmsWeb.Pages.Admin.Salary.Special.IndexModel
 @{
-  ViewData["Title"] = "Special Payment"; ViewData["Crumb"] = "Staff & Accounts";
+  ViewData["Title"] = "Special Payment"; ViewData["Crumb"] = "Payroll & Expense";
   var live = Model.Rows.Where(r => !r.IsVoid).ToList();
   var today = DateTime.Today;
   var activeHeads = Model.Heads.Where(h => h.IsActive).ToList();

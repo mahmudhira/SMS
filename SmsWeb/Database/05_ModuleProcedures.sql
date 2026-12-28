@@ -7,17 +7,19 @@ SET NOCOUNT ON;
 GO
 
 /* ---------- calendar helpers ---------- */
-/* 1 when the date is a Friday or Saturday (independent of SET DATEFIRST / language; 1900-01-05 was a Friday). */
+/* 1 when the date is not one of the school days set in School.SchoolDays (0 = Sunday; independent of SET DATEFIRST; 1900-01-07 was a Sunday). */
 CREATE OR ALTER FUNCTION dbo.fn_IsWeekend (@d DATE) RETURNS BIT AS
 BEGIN
-    RETURN CASE WHEN DATEDIFF(DAY, '19000105', @d) % 7 IN (0, 1) THEN 1 ELSE 0 END;
+    DECLARE @dow CHAR(1) = CAST(DATEDIFF(DAY, '19000107', @d) % 7 AS CHAR(1));
+    DECLARE @days VARCHAR(20) = ISNULL((SELECT SchoolDays FROM dbo.School WHERE SchoolId = 1), '0,1,2,3,4');
+    RETURN CASE WHEN CHARINDEX(@dow, @days) > 0 THEN 0 ELSE 1 END;
 END
 GO
 /* Why a date is not a school day ('' = school day). */
 CREATE OR ALTER FUNCTION dbo.fn_OffReason (@d DATE) RETURNS NVARCHAR(120) AS
 BEGIN
     DECLARE @t NVARCHAR(100) = (SELECT Title FROM dbo.Holiday WHERE HolidayDate = @d);
-    RETURN CASE WHEN @t IS NOT NULL THEN @t WHEN dbo.fn_IsWeekend(@d) = 1 THEN N'Weekend (Friday / Saturday)' ELSE N'' END;
+    RETURN CASE WHEN @t IS NOT NULL THEN @t WHEN dbo.fn_IsWeekend(@d) = 1 THEN N'Weekend' ELSE N'' END;
 END
 GO
 /* School days (not weekend, not holiday) between two dates, never past today. */
@@ -289,21 +291,22 @@ END
 GO
 
 /* ---------- student attendance ---------- */
-CREATE OR ALTER PROCEDURE dbo.usp_StudentAtt_Sheet @AttDate DATE, @ClassId INT, @Section CHAR(1) AS
+CREATE OR ALTER PROCEDURE dbo.usp_StudentAtt_Sheet @AttDate DATE, @ClassId INT, @Section NVARCHAR(30), @ShiftId INT = 1 AS
 BEGIN
     SET NOCOUNT ON;
     DECLARE @y INT = (SELECT CurrentYear FROM dbo.School WHERE SchoolId = 1);
     SELECT dbo.fn_OffReason(@AttDate) AS OffReason, MAX(a.MarkedBy) AS TakenBy, MAX(a.MarkedAt) AS TakenAt, COUNT(a.StudentId) AS Marked,
-           (SELECT Name FROM dbo.Staff WHERE ClassTeacherClassId = @ClassId AND ClassTeacherSection = @Section) AS ClassTeacher
-    FROM dbo.StudentAttendance a WHERE a.AttDate = @AttDate AND a.ClassId = @ClassId AND a.Section = @Section;
+           (SELECT st.Name FROM dbo.ClassTeacher ct JOIN dbo.Staff st ON st.StaffId = ct.StaffId WHERE ct.ClassId = @ClassId AND ct.Section = @Section AND ct.ShiftId = @ShiftId) AS ClassTeacher
+    FROM dbo.StudentAttendance a JOIN dbo.Student s ON s.StudentId = a.StudentId AND s.ShiftId = @ShiftId
+    WHERE a.AttDate = @AttDate AND a.ClassId = @ClassId AND a.Section = @Section;
     SELECT s.StudentId, s.Name, s.Roll, s.Gender, a.Status,
            (SELECT COUNT(*) FROM dbo.StudentAttendance x WHERE x.StudentId = s.StudentId AND x.Status = 'A' AND x.AttDate BETWEEN DATEADD(DAY, -30, @AttDate) AND @AttDate) AS Absent30
     FROM dbo.Student s LEFT JOIN dbo.StudentAttendance a ON a.AttDate = @AttDate AND a.StudentId = s.StudentId
-    WHERE s.ClassId = @ClassId AND s.Section = @Section AND s.Status = 'Active' AND s.SessionYear = @y AND s.AdmissionDate <= @AttDate
+    WHERE s.ClassId = @ClassId AND s.Section = @Section AND s.ShiftId = @ShiftId AND s.Status = 'Active' AND s.SessionYear = @y AND s.AdmissionDate <= @AttDate
     ORDER BY s.Roll;
 END
 GO
-CREATE OR ALTER PROCEDURE dbo.usp_StudentAtt_Save @AttDate DATE, @ClassId INT, @Section CHAR(1), @Rows dbo.AttList READONLY, @By NVARCHAR(100) AS
+CREATE OR ALTER PROCEDURE dbo.usp_StudentAtt_Save @AttDate DATE, @ClassId INT, @Section NVARCHAR(30), @Rows dbo.AttList READONLY, @By NVARCHAR(100), @ShiftId INT = 1 AS
 BEGIN
     SET NOCOUNT ON; SET XACT_ABORT ON;
     IF @AttDate > CAST(GETDATE() AS DATE) THROW 50150, 'Attendance cannot be taken for a future date.', 1;
@@ -311,14 +314,16 @@ BEGIN
     IF @off <> N'' BEGIN DECLARE @m NVARCHAR(200) = N'No attendance on an off day: ' + @off + N'.'; THROW 50151, @m, 1; END
     IF EXISTS (SELECT 1 FROM @Rows WHERE Status NOT IN ('P','A','L','V')) THROW 50152, 'Unknown attendance status.', 1;
     BEGIN TRAN;
-    DELETE dbo.StudentAttendance WHERE AttDate = @AttDate AND ClassId = @ClassId AND Section = @Section;
+    DELETE a FROM dbo.StudentAttendance a JOIN dbo.Student s ON s.StudentId = a.StudentId AND s.ShiftId = @ShiftId
+    WHERE a.AttDate = @AttDate AND a.ClassId = @ClassId AND a.Section = @Section;
     INSERT dbo.StudentAttendance (AttDate, StudentId, ClassId, Section, Status, MarkedBy)
     SELECT @AttDate, r.Id, @ClassId, @Section, r.Status, @By FROM @Rows r
-    JOIN dbo.Student s ON s.StudentId = r.Id AND s.ClassId = @ClassId AND s.Section = @Section;
+    JOIN dbo.Student s ON s.StudentId = r.Id AND s.ClassId = @ClassId AND s.Section = @Section AND s.ShiftId = @ShiftId;
     COMMIT;
-    SELECT SUM(CASE WHEN Status = 'P' THEN 1 ELSE 0 END) AS P, SUM(CASE WHEN Status = 'A' THEN 1 ELSE 0 END) AS A,
-           SUM(CASE WHEN Status = 'L' THEN 1 ELSE 0 END) AS L, SUM(CASE WHEN Status = 'V' THEN 1 ELSE 0 END) AS V
-    FROM dbo.StudentAttendance WHERE AttDate = @AttDate AND ClassId = @ClassId AND Section = @Section;
+    SELECT SUM(CASE WHEN a.Status = 'P' THEN 1 ELSE 0 END) AS P, SUM(CASE WHEN a.Status = 'A' THEN 1 ELSE 0 END) AS A,
+           SUM(CASE WHEN a.Status = 'L' THEN 1 ELSE 0 END) AS L, SUM(CASE WHEN a.Status = 'V' THEN 1 ELSE 0 END) AS V
+    FROM dbo.StudentAttendance a JOIN dbo.Student s ON s.StudentId = a.StudentId AND s.ShiftId = @ShiftId
+    WHERE a.AttDate = @AttDate AND a.ClassId = @ClassId AND a.Section = @Section;
 END
 GO
 /* One student's attendance in a month (student portal calendar). */
@@ -331,7 +336,7 @@ BEGIN
 END
 GO
 /* Attendance summary per student for a class-section and a date range. */
-CREATE OR ALTER PROCEDURE dbo.usp_Report_StudentAtt @ClassId INT = NULL, @Section CHAR(1) = NULL, @From DATE, @To DATE, @StudentId VARCHAR(10) = NULL AS
+CREATE OR ALTER PROCEDURE dbo.usp_Report_StudentAtt @ClassId INT = NULL, @Section NVARCHAR(30) = NULL, @From DATE, @To DATE, @StudentId VARCHAR(10) = NULL AS
 BEGIN
     SET NOCOUNT ON;
     DECLARE @y INT = (SELECT CurrentYear FROM dbo.School WHERE SchoolId = 1);
@@ -353,14 +358,14 @@ CREATE OR ALTER PROCEDURE dbo.usp_StudentAtt_Overview @AttDate DATE AS
 BEGIN
     SET NOCOUNT ON;
     DECLARE @y INT = (SELECT CurrentYear FROM dbo.School WHERE SchoolId = 1);
-    SELECT c.ClassId, c.Name AS ClassName, c.SortOrder, s.Section, COUNT(*) AS Students, COUNT(a.StudentId) AS Marked,
+    SELECT c.ClassId, c.Name AS ClassName, c.SortOrder, s.Section, s.ShiftId, sh.Name AS ShiftName, COUNT(*) AS Students, COUNT(a.StudentId) AS Marked,
            SUM(CASE WHEN a.Status IN ('P','L') THEN 1 ELSE 0 END) AS Present, SUM(CASE WHEN a.Status = 'A' THEN 1 ELSE 0 END) AS Absent,
            MAX(ct.Name) AS ClassTeacher
-    FROM dbo.Student s JOIN dbo.Class c ON c.ClassId = s.ClassId
+    FROM dbo.Student s JOIN dbo.Class c ON c.ClassId = s.ClassId JOIN dbo.Shift sh ON sh.ShiftId = s.ShiftId
     LEFT JOIN dbo.StudentAttendance a ON a.AttDate = @AttDate AND a.StudentId = s.StudentId
-    LEFT JOIN dbo.Staff ct ON ct.ClassTeacherClassId = s.ClassId AND ct.ClassTeacherSection = s.Section
+    LEFT JOIN dbo.ClassTeacher cth ON cth.ClassId = s.ClassId AND cth.Section = s.Section AND cth.ShiftId = s.ShiftId LEFT JOIN dbo.Staff ct ON ct.StaffId = cth.StaffId
     WHERE s.Status = 'Active' AND s.SessionYear = @y
-    GROUP BY c.ClassId, c.Name, c.SortOrder, s.Section ORDER BY c.SortOrder, s.Section;
+    GROUP BY c.ClassId, c.Name, c.SortOrder, s.Section, s.ShiftId, sh.Name, sh.SortOrder ORDER BY sh.SortOrder, c.SortOrder, s.Section;
 END
 GO
 
@@ -480,7 +485,7 @@ GO
 
 /* ---------- promotion ---------- */
 /* Students who were in a class in the running session: still there, already promoted, or inactive. */
-CREATE OR ALTER PROCEDURE dbo.usp_Promotion_List @ClassId INT, @Section CHAR(1) = NULL AS
+CREATE OR ALTER PROCEDURE dbo.usp_Promotion_List @ClassId INT, @Section NVARCHAR(30) = NULL AS
 BEGIN
     SET NOCOUNT ON;
     DECLARE @y INT = (SELECT CurrentYear FROM dbo.School WHERE SchoolId = 1);
@@ -500,7 +505,7 @@ CREATE OR ALTER PROCEDURE dbo.usp_Student_Promote @StudentId VARCHAR(10), @ToCla
 BEGIN
     SET NOCOUNT ON; SET XACT_ABORT ON;
     DECLARE @y INT = (SELECT CurrentYear FROM dbo.School WHERE SchoolId = 1);
-    DECLARE @cls INT, @sec CHAR(1), @roll INT, @sess INT, @status NVARCHAR(10);
+    DECLARE @cls INT, @sec NVARCHAR(30), @roll INT, @sess INT, @status NVARCHAR(10);
     SELECT @cls = ClassId, @sec = Section, @roll = Roll, @sess = SessionYear, @status = Status FROM dbo.Student WHERE StudentId = @StudentId;
     IF @cls IS NULL THROW 50170, 'Student not found.', 1;
     IF @status <> 'Active' THROW 50171, 'Only active students can be promoted.', 1;
@@ -533,7 +538,7 @@ CREATE OR ALTER PROCEDURE dbo.usp_Student_UndoPromotion @StudentId VARCHAR(10) A
 BEGIN
     SET NOCOUNT ON; SET XACT_ABORT ON;
     DECLARE @y INT = (SELECT CurrentYear FROM dbo.School WHERE SchoolId = 1);
-    DECLARE @cls INT, @sec CHAR(1), @roll INT, @out NVARCHAR(20);
+    DECLARE @cls INT, @sec NVARCHAR(30), @roll INT, @out NVARCHAR(20);
     SELECT @cls = ClassId, @sec = Section, @roll = Roll, @out = Outcome FROM dbo.StudentHistory WHERE StudentId = @StudentId AND SessionYear = @y;
     IF @cls IS NULL THROW 50175, 'No promotion to undo for this session.', 1;
     IF EXISTS (SELECT 1 FROM dbo.StudentFee sf JOIN dbo.ReceiptItem ri ON ri.StudentFeeId = sf.StudentFeeId WHERE sf.StudentId = @StudentId AND sf.FeeYear > @y)
@@ -730,17 +735,17 @@ BEGIN
     FROM dbo.Class c CROSS JOIN (VALUES (@y), (@y + 1)) y(Yr)
     CROSS APPLY (SELECT CAST(y.Yr AS VARCHAR(4)) + RIGHT('0' + CAST(c.SortOrder AS VARCHAR(2)), 2) AS Prefix) p;
     /* next free roll of every class-section and session */
-    SELECT c.ClassId, sec.Section, y.Yr AS SessionYear,
-           ISNULL((SELECT MAX(s.Roll) FROM dbo.Student s WHERE s.ClassId = c.ClassId AND s.Section = sec.Section AND s.SessionYear = y.Yr AND s.Status = 'Active'), 0) + 1 AS NextRoll
-    FROM dbo.Class c CROSS JOIN (VALUES ('A'), ('B')) sec(Section) CROSS JOIN (VALUES (@y), (@y + 1)) y(Yr);
+    SELECT c.ClassId, sec.Section, sh.ShiftId, y.Yr AS SessionYear,
+           ISNULL((SELECT MAX(s.Roll) FROM dbo.Student s WHERE s.ClassId = c.ClassId AND s.Section = sec.Section AND s.ShiftId = sh.ShiftId AND s.SessionYear = y.Yr AND s.Status = 'Active'), 0) + 1 AS NextRoll
+    FROM dbo.Class c CROSS JOIN (SELECT Name AS Section FROM dbo.Section WHERE IsActive = 1) sec CROSS JOIN dbo.Shift sh CROSS JOIN (VALUES (@y), (@y + 1)) y(Yr);
 END
 GO
 /* Light student list for search pickers */
 CREATE OR ALTER PROCEDURE dbo.usp_Student_Pick AS
 BEGIN
     SET NOCOUNT ON;
-    SELECT s.StudentId, s.Name, c.Name AS ClassName, s.Section, s.Roll, s.Phone, s.Status, s.PhotoPath, s.SessionYear
-    FROM dbo.Student s JOIN dbo.Class c ON c.ClassId = s.ClassId ORDER BY c.SortOrder, s.Section, s.Roll;
+    SELECT s.StudentId, s.Name, c.Name AS ClassName, s.Section, s.Roll, s.Phone, s.Status, s.PhotoPath, s.SessionYear, sh.Name AS ShiftName
+    FROM dbo.Student s JOIN dbo.Class c ON c.ClassId = s.ClassId LEFT JOIN dbo.Shift sh ON sh.ShiftId = s.ShiftId ORDER BY c.SortOrder, s.Section, s.Roll;
 END
 GO
 
@@ -897,6 +902,376 @@ BEGIN
     IF @@ROWCOUNT = 0 BEGIN ROLLBACK; THROW 50136, 'Payment not found or already void.', 1; END
     UPDATE e SET IsVoid = 1, VoidReason = @Reason, VoidBy = @By, VoidAt = SYSDATETIME()
     FROM dbo.Expense e JOIN dbo.SpecialPayment p ON p.ExpenseId = e.ExpenseId WHERE p.SpecialPaymentId = @SpecialPaymentId;
+    COMMIT;
+END
+GO
+
+/* =========================================================================
+   Class teachers (Exam Setup → Teacher-wise). One teacher per class-section; a teacher may lead several.
+   ========================================================================= */
+CREATE OR ALTER PROCEDURE dbo.usp_ClassTeacher_List AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @y INT = (SELECT CurrentYear FROM dbo.School WHERE SchoolId = 1);
+    SELECT c.ClassId, c.Name AS ClassName, x.Section, sh.ShiftId, sh.Name AS ShiftName, ct.StaffId, st.Name AS TeacherName,
+           (SELECT COUNT(*) FROM dbo.Student s WHERE s.ClassId = c.ClassId AND s.Section = x.Section AND s.ShiftId = sh.ShiftId AND s.Status = 'Active' AND s.SessionYear = @y) AS Students
+    FROM dbo.Class c CROSS JOIN (SELECT Name AS Section, SortOrder AS SecSort FROM dbo.Section WHERE IsActive = 1) x CROSS JOIN dbo.Shift sh
+    LEFT JOIN dbo.ClassTeacher ct ON ct.ClassId = c.ClassId AND ct.Section = x.Section AND ct.ShiftId = sh.ShiftId
+    LEFT JOIN dbo.Staff st ON st.StaffId = ct.StaffId
+    WHERE sh.IsActive = 1
+    ORDER BY c.SortOrder, sh.SortOrder, x.SecSort, x.Section;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_ClassTeacher_Set @ClassId INT, @Section NVARCHAR(30), @StaffId VARCHAR(10) = NULL, @ShiftId INT = 1 AS
+BEGIN
+    SET NOCOUNT ON;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Section WHERE Name = @Section) THROW 50200, N'Unknown section.', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Shift WHERE ShiftId = @ShiftId) THROW 50203, N'Unknown shift.', 1;
+    IF NULLIF(@StaffId, '') IS NULL
+    BEGIN
+        DELETE dbo.ClassTeacher WHERE ClassId = @ClassId AND Section = @Section AND ShiftId = @ShiftId;
+        RETURN;
+    END
+    IF NOT EXISTS (SELECT 1 FROM dbo.Staff WHERE StaffId = @StaffId AND Status = 'Active') THROW 50201, N'Choose an active staff member.', 1;
+    UPDATE dbo.ClassTeacher SET StaffId = @StaffId WHERE ClassId = @ClassId AND Section = @Section AND ShiftId = @ShiftId;
+    IF @@ROWCOUNT = 0 INSERT dbo.ClassTeacher (ClassId, Section, ShiftId, StaffId) VALUES (@ClassId, @Section, @ShiftId, @StaffId);
+END
+GO
+/* Class-sections a teacher leads (attendance, dashboard). */
+CREATE OR ALTER PROCEDURE dbo.usp_Teacher_Classes @StaffId VARCHAR(10) AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT ct.ClassId, c.Name AS ClassName, ct.Section, ct.ShiftId, sh.Name AS ShiftName
+    FROM dbo.ClassTeacher ct JOIN dbo.Class c ON c.ClassId = ct.ClassId JOIN dbo.Shift sh ON sh.ShiftId = ct.ShiftId
+    WHERE ct.StaffId = @StaffId ORDER BY sh.SortOrder, c.SortOrder, ct.Section;
+END
+GO
+/* Tag a set of subjects (any class) to one teacher: the listed subjects get the teacher, the teacher's other subjects are untagged. */
+CREATE OR ALTER PROCEDURE dbo.usp_Subject_TagTeacher @StaffId VARCHAR(10), @SubjectIds dbo.IdList READONLY AS
+BEGIN
+    SET NOCOUNT ON;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Staff WHERE StaffId = @StaffId) THROW 50202, N'Teacher not found.', 1;
+    BEGIN TRAN;
+        UPDATE dbo.Subject SET TeacherStaffId = NULL
+        WHERE TeacherStaffId = @StaffId AND SubjectId NOT IN (SELECT Id FROM @SubjectIds);
+        UPDATE sb SET TeacherStaffId = @StaffId
+        FROM dbo.Subject sb JOIN @SubjectIds i ON i.Id = sb.SubjectId WHERE sb.IsActive = 1;
+    COMMIT;
+END
+GO
+
+/* =========================================================================
+   Class routine
+   ========================================================================= */
+CREATE OR ALTER FUNCTION dbo.fn_DayName (@DayNo TINYINT) RETURNS NVARCHAR(10) AS
+BEGIN
+    RETURN CHOOSE(@DayNo + 1, N'Sunday', N'Monday', N'Tuesday', N'Wednesday', N'Thursday', N'Friday', N'Saturday');
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Period_List @ShiftId INT = NULL AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT p.PeriodId, p.ShiftId, p.Label, p.StartTime, p.EndTime, p.IsBreak,
+           (SELECT COUNT(*) FROM dbo.RoutineSlot s WHERE s.PeriodId = p.PeriodId) AS Used
+    FROM dbo.RoutinePeriod p WHERE @ShiftId IS NULL OR p.ShiftId = @ShiftId ORDER BY p.StartTime;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Period_Save @PeriodId INT = NULL, @Label NVARCHAR(30), @StartTime TIME(0), @EndTime TIME(0), @IsBreak BIT = 0, @ShiftId INT = 1 AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @Label = LTRIM(RTRIM(@Label));
+    IF ISNULL(@Label, N'') = N'' THROW 50210, N'Enter the period name.', 1;
+    IF @EndTime <= @StartTime THROW 50211, N'The end time must be after the start time.', 1;
+    IF @PeriodId IS NOT NULL SET @ShiftId = ISNULL((SELECT ShiftId FROM dbo.RoutinePeriod WHERE PeriodId = @PeriodId), @ShiftId);   -- a period stays in its shift
+    IF NOT EXISTS (SELECT 1 FROM dbo.Shift WHERE ShiftId = @ShiftId) THROW 50213, N'Unknown shift.', 1;
+    DECLARE @clash NVARCHAR(30) = (SELECT TOP 1 Label FROM dbo.RoutinePeriod
+                                   WHERE ShiftId = @ShiftId AND PeriodId <> ISNULL(@PeriodId, 0) AND StartTime < @EndTime AND EndTime > @StartTime);
+    IF @clash IS NOT NULL
+    BEGIN
+        DECLARE @m NVARCHAR(200) = N'The time overlaps with ' + @clash + N'.';
+        THROW 50212, @m, 1;
+    END
+    IF @PeriodId IS NULL
+        INSERT dbo.RoutinePeriod (ShiftId, Label, StartTime, EndTime, IsBreak) VALUES (@ShiftId, @Label, @StartTime, @EndTime, @IsBreak);
+    ELSE
+    BEGIN
+        UPDATE dbo.RoutinePeriod SET Label = @Label, StartTime = @StartTime, EndTime = @EndTime, IsBreak = @IsBreak WHERE PeriodId = @PeriodId;
+        IF @IsBreak = 1 DELETE dbo.RoutineSlot WHERE PeriodId = @PeriodId;     -- a break has no classes
+    END
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Period_Delete @PeriodId INT AS
+BEGIN
+    SET NOCOUNT ON;
+    DELETE dbo.RoutinePeriod WHERE PeriodId = @PeriodId;    -- its routine slots cascade
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Routine_Class @ClassId INT, @Section NVARCHAR(30), @ShiftId INT = 1 AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT r.DayNo, r.PeriodId, r.SubjectId, sb.Name AS Subject, r.TeacherStaffId, st.Name AS TeacherName, r.Room
+    FROM dbo.RoutineSlot r JOIN dbo.RoutinePeriod p ON p.PeriodId = r.PeriodId AND p.ShiftId = @ShiftId
+    LEFT JOIN dbo.Subject sb ON sb.SubjectId = r.SubjectId
+    LEFT JOIN dbo.Staff st ON st.StaffId = r.TeacherStaffId
+    WHERE r.ClassId = @ClassId AND r.Section = @Section;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Routine_Teacher @StaffId VARCHAR(10) AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT r.DayNo, r.PeriodId, p.ShiftId, sh.Name AS ShiftName, p.StartTime, p.EndTime, r.ClassId, c.Name AS ClassName, r.Section, r.SubjectId, sb.Name AS Subject, r.TeacherStaffId, r.Room
+    FROM dbo.RoutineSlot r JOIN dbo.Class c ON c.ClassId = r.ClassId
+    JOIN dbo.RoutinePeriod p ON p.PeriodId = r.PeriodId JOIN dbo.Shift sh ON sh.ShiftId = p.ShiftId
+    LEFT JOIN dbo.Subject sb ON sb.SubjectId = r.SubjectId
+    WHERE r.TeacherStaffId = @StaffId;
+END
+GO
+/* Filled periods per class-section (routine overview). */
+CREATE OR ALTER PROCEDURE dbo.usp_Routine_Overview @ShiftId INT = 1 AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT c.ClassId, c.Name AS ClassName, x.Section,
+           COUNT(CASE WHEN r.SubjectId IS NOT NULL THEN 1 END) AS Filled,
+           COUNT(CASE WHEN r.SubjectId IS NOT NULL AND r.TeacherStaffId IS NULL THEN 1 END) AS NoTeacher
+    FROM dbo.Class c CROSS JOIN (SELECT Name AS Section, SortOrder AS SecSort FROM dbo.Section WHERE IsActive = 1) x
+    LEFT JOIN (dbo.RoutineSlot r JOIN dbo.RoutinePeriod p ON p.PeriodId = r.PeriodId AND p.ShiftId = @ShiftId)
+           ON r.ClassId = c.ClassId AND r.Section = x.Section
+    GROUP BY c.ClassId, c.Name, c.SortOrder, x.SecSort, x.Section
+    ORDER BY c.SortOrder, x.SecSort, x.Section;
+END
+GO
+/* Replaces the whole week of one class-section. A teacher cannot be in two classes in the same period. */
+CREATE OR ALTER PROCEDURE dbo.usp_Routine_Save @ClassId INT, @Section NVARCHAR(30), @Slots dbo.RoutineSlotList READONLY, @ShiftId INT = 1 AS
+BEGIN
+    SET NOCOUNT ON;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Section WHERE Name = @Section) THROW 50220, N'Unknown section.', 1;
+    IF EXISTS (SELECT 1 FROM @Slots s JOIN dbo.Subject sb ON sb.SubjectId = s.SubjectId WHERE sb.ClassId <> @ClassId OR sb.IsActive = 0)
+        THROW 50221, N'A subject in the routine does not belong to this class.', 1;
+    IF EXISTS (SELECT 1 FROM @Slots s LEFT JOIN dbo.RoutinePeriod p ON p.PeriodId = s.PeriodId AND p.ShiftId = @ShiftId WHERE p.PeriodId IS NULL)
+        THROW 50222, N'A period was changed meanwhile – please reload the page.', 1;
+    IF EXISTS (SELECT 1 FROM @Slots s WHERE CHARINDEX(CAST(s.DayNo AS CHAR(1)), (SELECT SchoolDays FROM dbo.School WHERE SchoolId = 1)) = 0)
+        THROW 50224, N'The routine has a day that is not a school day.', 1;
+    /* a teacher cannot be in two places at overlapping times, in any shift */
+    DECLARE @m NVARCHAR(400);
+    SELECT TOP 1 @m = st.Name + N' already has ' + c.Name + N'-' + r.Section + CASE WHEN (SELECT COUNT(*) FROM dbo.Shift WHERE IsActive = 1) > 1 THEN N' (' + sh.Name + N')' ELSE N'' END
+                    + N' on ' + dbo.fn_DayName(s.DayNo) + N', ' + rp.Label + N' (' + CONVERT(VARCHAR(5), rp.StartTime, 108) + N'–' + CONVERT(VARCHAR(5), rp.EndTime, 108) + N').'
+    FROM @Slots s
+    JOIN dbo.RoutinePeriod sp ON sp.PeriodId = s.PeriodId
+    JOIN dbo.RoutineSlot r ON r.TeacherStaffId = s.TeacherStaffId AND r.DayNo = s.DayNo
+    JOIN dbo.RoutinePeriod rp ON rp.PeriodId = r.PeriodId AND rp.StartTime < sp.EndTime AND rp.EndTime > sp.StartTime
+    JOIN dbo.Shift sh ON sh.ShiftId = rp.ShiftId
+    JOIN dbo.Staff st ON st.StaffId = s.TeacherStaffId JOIN dbo.Class c ON c.ClassId = r.ClassId
+    WHERE NOT (r.ClassId = @ClassId AND r.Section = @Section AND rp.ShiftId = @ShiftId)
+    ORDER BY s.DayNo, sp.StartTime;
+    IF @m IS NOT NULL THROW 50223, @m, 1;
+    BEGIN TRAN;
+        DELETE r FROM dbo.RoutineSlot r JOIN dbo.RoutinePeriod p ON p.PeriodId = r.PeriodId AND p.ShiftId = @ShiftId
+        WHERE r.ClassId = @ClassId AND r.Section = @Section;
+        INSERT dbo.RoutineSlot (ClassId, Section, DayNo, PeriodId, SubjectId, TeacherStaffId, Room)
+        SELECT @ClassId, @Section, s.DayNo, s.PeriodId, s.SubjectId, NULLIF(s.TeacherStaffId, ''), NULLIF(LTRIM(RTRIM(s.Room)), N'')
+        FROM @Slots s JOIN dbo.RoutinePeriod p ON p.PeriodId = s.PeriodId AND p.IsBreak = 0
+        WHERE s.SubjectId IS NOT NULL OR NULLIF(s.TeacherStaffId, '') IS NOT NULL;
+    COMMIT;
+END
+GO
+
+/* =========================================================================
+   Notice board
+   ========================================================================= */
+CREATE OR ALTER VIEW dbo.vw_Notice AS
+SELECT n.NoticeId, n.Title, n.Body, n.Category, n.Audience, n.PublishDate, n.ExpiryDate, n.IsPinned, n.AttachmentPath, n.AttachmentName,
+       n.CreatedBy, n.CreatedAt, n.UpdatedAt,
+       (SELECT STRING_AGG(CAST(nc.ClassId AS VARCHAR(10)), ',') FROM dbo.NoticeClass nc WHERE nc.NoticeId = n.NoticeId) AS ClassCsv,
+       (SELECT STRING_AGG(c.Name, ', ') WITHIN GROUP (ORDER BY c.SortOrder) FROM dbo.NoticeClass nc JOIN dbo.Class c ON c.ClassId = nc.ClassId WHERE nc.NoticeId = n.NoticeId) AS ClassNames,
+       (SELECT COUNT(*) FROM dbo.NoticeExamRow e WHERE e.NoticeId = n.NoticeId) AS ExamRows,
+       CAST(CASE WHEN n.PublishDate <= CAST(GETDATE() AS DATE) AND (n.ExpiryDate IS NULL OR n.ExpiryDate >= CAST(GETDATE() AS DATE)) THEN 1 ELSE 0 END AS BIT) AS IsLive
+FROM dbo.Notice n;
+GO
+/* @Scope: Admin = every notice; Staff = live notices for staff; Student = live notices for students of @ClassId. */
+CREATE OR ALTER PROCEDURE dbo.usp_Notice_List @Scope VARCHAR(10) = 'Admin', @ClassId INT = NULL, @Top INT = NULL AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT TOP (ISNULL(@Top, 100000)) v.*
+    FROM dbo.vw_Notice v
+    WHERE @Scope = 'Admin'
+       OR (v.IsLive = 1 AND @Scope = 'Staff' AND v.Audience IN ('All','Staff'))
+       OR (v.IsLive = 1 AND @Scope = 'Student' AND v.Audience IN ('All','Students')
+           AND (v.ClassCsv IS NULL OR EXISTS (SELECT 1 FROM dbo.NoticeClass nc WHERE nc.NoticeId = v.NoticeId AND nc.ClassId = @ClassId)))
+    ORDER BY CASE WHEN v.IsLive = 1 AND v.IsPinned = 1 THEN 0 ELSE 1 END, v.PublishDate DESC, v.NoticeId DESC;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Notice_Get @NoticeId INT AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT * FROM dbo.vw_Notice WHERE NoticeId = @NoticeId;
+    SELECT RowNo, ExamDate, StartTime, EndTime, Subject FROM dbo.NoticeExamRow WHERE NoticeId = @NoticeId ORDER BY ExamDate, StartTime, RowNo;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Notice_Save
+    @NoticeId INT = NULL, @Title NVARCHAR(150), @Body NVARCHAR(MAX) = NULL, @Category NVARCHAR(20), @Audience NVARCHAR(10),
+    @PublishDate DATE, @ExpiryDate DATE = NULL, @IsPinned BIT = 0, @AttachmentPath NVARCHAR(200) = NULL, @AttachmentName NVARCHAR(150) = NULL,
+    @ClassCsv VARCHAR(400) = NULL, @Rows dbo.NoticeExamList READONLY, @By NVARCHAR(100)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @Title = LTRIM(RTRIM(@Title));
+    IF ISNULL(@Title, N'') = N'' THROW 50230, N'Enter the notice title.', 1;
+    IF @Audience NOT IN ('All','Students','Staff') THROW 50231, N'Choose who will see the notice.', 1;
+    IF @ExpiryDate IS NOT NULL AND @ExpiryDate < @PublishDate THROW 50232, N'The show-until date cannot be before the publish date.', 1;
+    IF @NoticeId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.Notice WHERE NoticeId = @NoticeId) THROW 50233, N'Notice not found.', 1;
+    BEGIN TRAN;
+        IF @NoticeId IS NULL
+        BEGIN
+            INSERT dbo.Notice (Title, Body, Category, Audience, PublishDate, ExpiryDate, IsPinned, AttachmentPath, AttachmentName, CreatedBy)
+            VALUES (@Title, NULLIF(@Body, N''), @Category, @Audience, @PublishDate, @ExpiryDate, @IsPinned, @AttachmentPath, @AttachmentName, @By);
+            SET @NoticeId = SCOPE_IDENTITY();
+        END
+        ELSE
+            UPDATE dbo.Notice SET Title = @Title, Body = NULLIF(@Body, N''), Category = @Category, Audience = @Audience, PublishDate = @PublishDate,
+                   ExpiryDate = @ExpiryDate, IsPinned = @IsPinned, AttachmentPath = @AttachmentPath, AttachmentName = @AttachmentName, UpdatedAt = SYSDATETIME()
+            WHERE NoticeId = @NoticeId;
+        DELETE dbo.NoticeClass WHERE NoticeId = @NoticeId;
+        IF @Audience <> 'Staff'
+            INSERT dbo.NoticeClass (NoticeId, ClassId)
+            SELECT DISTINCT @NoticeId, c.ClassId FROM STRING_SPLIT(ISNULL(@ClassCsv, ''), ',') x JOIN dbo.Class c ON CAST(c.ClassId AS VARCHAR(10)) = LTRIM(RTRIM(x.value));
+        DELETE dbo.NoticeExamRow WHERE NoticeId = @NoticeId;
+        INSERT dbo.NoticeExamRow (NoticeId, RowNo, ExamDate, StartTime, EndTime, Subject)
+        SELECT @NoticeId, ROW_NUMBER() OVER (ORDER BY ExamDate, StartTime, RowNo), ExamDate, StartTime, EndTime, LTRIM(RTRIM(Subject))
+        FROM @Rows WHERE LTRIM(RTRIM(Subject)) <> N'';
+    COMMIT;
+    SELECT @NoticeId AS NoticeId;
+END
+GO
+/* Returns the attachment path so the page can remove the file. */
+CREATE OR ALTER PROCEDURE dbo.usp_Notice_Delete @NoticeId INT AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT AttachmentPath FROM dbo.Notice WHERE NoticeId = @NoticeId;
+    DELETE dbo.Notice WHERE NoticeId = @NoticeId;
+END
+GO
+
+/* =========================================================================
+   Shifts and school days
+   ========================================================================= */
+CREATE OR ALTER PROCEDURE dbo.usp_Shift_List AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT sh.ShiftId, sh.Name, sh.IsActive, sh.SortOrder,
+           (SELECT COUNT(*) FROM dbo.Student s WHERE s.ShiftId = sh.ShiftId AND s.Status = 'Active') AS Students,
+           (SELECT COUNT(*) FROM dbo.RoutinePeriod p WHERE p.ShiftId = sh.ShiftId) AS Periods,
+           (SELECT MIN(StartTime) FROM dbo.RoutinePeriod p WHERE p.ShiftId = sh.ShiftId) AS StartTime,
+           (SELECT MAX(EndTime) FROM dbo.RoutinePeriod p WHERE p.ShiftId = sh.ShiftId) AS EndTime
+    FROM dbo.Shift sh ORDER BY sh.SortOrder, sh.ShiftId;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Shift_Save @ShiftId INT = NULL, @Name NVARCHAR(20), @IsActive BIT = 1 AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @Name = LTRIM(RTRIM(@Name));
+    IF ISNULL(@Name, N'') = N'' THROW 50240, N'Enter the shift name.', 1;
+    IF EXISTS (SELECT 1 FROM dbo.Shift WHERE Name = @Name AND ShiftId <> ISNULL(@ShiftId, 0)) THROW 50241, N'A shift with this name already exists.', 1;
+    IF @ShiftId IS NOT NULL AND @IsActive = 0
+    BEGIN
+        IF NOT EXISTS (SELECT 1 FROM dbo.Shift WHERE IsActive = 1 AND ShiftId <> @ShiftId) THROW 50242, N'At least one shift must stay active.', 1;
+        IF EXISTS (SELECT 1 FROM dbo.Student WHERE ShiftId = @ShiftId AND Status = 'Active')
+            THROW 50243, N'Active students are in this shift. Move them to another shift first.', 1;
+    END
+    IF @ShiftId IS NULL
+        INSERT dbo.Shift (Name, IsActive, SortOrder) VALUES (@Name, @IsActive, ISNULL((SELECT MAX(SortOrder) FROM dbo.Shift), 0) + 1);
+    ELSE
+        UPDATE dbo.Shift SET Name = @Name, IsActive = @IsActive WHERE ShiftId = @ShiftId;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Shift_Delete @ShiftId INT AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (SELECT 1 FROM dbo.Student WHERE ShiftId = @ShiftId) THROW 50244, N'Students belong to this shift; switch it off instead.', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Shift WHERE IsActive = 1 AND ShiftId <> @ShiftId) THROW 50242, N'At least one shift must stay active.', 1;
+    BEGIN TRAN;
+        DELETE dbo.ClassTeacher WHERE ShiftId = @ShiftId;
+        DELETE dbo.RoutinePeriod WHERE ShiftId = @ShiftId;      -- slots cascade
+        DELETE dbo.Shift WHERE ShiftId = @ShiftId;
+    COMMIT;
+END
+GO
+/* School days of the week as a list of day numbers, e.g. '6,0,1,2,3,4' = Saturday to Thursday. */
+CREATE OR ALTER PROCEDURE dbo.usp_School_SetDays @SchoolDays VARCHAR(20) AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @clean VARCHAR(20) = (SELECT STRING_AGG(v, ',') WITHIN GROUP (ORDER BY v)
+                                  FROM (SELECT DISTINCT LTRIM(RTRIM(value)) AS v FROM STRING_SPLIT(ISNULL(@SchoolDays, ''), ',') WHERE LTRIM(RTRIM(value)) IN ('0','1','2','3','4','5','6')) d);
+    IF @clean IS NULL THROW 50245, N'Choose at least one school day.', 1;
+    UPDATE dbo.School SET SchoolDays = @clean WHERE SchoolId = 1;
+END
+GO
+
+/* =========================================================================
+   Sections (names set by the admin; shared by every class)
+   ========================================================================= */
+CREATE OR ALTER PROCEDURE dbo.usp_Section_List AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT sc.SectionId, sc.Name, sc.SortOrder, sc.IsActive,
+           (SELECT COUNT(*) FROM dbo.Student s WHERE s.Section = sc.Name AND s.Status = 'Active') AS Students,
+           CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.Student s WHERE s.Section = sc.Name) OR EXISTS (SELECT 1 FROM dbo.StudentHistory h WHERE h.Section = sc.Name) THEN 1 ELSE 0 END AS BIT) AS Used
+    FROM dbo.Section sc ORDER BY sc.SortOrder, sc.SectionId;
+END
+GO
+/* Add or rename a section; a rename is carried to students, history, attendance, class teachers and routines. */
+CREATE OR ALTER PROCEDURE dbo.usp_Section_Save @SectionId INT = NULL, @Name NVARCHAR(30), @IsActive BIT = 1 AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    SET @Name = LTRIM(RTRIM(@Name));
+    IF ISNULL(@Name, N'') = N'' THROW 50250, N'Enter the section name.', 1;
+    IF @Name LIKE N'%,%' THROW 50251, N'A section name cannot contain a comma.', 1;
+    IF EXISTS (SELECT 1 FROM dbo.Section WHERE Name = @Name AND SectionId <> ISNULL(@SectionId, 0)) THROW 50252, N'A section with this name already exists.', 1;
+    IF @SectionId IS NULL
+    BEGIN
+        INSERT dbo.Section (Name, SortOrder, IsActive) VALUES (@Name, ISNULL((SELECT MAX(SortOrder) FROM dbo.Section), 0) + 1, @IsActive);
+        RETURN;
+    END
+    DECLARE @old NVARCHAR(30) = (SELECT Name FROM dbo.Section WHERE SectionId = @SectionId);
+    IF @old IS NULL THROW 50253, N'Section not found.', 1;
+    IF @IsActive = 0
+    BEGIN
+        IF NOT EXISTS (SELECT 1 FROM dbo.Section WHERE IsActive = 1 AND SectionId <> @SectionId) THROW 50254, N'At least one section must stay active.', 1;
+        IF EXISTS (SELECT 1 FROM dbo.Student WHERE Section = @old AND Status = 'Active') THROW 50255, N'Active students are in this section. Move them first.', 1;
+    END
+    BEGIN TRAN;
+        UPDATE dbo.Section SET Name = @Name, IsActive = @IsActive WHERE SectionId = @SectionId;
+        IF @old <> @Name COLLATE Latin1_General_BIN
+        BEGIN
+            UPDATE dbo.Student SET Section = @Name WHERE Section = @old;
+            UPDATE dbo.StudentHistory SET Section = @Name WHERE Section = @old;
+            UPDATE dbo.StudentAttendance SET Section = @Name WHERE Section = @old;
+            UPDATE dbo.ClassTeacher SET Section = @Name WHERE Section = @old;
+            UPDATE dbo.RoutineSlot SET Section = @Name WHERE Section = @old;
+        END
+    COMMIT;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Section_Move @SectionId INT, @Direction INT AS
+BEGIN
+    SET NOCOUNT ON;
+    WITH o AS (SELECT SectionId, ROW_NUMBER() OVER (ORDER BY SortOrder, SectionId) AS n FROM dbo.Section)
+    UPDATE sc SET SortOrder = o.n FROM dbo.Section sc JOIN o ON o.SectionId = sc.SectionId;
+    DECLARE @n INT = (SELECT SortOrder FROM dbo.Section WHERE SectionId = @SectionId);
+    UPDATE dbo.Section SET SortOrder = @n WHERE SortOrder = @n + SIGN(@Direction);
+    IF @@ROWCOUNT > 0 UPDATE dbo.Section SET SortOrder = @n + SIGN(@Direction) WHERE SectionId = @SectionId;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Section_Delete @SectionId INT AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @n NVARCHAR(30) = (SELECT Name FROM dbo.Section WHERE SectionId = @SectionId);
+    IF EXISTS (SELECT 1 FROM dbo.Student WHERE Section = @n) OR EXISTS (SELECT 1 FROM dbo.StudentHistory WHERE Section = @n)
+        THROW 50256, N'Students have used this section; switch it off instead.', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Section WHERE IsActive = 1 AND SectionId <> @SectionId) THROW 50254, N'At least one section must stay active.', 1;
+    BEGIN TRAN;
+        DELETE dbo.ClassTeacher WHERE Section = @n;
+        DELETE dbo.RoutineSlot WHERE Section = @n;
+        DELETE dbo.Section WHERE SectionId = @SectionId;
     COMMIT;
 END
 GO

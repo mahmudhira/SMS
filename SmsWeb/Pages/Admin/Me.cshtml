@@ -32,7 +32,7 @@
       <table class="table table-sm small mb-0">
         <tr><th>Staff ID</th><td class="mono">@me.StaffId</td></tr><tr><th>Phone</th><td>@me.Phone</td></tr><tr><th>Email</th><td>@me.Email</td></tr>
         <tr><th>Joined</th><td>@Fmt.Date(me.JoinDate)</td></tr>
-        <tr><th>Class teacher</th><td>@(me.ClassTeacherClass != null ? $"{me.ClassTeacherClass}-{me.ClassTeacherSection}" : "—")</td></tr>
+        <tr><th>Class teacher</th><td>@(me.ClassTeacherOf ?? "—")</td></tr>
         <tr><th>Subjects</th><td>@(Model.Subjects.Count > 0 ? string.Join(", ", Model.Subjects.Select(s => $"{s.Name} ({s.ClassName})")) : "—")</td></tr>
         <tr><th>Current salary</th><td>@Fmt.Money(me.Salary)@if (Model.Revisions.Count > 1) { <span class="text-muted"> · since @Fmt.Date(Model.Revisions[0].EffectiveDate)</span> }</td></tr>
       </table></div></div>

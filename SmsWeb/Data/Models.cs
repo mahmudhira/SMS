@@ -10,6 +10,32 @@ public class School
     public string? EIIN { get; set; }
     public int CurrentYear { get; set; }
     public string? ReceiptFooter { get; set; }
+    /// <summary>School days of the week, e.g. "0,1,2,3,4" (0 = Sunday).</summary>
+    public string SchoolDays { get; set; } = "0,1,2,3,4";
+    /// <summary>Uploaded logo (/uploads/logo/...); null = the built-in logo.</summary>
+    public string? LogoPath { get; set; }
+}
+
+public class SectionItem
+{
+    public int SectionId { get; set; }
+    public string Name { get; set; } = "";
+    public int SortOrder { get; set; }
+    public bool IsActive { get; set; } = true;
+    public int Students { get; set; }
+    public bool Used { get; set; }
+}
+
+public class Shift
+{
+    public int ShiftId { get; set; }
+    public string Name { get; set; } = "";
+    public bool IsActive { get; set; } = true;
+    public int SortOrder { get; set; }
+    public int Students { get; set; }
+    public int Periods { get; set; }
+    public TimeSpan? StartTime { get; set; }
+    public TimeSpan? EndTime { get; set; }
 }
 
 public class ClassItem { public int ClassId { get; set; } public string Name { get; set; } = ""; public int SortOrder { get; set; } }
@@ -23,6 +49,8 @@ public class UserRow
     public string? StaffId { get; set; }
     public string? Designation { get; set; }
     public bool IsActive { get; set; }
+    /// <summary>Comma list of menu keys; null = every menu of the role.</summary>
+    public string? MenuAccess { get; set; }
     public DateTime? LastLoginAt { get; set; }
     public DateTime CreatedAt { get; set; }
 }
@@ -38,9 +66,8 @@ public class StaffRow
     public string? Subject { get; set; }
     public DateTime? JoinDate { get; set; }
     public decimal Salary { get; set; }
-    public int? ClassTeacherClassId { get; set; }
-    public string? ClassTeacherClass { get; set; }
-    public string? ClassTeacherSection { get; set; }
+    /// <summary>Class-sections the staff member is class teacher of, e.g. "Class 5-A, Class 6-B".</summary>
+    public string? ClassTeacherOf { get; set; }
     public string Status { get; set; } = "Active";
     public int SubjectCount { get; set; }
 }
@@ -54,6 +81,8 @@ public class StudentRow
     public string ClassName { get; set; } = "";
     public int SortOrder { get; set; }
     public string Section { get; set; } = "";
+    public int ShiftId { get; set; } = 1;
+    public string? ShiftName { get; set; }
     public int Roll { get; set; }
     public string? Guardian { get; set; }
     public string? Phone { get; set; }
@@ -80,6 +109,8 @@ public class Student
     public int ClassId { get; set; }
     public string ClassName { get; set; } = "";
     public string Section { get; set; } = "A";
+    public int ShiftId { get; set; } = 1;
+    public string? ShiftName { get; set; }
     public int? Roll { get; set; }
     public string? Guardian { get; set; }
     public string? Relation { get; set; } = "Father";

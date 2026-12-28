@@ -1,7 +1,7 @@
 @page
 @model SmsWeb.Pages.Admin.Fees.PayableMonthsModel
 @{
-    ViewData["Title"] = "Payable Months"; ViewData["Crumb"] = "Fees Setup";
+    ViewData["Title"] = "Payable Months"; ViewData["Crumb"] = "Fee Setup";
     var cur = Model.Classes.First(c => c.ClassId == Model.ClassId); var sel = Model.ByClass[cur.ClassId];
     string List(IEnumerable<int> ms) { var l = ms.ToList(); return l.Count == 12 ? "All 12 months" : l.Count == 0 ? "None" : string.Join(", ", l.Select(Fmt.Month)); }
 }

@@ -14,7 +14,7 @@
 </div>
 <form class="card mb-3" method="get"><div class="card-body"><div class="row g-2 align-items-end">
   <div class="col-sm-4 col-lg-3"><label class="form-label">From class · @y</label><select class="form-select" name="classId" data-autosubmit>@foreach (var c in Model.Classes) { <option value="@c.ClassId" selected="@(c.ClassId == Model.ClassId)">@c.Name</option> }</select></div>
-  <div class="col-sm-4 col-lg-2"><label class="form-label">Section</label><select class="form-select" name="section" data-autosubmit><option value="">All</option>@foreach (var s in new[] { "A", "B" }) { <option selected="@(s == Model.Section)">@s</option> }</select></div>
+  <div class="col-sm-4 col-lg-2"><label class="form-label">Section</label><select class="form-select" name="section" data-autosubmit><option value="">All</option>@foreach (var x in Model.SectionNames) { <option selected="@(Model.Section == x)">@x</option> }</select></div>
   <div class="col-sm-4 col-lg-4"><div class="small text-muted">Moves to</div><div class="fw-bold fs-5">@(final ? "Completed → Inactive" : $"{Model.Next!.Name} · {y + 1}")</div></div>
 </div></div></form>
 <div class="row g-3 mb-3">

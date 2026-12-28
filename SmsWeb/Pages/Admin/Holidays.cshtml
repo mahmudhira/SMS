@@ -19,7 +19,7 @@
           : Ui.IsWeekend(d) ? ("weekend", "Weekend", "") : (Model.CanEdit ? "clickable" : "", Model.CanEdit ? "Click to add a holiday" : "", ""));
 }
 <div class="page-head">
-  <div><h2>Holiday Calendar</h2><p>Fridays and Saturdays are weekends. Attendance is not taken on holidays or weekends.</p></div>
+  <div><h2>Holiday Calendar</h2><p>@Week.WeekendText @(Week.Weekends.Count() == 1 ? "is the weekend" : "are weekends") (set in Class Routine → Days). Attendance is not taken on holidays or weekends.</p></div>
   <div class="d-flex gap-2"><button class="btn btn-outline-primary" data-export="#hTbl" data-file="holidays_@(y).xlsx" data-title="Holidays @y"><i class="bi bi-download me-1"></i>Export</button>
     @if (Model.CanEdit) { <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#hModal" data-date="@DateTime.Today.ToString("yyyy-MM-dd")"><i class="bi bi-plus-lg me-1"></i>Add holiday</button> }</div>
 </div>
@@ -57,7 +57,7 @@
     <div class="row g-2"><div class="col-6"><label class="form-label">From</label><input type="date" class="form-control" name="from" id="hFrom" required></div>
       <div class="col-6"><label class="form-label">To <span class="text-muted">(optional)</span></label><input type="date" class="form-control" name="to" id="hTo"></div></div>
     <label class="form-label mt-2">Type</label><select class="form-select" name="type" id="hType">@foreach (var t in HolidaysModel.Types) { <option>@t</option> }</select>
-    <div class="form-text">A range skips Fridays and Saturdays.</div>
+    <div class="form-text">A range skips the weekends (@Week.WeekendText).</div>
   </div>
   <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary">Save</button></div>
 </form></div></div>

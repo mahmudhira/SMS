@@ -2,7 +2,7 @@
 @model SmsWeb.Pages.Student.IndexModel
 @{ ViewData["Title"] = "Dashboard"; ViewData["Page"] = "home"; var s = Model.Me; }
 <div class="page-head mt-2">
-  <div class="d-flex align-items-center gap-3">@Ui.Avatar(s.Name, 56)<div><h2 class="mb-0">Hello, @s.Name.Split(' ')[0]!</h2><p class="mb-0"><span class="mono">@s.StudentId</span> · @s.ClassName – @s.Section · Roll @s.Roll · Session @s.SessionYear</p></div></div>
+  <div class="d-flex align-items-center gap-3">@Ui.Avatar(s.Name, 56)<div><h2 class="mb-0">Hello, @s.Name.Split(' ')[0]!</h2><p class="mb-0"><span class="mono">@s.StudentId</span> · @s.ClassName – @s.Section@(Model.MultiShift ? " · " + s.ShiftName : "") · Roll @s.Roll · Session @s.SessionYear</p></div></div>
 </div>
 <div class="row g-3 mb-3">
   @Ui.Kpi("bi-journal-text", "blue", "Total Payable", Fmt.Money(Model.Sum.Payable), "up to this month")
@@ -19,6 +19,32 @@
     <span class="ms-auto btn btn-outline-primary btn-sm"><i class="bi bi-postcard me-1"></i>View result card</span>
   </div></a>
 }
+<div class="row g-3 mb-3">
+  <div class="col-lg-6"><div class="card h-100">
+    <div class="card-header"><h5><i class="bi bi-calendar-day me-1 text-primary"></i>Today's classes</h5><a href="/Student/Routine" class="ms-auto small">Full routine</a></div>
+    <ul class="list-group list-group-flush">
+      @foreach (var (p, c) in Model.TodayClasses)
+      {
+        var live = p.IsNow(DateTime.Now); var past = DateTime.Now.TimeOfDay >= p.EndTime;
+        <li class="list-group-item d-flex align-items-center gap-3 @(past ? "text-muted" : "")"><div class="small text-nowrap" style="width:110px"><div class="fw-semi">@p.Label</div>@p.Time</div>
+          <div><div class="fw-semi">@(c.Subject ?? "—")</div><small class="text-muted">@c.TeacherName@(string.IsNullOrEmpty(c.Room) ? "" : " · " + c.Room)</small></div>
+          @if (live) { <span class="ms-auto badge bs-success">Now</span> }</li>
+      }
+      @if (!Model.TodayClasses.Any()) { <li class="list-group-item empty-state"><i class="bi bi-cup-hot"></i>@(Ui.IsWeekend(DateTime.Today) ? "Weekend – no classes today" : "No class today")</li> }
+    </ul>
+  </div></div>
+  <div class="col-lg-6"><div class="card h-100">
+    <div class="card-header"><h5><i class="bi bi-megaphone me-1 text-warning"></i>Notice board</h5><a href="/Student/Notices" class="ms-auto small">All notices</a></div>
+    <ul class="list-group list-group-flush">
+      @foreach (var n in Model.Notices)
+      {
+        <li class="list-group-item"><a class="d-flex align-items-start gap-2 text-decoration-none" href="/Student/Notices?id=@n.NoticeId"><i class="bi @Notice.Icon(n.Category) mt-1"></i>
+          <div class="min-w-0"><div class="fw-semi text-body">@if (n.IsPinned) { <i class="bi bi-pin-angle-fill text-warning me-1"></i> }@n.Title</div><small class="text-muted">@Fmt.Date(n.PublishDate) · @n.Category</small></div>@if (n.IsNew) { <span class="badge bs-danger ms-auto">New</span> }</a></li>
+      }
+      @if (!Model.Notices.Any()) { <li class="list-group-item empty-state"><i class="bi bi-megaphone"></i>No notice right now</li> }
+    </ul>
+  </div></div>
+</div>
 <div class="row g-3">
   <div class="col-lg-6"><div class="card h-100">
     <div class="card-header"><h5><i class="bi bi-hourglass-split me-1 text-danger"></i>Pending dues</h5><a href="/Student/Fees" class="ms-auto small">All fees</a></div>

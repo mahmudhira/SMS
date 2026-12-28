@@ -1,0 +1,11 @@
+@page
+@model SmsWeb.Pages.Student.RoutineModel
+@{ ViewData["Title"] = "Class Routine"; ViewData["Page"] = "routine"; var s = Model.Me; }
+<div class="page-head mt-2 no-print">
+  <div><h2>Class Routine</h2><p>@s.ClassName – Section @s.Section@(Model.MultiShift ? " · " + s.ShiftName + " shift" : "") · Session @s.SessionYear</p></div>
+  <button class="btn btn-light" data-print><i class="bi bi-printer me-1"></i>Print</button>
+</div>
+<div class="card"><div class="card-body">
+  @if (!Model.Grid.Slots.Any()) { <div class="empty-state py-4"><i class="bi bi-table"></i>The routine of your class is not published yet.</div> }
+  else { <partial name="_RoutineGrid" model="Model.Grid" /> }
+</div></div>
