@@ -39,7 +39,7 @@
     <div class="col-lg-9"><div class="row g-2">
     <input type="hidden" name="s.StaffId" id="fId">
     <div class="col-md-6"><label class="form-label">Name</label><input class="form-control" name="s.Name" id="fName" required></div>
-    <div class="col-md-3"><label class="form-label">Designation</label><select class="form-select" name="s.Designation" id="fDes">@foreach (var d in StaffRow.Designations) { <option>@d</option> }</select></div>
+    <div class="col-md-3"><label class="form-label d-flex align-items-center">Designation @(Ui.ListButton(ViewContext.HttpContext, "Designation", "#fDes", "Staff designations", max: 40, used: "staff", note: "Renaming a designation renames it on its staff. One that staff still have cannot be removed. Principal, Assistant Principal and Teacher are built in."))</label><select class="form-select" name="s.Designation" id="fDes">@foreach (var d in Model.Designations) { <option>@d</option> }</select></div>
     <div class="col-md-3"><label class="form-label">Gender</label><select class="form-select" name="s.Gender" id="fGen"><option>Male</option><option>Female</option></select></div>
     <div class="col-md-4"><label class="form-label">Phone</label><input class="form-control" name="s.Phone" id="fPhone"></div>
     <div class="col-md-4"><label class="form-label">Email</label><input type="email" class="form-control" name="s.Email" id="fEmail"></div>

@@ -13,6 +13,7 @@ public class IndexModel(Db db) : AppPage(db)
     public int Year { get; set; }
     public int Mo { get; set; }
     public List<SalaryMonthRow> Rows { get; set; } = [];
+    public List<string> Designations { get; set; } = [];
     public List<(string Key, string Label)> Months { get; set; } = [];
 
     void Parse()
@@ -27,6 +28,7 @@ public class IndexModel(Db db) : AppPage(db)
     public async Task OnGetAsync()
     {
         Parse();
+        Designations = await LookupNames(LookupItem.Designation);
         Rows = await Db.List<SalaryMonthRow>("dbo.usp_Salary_Month", new { Year, Month = Mo, Designation = string.IsNullOrEmpty(Designation) ? null : Designation });
     }
 

@@ -185,6 +185,9 @@ BEGIN
     SET NOCOUNT ON; SET XACT_ABORT ON;
     IF ISNULL(LTRIM(@Name), N'') = N'' THROW 50330, N'Enter the staff name.', 1;
     IF @Education IS NOT NULL AND ISJSON(@Education) = 0 THROW 50331, N'Education details could not be read.', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.LookupItem WHERE Kind = 'Designation' AND Name = @Designation)
+       AND NOT EXISTS (SELECT 1 FROM dbo.Staff WHERE StaffId = @StaffId AND Designation = @Designation)
+        THROW 50332, N'Choose a designation from the list.', 1;
     SET @Remarks = NULLIF(LTRIM(RTRIM(@Remarks)), N'');
     BEGIN TRAN;
     /* class teachers are set in Exam Setup → Teacher-wise (dbo.ClassTeacher); the two old parameters are ignored */

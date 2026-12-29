@@ -11,7 +11,7 @@
 </div>
 <form class="card mb-3" method="get"><div class="card-body"><div class="row g-2 align-items-end">
   <div class="col-sm-6 col-lg-3"><label class="form-label">Salary month</label><select class="form-select" name="month" data-autosubmit>@foreach (var m in Model.Months) { <option value="@m.Key" selected="@(m.Key == Model.Month)">@m.Label</option> }</select></div>
-  <div class="col-sm-6 col-lg-3"><label class="form-label">Designation</label><select class="form-select" name="designation" data-autosubmit><option value="">All</option>@foreach (var d in StaffRow.Designations) { <option selected="@(Model.Designation == d)">@d</option> }</select></div>
+  <div class="col-sm-6 col-lg-3"><label class="form-label">Designation</label><select class="form-select" name="designation" data-autosubmit><option value="">All</option>@foreach (var d in Model.Designations) { <option selected="@(Model.Designation == d)">@d</option> }</select></div>
 </div></div></form>
 <div class="row g-3 mb-3">
   @Ui.Kpi("bi-people", "blue", "Staff", Model.Rows.Count.ToString(), label)

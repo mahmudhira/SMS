@@ -398,3 +398,7 @@ body.is-loading .content { transition: opacity .2s ease, filter .2s ease; opacit
 .edu-tbl th { font-size: .72rem; }
 .rem-idea { cursor: pointer; border: 1px solid #D1FAE5; background: #ECFDF5; color: #047857; }
 .rem-idea:hover { background: #D1FAE5; }
+
+/* list manager opened over another dialog */
+.modal.lm-stacked { z-index: 1065; }
+.modal-backdrop.lm-backdrop { z-index: 1060; }

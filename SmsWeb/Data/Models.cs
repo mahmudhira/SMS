@@ -19,7 +19,7 @@ public class School
 /// <summary>An item of an admin-managed list (Settings): waiver reason or notice category.</summary>
 public class LookupItem
 {
-    public const string WaiverReason = "WaiverReason", NoticeCategory = "NoticeCategory";
+    public const string WaiverReason = "WaiverReason", NoticeCategory = "NoticeCategory", Designation = "Designation";
     public int ItemId { get; set; }
     public string Kind { get; set; } = "";
     public string Name { get; set; } = "";
@@ -89,7 +89,6 @@ public class StaffRow
     public string? Remarks { get; set; }
     /// <summary>Exams / degrees, e.g. "SSC, HSC, BSc, B.Ed".</summary>
     public string? Degrees { get; set; }
-    public static readonly string[] Designations = ["Principal", "Assistant Principal", "Teacher", "Accountant", "Manager", "Peon", "Guard", "Other"];
     /// <summary>Designations that may carry remarks.</summary>
     public static bool Academic(string? d) => d is "Teacher" or "Principal" or "Assistant Principal";
 }

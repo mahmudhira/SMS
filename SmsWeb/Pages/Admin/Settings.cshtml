@@ -81,13 +81,15 @@
      "Past receipts keep the reason they were saved with. “Other” is built in and always asks for details."),
     ("NoticeCategory", "notice-categories", "bi-megaphone", "violet", "Notice categories", "Categories on New Notice and the notice board filter.", "notices", 20, "name",
      "Renaming a category renames it on its notices. Removing one moves its notices to General. General and Exam Routine are built in."),
+    ("Designation", "designations", "bi-person-badge", "amber", "Staff designations", "Designations on Add Staff and the salary filter.", "staff", 40, "name",
+     "Renaming a designation renames it on its staff. One that staff still have cannot be removed. Principal, Assistant Principal and Teacher are built in (teaching roles)."),
   };
 }
 <div class="row g-3 mt-0" style="max-width:1100px">
   @foreach (var (kind, anchor, icon, tone, title, desc, used, max, by, note) in lists)
   {
     var items = Model.Lists.GetValueOrDefault(kind) ?? [];
-    <div class="col-lg-4" id="@anchor"><div class="card h-100">
+    <div class="col-md-6 col-xl-3" id="@anchor"><div class="card h-100">
       <div class="card-header d-flex align-items-center gap-2"><div class="kpi-icon ic-@tone" style="width:32px;height:32px;font-size:.95rem"><i class="bi @icon"></i></div>
         <h5 class="mb-0 me-auto">@title</h5><span class="badge bs-secondary">@items.Count</span></div>
       <div class="card-body">

@@ -269,7 +269,19 @@ $(function () {
       </div>
       <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Done</button></div></div></div></div>`).appendTo('body');
     modal = new bootstrap.Modal($m[0]);
-    $m.on('hidden.bs.modal', () => { if (changed && opt.onClose) opt.onClose(); });
+    /* opened from inside another dialog (e.g. Add Staff): lift it above, and pause that dialog's focus trap so typing works */
+    let under = null;
+    $m.on('show.bs.modal', () => {
+      const el = $('.modal.show').not($m).last()[0];
+      under = el ? bootstrap.Modal.getInstance(el) : null;
+      $m.toggleClass('lm-stacked', !!under);
+      if (under && under._focustrap) under._focustrap.deactivate();
+    });
+    $m.on('shown.bs.modal', () => { if (under) $('.modal-backdrop').last().addClass('lm-backdrop'); });
+    $m.on('hidden.bs.modal', () => {
+      if (under) { if (under._focustrap) under._focustrap.activate(); document.body.classList.add('modal-open'); under = null; }
+      if (changed && opt.onClose) opt.onClose();
+    });
     $m.on('submit', '.lm-add', function (e) {
       e.preventDefault(); e.stopImmediatePropagation();
       const $i = $(this).find('input'), v = $i.val().trim();

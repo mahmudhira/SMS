@@ -20,7 +20,7 @@ public class SettingsModel(Db db, IWebHostEnvironment env) : AppPage(db)
 
     /* ---------- admin-managed lists: student categories, waiver reasons, notice categories (JSON, used by App.listManager) ---------- */
     public const string StudentCategory = "StudentCategory";
-    public static readonly string[] ListKinds = [StudentCategory, LookupItem.WaiverReason, LookupItem.NoticeCategory];
+    public static readonly string[] ListKinds = [StudentCategory, LookupItem.WaiverReason, LookupItem.NoticeCategory, LookupItem.Designation];
     /// <summary>Id, name, whether it is built in (cannot be removed / renamed) and how often it is used.</summary>
     public record ListItem(int Id, string Name, bool System, bool Locked, int Used);
 

@@ -10,11 +10,13 @@ public class StaffModel(Db db, IWebHostEnvironment env) : AppPage(db)
     public List<StaffRow> Rows { get; set; } = [];
     public Dictionary<string, List<SalaryRevision>> Revisions { get; set; } = [];
     public Dictionary<string, List<StaffEducation>> Education { get; set; } = [];
+    public List<string> Designations { get; set; } = [];
     const int PhotoMax = 400 * 1024;   // the browser sends a cropped 320×320 picture, normally 15–40 KB
 
     public async Task OnGetAsync()
     {
         Rows = await Db.List<StaffRow>("dbo.usp_Staff_List");
+        Designations = await LookupNames(LookupItem.Designation);
         foreach (var s in Rows) Revisions[s.StaffId] = await Db.List<SalaryRevision>("dbo.usp_StaffSalary_List", new { s.StaffId });
         Education = (await Db.List<StaffEducation>("dbo.usp_StaffEducation_List")).GroupBy(e => e.StaffId).ToDictionary(g => g.Key, g => g.ToList());
     }

@@ -1290,6 +1290,7 @@ BEGIN
     SET NOCOUNT ON;
     SELECT l.ItemId, l.Kind, l.Name, l.SortOrder, l.IsSystem,
            CASE l.Kind WHEN 'NoticeCategory' THEN (SELECT COUNT(*) FROM dbo.Notice n WHERE n.Category = l.Name)
+                       WHEN 'Designation' THEN (SELECT COUNT(*) FROM dbo.Staff s WHERE s.Designation = l.Name)
                        ELSE (SELECT COUNT(*) FROM dbo.Receipt r WHERE r.IsVoid = 0 AND r.Waiver > 0 AND (r.WaiverReason = l.Name OR r.WaiverReason LIKE l.Name + N' – %')) END AS Used
     FROM dbo.LookupItem l WHERE l.Kind = @Kind ORDER BY l.SortOrder, l.ItemId;
 END
@@ -1299,10 +1300,11 @@ CREATE OR ALTER PROCEDURE dbo.usp_Lookup_Save @Kind VARCHAR(20), @ItemId INT = N
 BEGIN
     SET NOCOUNT ON; SET XACT_ABORT ON;
     SET @Name = LTRIM(RTRIM(@Name));
-    IF @Kind NOT IN ('WaiverReason', 'NoticeCategory') THROW 50270, N'Unknown list.', 1;
+    IF @Kind NOT IN ('WaiverReason', 'NoticeCategory', 'Designation') THROW 50270, N'Unknown list.', 1;
     IF ISNULL(@Name, N'') = N'' THROW 50271, N'Enter a name.', 1;
     IF @Kind = 'NoticeCategory' AND LEN(@Name) > 20 THROW 50272, N'A notice category can be at most 20 characters.', 1;
     IF @Kind = 'WaiverReason' AND LEN(@Name) > 60 THROW 50272, N'A waiver reason can be at most 60 characters.', 1;
+    IF @Kind = 'Designation' AND LEN(@Name) > 40 THROW 50272, N'A designation can be at most 40 characters.', 1;
     IF EXISTS (SELECT 1 FROM dbo.LookupItem WHERE Kind = @Kind AND Name = @Name AND ItemId <> ISNULL(@ItemId, 0)) THROW 50273, N'This name is already in the list.', 1;
     IF @ItemId IS NULL
     BEGIN
@@ -1318,6 +1320,7 @@ BEGIN
     BEGIN TRAN;
         UPDATE dbo.LookupItem SET Name = @Name WHERE ItemId = @ItemId;
         IF @Kind = 'NoticeCategory' UPDATE dbo.Notice SET Category = @Name WHERE Category = @old;
+        IF @Kind = 'Designation' UPDATE dbo.Staff SET Designation = @Name WHERE Designation = @old;
     COMMIT;
 END
 GO
@@ -1341,6 +1344,15 @@ BEGIN
     IF @k IS NULL RETURN;
     IF @sys = 1 THROW 50276, N'This item is used by the system and cannot be removed.', 1;
     IF (SELECT COUNT(*) FROM dbo.LookupItem WHERE Kind = @k) <= 1 THROW 50277, N'Keep at least one item in the list.', 1;
+    IF @k = 'Designation'
+    BEGIN
+        DECLARE @used INT = (SELECT COUNT(*) FROM dbo.Staff WHERE Designation = @n);
+        IF @used > 0
+        BEGIN
+            DECLARE @msg NVARCHAR(200) = CONCAT(@used, N' staff member', CASE WHEN @used = 1 THEN N' has' ELSE N's have' END, N' this designation – change them first.');
+            THROW 50278, @msg, 1;
+        END
+    END
     BEGIN TRAN;
         IF @k = 'NoticeCategory' UPDATE dbo.Notice SET Category = N'General' WHERE Category = @n;
         DELETE dbo.LookupItem WHERE ItemId = @ItemId;

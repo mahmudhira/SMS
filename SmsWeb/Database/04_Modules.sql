@@ -461,7 +461,7 @@ GO
 IF OBJECT_ID('dbo.LookupItem') IS NULL
 CREATE TABLE dbo.LookupItem (
     ItemId    INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_LookupItem PRIMARY KEY,
-    Kind      VARCHAR(20)   NOT NULL CONSTRAINT CK_LookupItem_Kind CHECK (Kind IN ('WaiverReason','NoticeCategory')),
+    Kind      VARCHAR(20)   NOT NULL CONSTRAINT CK_LookupItem_Kind CHECK (Kind IN ('WaiverReason','NoticeCategory','Designation')),
     Name      NVARCHAR(60)  NOT NULL,
     SortOrder INT           NOT NULL CONSTRAINT DF_LookupItem_Sort DEFAULT 0,
     IsSystem  BIT           NOT NULL CONSTRAINT DF_LookupItem_System DEFAULT 0,   -- used by the app itself; cannot be removed or renamed
@@ -477,6 +477,25 @@ IF NOT EXISTS (SELECT 1 FROM dbo.LookupItem WHERE Kind = 'NoticeCategory')
     INSERT dbo.LookupItem (Kind, Name, SortOrder, IsSystem) VALUES
     ('NoticeCategory', N'General', 1, 1), ('NoticeCategory', N'Exam Routine', 2, 1), ('NoticeCategory', N'Exam', 3, 0), ('NoticeCategory', N'Holiday', 4, 0),
     ('NoticeCategory', N'Event', 5, 0), ('NoticeCategory', N'Fees', 6, 0), ('NoticeCategory', N'Admission', 7, 0);
+GO
+/* staff designations are an admin-managed list too; Principal, Assistant Principal and Teacher are built in (teaching roles) */
+IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'CK_LookupItem_Kind' AND definition NOT LIKE '%Designation%')
+BEGIN
+    ALTER TABLE dbo.LookupItem DROP CONSTRAINT CK_LookupItem_Kind;
+    ALTER TABLE dbo.LookupItem ADD CONSTRAINT CK_LookupItem_Kind CHECK (Kind IN ('WaiverReason','NoticeCategory','Designation'));
+END
+GO
+IF NOT EXISTS (SELECT 1 FROM dbo.LookupItem WHERE Kind = 'Designation')
+BEGIN
+    INSERT dbo.LookupItem (Kind, Name, SortOrder, IsSystem) VALUES
+    ('Designation', N'Principal', 1, 1), ('Designation', N'Assistant Principal', 2, 1), ('Designation', N'Teacher', 3, 1), ('Designation', N'Accountant', 4, 0),
+    ('Designation', N'Manager', 5, 0), ('Designation', N'Peon', 6, 0), ('Designation', N'Guard', 7, 0), ('Designation', N'Other', 8, 0);
+    /* keep any designation already given to a staff member */
+    INSERT dbo.LookupItem (Kind, Name, SortOrder, IsSystem)
+    SELECT 'Designation', d.Designation, 8 + ROW_NUMBER() OVER (ORDER BY d.Designation), 0
+    FROM (SELECT DISTINCT Designation FROM dbo.Staff) d
+    WHERE NOT EXISTS (SELECT 1 FROM dbo.LookupItem l WHERE l.Kind = 'Designation' AND l.Name = d.Designation);
+END
 GO
 
 /* ---------- periodic components: an amount per charge month (used when no class / category rule is set) ---------- */
