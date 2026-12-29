@@ -11,7 +11,50 @@ public class SettingsModel(Db db, IWebHostEnvironment env) : AppPage(db)
     const long LogoMax = 2 * 1024 * 1024;
 
     public List<SectionItem> AllSections { get; set; } = [];
-    public async Task OnGetAsync() => AllSections = await Db.List<SectionItem>("dbo.usp_Section_List");
+    public Dictionary<string, List<ListItem>> Lists { get; set; } = [];
+    public async Task OnGetAsync()
+    {
+        AllSections = await Db.List<SectionItem>("dbo.usp_Section_List");
+        foreach (var k in ListKinds) Lists[k] = await Items(k);
+    }
+
+    /* ---------- admin-managed lists: student categories, waiver reasons, notice categories (JSON, used by App.listManager) ---------- */
+    public const string StudentCategory = "StudentCategory";
+    public static readonly string[] ListKinds = [StudentCategory, LookupItem.WaiverReason, LookupItem.NoticeCategory];
+    /// <summary>Id, name, whether it is built in (cannot be removed / renamed) and how often it is used.</summary>
+    public record ListItem(int Id, string Name, bool System, bool Locked, int Used);
+
+    async Task<List<ListItem>> Items(string kind)
+    {
+        if (kind == StudentCategory)
+        {
+            var cats = await Db.List<StudentCategory>("dbo.usp_StudentCategory_List");
+            return cats.Select((c, i) => new ListItem(c.CategoryId, c.Name, i == 0, false, c.Students)).ToList();
+        }
+        return (await Db.List<LookupItem>("dbo.usp_Lookup_List", new { Kind = kind })).Select(l => new ListItem(l.ItemId, l.Name, l.IsSystem, l.IsSystem, l.Used)).ToList();
+    }
+
+    public async Task<IActionResult> OnGetItemsAsync(string kind) =>
+        ListKinds.Contains(kind) ? new JsonResult(new { ok = true, items = await Items(kind) }) : BadRequest();
+
+    async Task<IActionResult> ListResult(string kind, Func<Task> action, string ok)
+    {
+        if (!ListKinds.Contains(kind)) return BadRequest();
+        try { await action(); return new JsonResult(new { ok = true, msg = ok, items = await Items(kind) }); }
+        catch (Exception ex) when (Data.Db.UserMessage(ex) is { } msg) { return new JsonResult(new { ok = false, msg, items = await Items(kind) }); }
+    }
+
+    public Task<IActionResult> OnPostItemSaveAsync(string kind, int? id, string? name) => ListResult(kind, () => kind == StudentCategory
+        ? Db.Exec("dbo.usp_StudentCategory_Save", new { CategoryId = id, Name = name ?? "" })
+        : Db.Exec("dbo.usp_Lookup_Save", new { Kind = kind, ItemId = id, Name = name ?? "" }), id == null ? $"{name?.Trim()} added" : "Renamed");
+
+    public Task<IActionResult> OnPostItemMoveAsync(string kind, int id, int dir) => ListResult(kind, () => kind == StudentCategory
+        ? Db.Exec("dbo.usp_StudentCategory_Move", new { CategoryId = id, Direction = dir })
+        : Db.Exec("dbo.usp_Lookup_Move", new { ItemId = id, Direction = dir }), "Order updated");
+
+    public Task<IActionResult> OnPostItemDeleteAsync(string kind, int id) => ListResult(kind, () => kind == StudentCategory
+        ? Db.Exec("dbo.usp_StudentCategory_Delete", new { CategoryId = id })
+        : Db.Exec("dbo.usp_Lookup_Delete", new { ItemId = id }), "Removed");
 
     public async Task<IActionResult> OnPostSectionAsync(int? id, string? name, bool isActive = true)
     {

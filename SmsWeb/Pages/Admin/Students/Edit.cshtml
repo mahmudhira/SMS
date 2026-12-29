@@ -97,7 +97,7 @@
           <div class="col-md-2"><label class="form-label">Section <span class="req">*</span></label><select class="form-select" id="section" name="S.Section">@foreach (var x in Model.SectionNames) { <option selected="@(s.Section == x)">@x</option> }@if (!Model.IsSection(s.Section) && Model.IsEdit) { <option selected>@s.Section</option> }</select>
             @if (Model.IsAdmin) { <a class="small" href="/Admin/Settings#sections" target="_blank"><i class="bi bi-gear me-1"></i>Manage sections</a> }</div>
           <div class="col-md-2"><label class="form-label">Roll <span class="req">*</span></label><input type="number" min="1" class="form-control" id="roll" name="S.Roll" value="@s.Roll" required></div>
-          <div class="col-md-4"><label class="form-label">Category <span class="req">*</span></label><select class="form-select" id="category" name="S.CategoryId">@foreach (var c in Model.Categories) { <option value="@c.CategoryId" selected="@(c.CategoryId == s.CategoryId)">@c.Name</option> }</select></div>
+          <div class="col-md-4"><label class="form-label d-flex align-items-center">Category <span class="req ms-1">*</span>@Ui.ListButton(ViewContext.HttpContext, "StudentCategory", "#category", "Student categories", valueBy: "id", max: 40, used: "students", note: "The first category is the default for new students. A category with students cannot be removed – move them first. Fees per category are set in Fee Configuration.")</label><select class="form-select" id="category" name="S.CategoryId">@foreach (var c in Model.Categories) { <option value="@c.CategoryId" selected="@(c.CategoryId == s.CategoryId)">@c.Name</option> }</select></div>
           <div class="col-md-4"><label class="form-label">Session <span class="req">*</span></label>
             <select class="form-select" id="session" name="S.SessionYear" disabled="@edit">@foreach (var y in sessions) { <option value="@y" selected="@(y == s.SessionYear)">@y@(y == yr ? " · current" : y > yr ? " · next session" : "")</option> }</select>
             <div class="form-text" id="sessHelp">@(edit ? "Changes only through Promotion." : "")</div></div>
@@ -168,7 +168,7 @@ $(function () {
   const D = {
     edit: @Json.Serialize(edit), year: @yr, id: @Json.Serialize(s.StudentId), name: @Json.Serialize(s.Name), saved: @Json.Serialize(Model.Saved),
     classes: @Json.Serialize(Model.Classes.Select(c => new { c.ClassId, c.Name })),
-    heads: @Json.Serialize(Model.Heads.Select(h => new { h.FeeHeadId, h.Name, h.FeeType, h.Months })),
+    heads: @Json.Serialize(Model.Heads.Select(h => new { h.FeeHeadId, h.Name, h.FeeType, h.Months, Amounts = h.MonthAmounts })),
     rules: @Json.Serialize(Model.Rules),
     classMonths: @Json.Serialize(Model.ClassMonths),
     nextIds: @Json.Serialize(Model.NextIds),
@@ -191,6 +191,8 @@ $(function () {
     if ((r = findRule(head, 'classcat', cls, cat, month))) return { amount: r.amount, source: 'Class + Category' };
     if ((r = findRule(head, 'category', cls, cat, month))) return { amount: r.amount, source: 'Category' };
     if ((r = findRule(head, 'class', cls, cat, month))) return { amount: r.amount, source: 'Class Default' };
+    const h = D.heads.find(x => x.feeHeadId === head), ca = month !== null && h && h.amounts ? h.amounts[month] : 0;
+    if (ca > 0) return { amount: ca, source: 'Component' };
     return { amount: 0, source: 'Not set' };
   };
   const curCls = () => +$('#cls').val(), curCat = () => +$('#category').val(), curSess = () => +$('#session').val() || D.year;

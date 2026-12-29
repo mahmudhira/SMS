@@ -37,7 +37,7 @@ public class SetupModel(Db db) : AppPage(db)
         if (Tab is not ("sub" or "term" or "full" or "teach")) Tab = "sub";
         if (!Classes.Any(c => c.ClassId == ClassId)) ClassId = Classes.ElementAtOrDefault(2)?.ClassId ?? Classes.First().ClassId;
         All = await Db.List<SubjectRow>("dbo.usp_Subject_List");
-        Teachers = (await Db.List<StaffRow>("dbo.usp_Staff_List", new { Designation = "Teacher" })).Where(t => t.Status == "Active").ToList();
+        Teachers = (await Db.List<StaffRow>("dbo.usp_Staff_List")).Where(t => t.Status == "Active" && StaffRow.Academic(t.Designation)).ToList();
         Terms = await Db.List<Term>("dbo.usp_Term_List", new { Year = School.CurrentYear });
         ClassTeachers = await Db.List<ClassTeacherRow>("dbo.usp_ClassTeacher_List");
         if (FTerm == null) TermId = (Terms.FirstOrDefault(t => t.IsOpen) ?? Terms.FirstOrDefault())?.TermId ?? 0;

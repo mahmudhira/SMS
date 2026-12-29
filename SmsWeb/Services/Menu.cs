@@ -24,6 +24,7 @@ public static class Menu
         new(null, "Notice Board", "bi-megaphone", "/Admin/Notices", Roles.AllStaff, "notices"),
         new(null, "My Routine", "bi-calendar-week", "/Admin/Routine/Mine", Roles.Teacher, "routine-mine"),
         new(null, "My Profile", "bi-person-vcard", "/Admin/Me", Roles.Teacher, "me"),
+        new(null, "My Leave", "bi-calendar2-heart", "/Admin/Leave/Mine", Roles.AllStaff, "leave-mine"),
 
         /* academic */
         new("Students", "Student List", "bi-people", "/Admin/Students", Roles.Fees, "students"),
@@ -32,6 +33,7 @@ public static class Menu
         new(null, "Promotion", "bi-arrow-up-circle", "/Admin/Students/Promotion", Roles.Office, "promotion"),
         new("Attendance", "Student Attendance", "bi-person-check", "/Admin/Attendance/Students", Roles.Marks, "att-students"),
         new(null, "Staff Attendance", "bi-clipboard-check", "/Admin/Attendance/Staff", Roles.Office, "att-staff"),
+        new(null, "Leave Management", "bi-calendar2-x", "/Admin/Leave", Roles.Office, "leave"),
         new(null, "Holiday Calendar", "bi-calendar-event", "/Admin/Holidays", Roles.AllStaff, "holidays"),
         new("Class & Exam", "Class Routine", "bi-table", "/Admin/Routine", Roles.Office, "routine"),
         new(null, "Exam Setup", "bi-journal-bookmark", "/Admin/Exams/Setup", Roles.Office, "exam-setup"),
@@ -122,7 +124,11 @@ public static class Menu
     }
 
     public static IEnumerable<MenuItem> For(ClaimsPrincipal user, ISet<string>? keys = null) =>
-        Items.Where(i => i.Roles.Split(',').Any(user.IsInRole) && (keys == null || keys.Contains(i.Key)));
+        Items.Where(i => i.Roles.Split(',').Any(user.IsInRole) && (keys == null || keys.Contains(i.Key))
+                         && (i.Key != "leave-mine" || !string.IsNullOrEmpty(user.FindFirstValue("staffId"))));   // own leave needs a staff record
 
     public static IEnumerable<MenuItem> For(HttpContext ctx) => For(ctx.User, ctx.Items[AccessKey] as ISet<string>);
+
+    /// <summary>True when the signed-in user may open the menu with this key.</summary>
+    public static bool Can(HttpContext ctx, string key) => For(ctx).Any(m => m.Key == key);
 }

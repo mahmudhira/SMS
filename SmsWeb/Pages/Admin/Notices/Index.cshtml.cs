@@ -9,6 +9,7 @@ namespace SmsWeb.Pages.Admin.Notices;
 public class IndexModel(Db db, IWebHostEnvironment env) : AppPage(db)
 {
     [BindProperty(SupportsGet = true)] public string? Cat { get; set; }
+    public List<string> Categories { get; set; } = [];
     [BindProperty(SupportsGet = true)] public string? Show { get; set; }
     public List<Notice> Rows { get; set; } = [];
     public bool CanManage => Roles.Office.Split(',').Any(User.IsInRole);
@@ -16,6 +17,7 @@ public class IndexModel(Db db, IWebHostEnvironment env) : AppPage(db)
     public async Task OnGetAsync()
     {
         Rows = await Db.List<Notice>("dbo.usp_Notice_List", new { Scope = CanManage ? "Admin" : "Staff" });
+        Categories = await LookupNames(LookupItem.NoticeCategory);
     }
 
     public async Task<IActionResult> OnPostDeleteAsync(int id)

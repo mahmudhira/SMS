@@ -44,7 +44,7 @@ public class IndexModel(Db db) : AppPage(db)
         AllShifts = await Db.List<Shift>("dbo.usp_Shift_List");
         AllPeriods = await Db.List<RoutinePeriod>("dbo.usp_Period_List");
         Periods = AllPeriods.Where(p => p.ShiftId == ShiftId).ToList();
-        Teachers = (await Db.List<StaffRow>("dbo.usp_Staff_List", new { Designation = "Teacher" })).Where(t => t.Status == "Active").ToList();
+        Teachers = (await Db.List<StaffRow>("dbo.usp_Staff_List")).Where(t => t.Status == "Active" && StaffRow.Academic(t.Designation)).ToList();
         Overview = await Db.List<RoutineOverview>("dbo.usp_Routine_Overview", new { ShiftId });
         Subjects = await Db.List<SubjectRow>("dbo.usp_Subject_List", new { ClassId });
         Slots = await Db.List<RoutineSlot>("dbo.usp_Routine_Class", new { ClassId, Section, ShiftId });

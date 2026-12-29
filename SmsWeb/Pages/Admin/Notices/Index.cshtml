@@ -39,7 +39,7 @@
   <div class="card-header d-flex flex-wrap gap-2 align-items-center">
     <h5 class="mb-0 me-auto">All notices</h5>
     <form method="get" class="d-flex gap-2">
-      <select class="form-select form-select-sm" name="cat" data-autosubmit aria-label="Category"><option value="">All categories</option>@foreach (var c in Notice.Categories) { <option selected="@(c == Model.Cat)">@c</option> }</select>
+      <select class="form-select form-select-sm" name="cat" data-autosubmit aria-label="Category"><option value="">All categories</option>@foreach (var c in Model.Categories) { <option selected="@(c == Model.Cat)">@c</option> }</select>
       <select class="form-select form-select-sm" name="show" data-autosubmit aria-label="Status"><option value="">Any status</option>@foreach (var c in new[] { "Live", "Scheduled", "Expired" }) { <option selected="@(c == Model.Show)">@c</option> }</select>
     </form>
   </div>

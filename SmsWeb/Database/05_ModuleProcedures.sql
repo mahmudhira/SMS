@@ -299,9 +299,12 @@ BEGIN
            (SELECT st.Name FROM dbo.ClassTeacher ct JOIN dbo.Staff st ON st.StaffId = ct.StaffId WHERE ct.ClassId = @ClassId AND ct.Section = @Section AND ct.ShiftId = @ShiftId) AS ClassTeacher
     FROM dbo.StudentAttendance a JOIN dbo.Student s ON s.StudentId = a.StudentId AND s.ShiftId = @ShiftId
     WHERE a.AttDate = @AttDate AND a.ClassId = @ClassId AND a.Section = @Section;
-    SELECT s.StudentId, s.Name, s.Roll, s.Gender, a.Status,
-           (SELECT COUNT(*) FROM dbo.StudentAttendance x WHERE x.StudentId = s.StudentId AND x.Status = 'A' AND x.AttDate BETWEEN DATEADD(DAY, -30, @AttDate) AND @AttDate) AS Absent30
+    /* absences of the last 30 days, counted once for the whole class */
+    SELECT s.StudentId, s.Name, s.Roll, s.Gender, a.Status, ISNULL(ab.Absent30, 0) AS Absent30
     FROM dbo.Student s LEFT JOIN dbo.StudentAttendance a ON a.AttDate = @AttDate AND a.StudentId = s.StudentId
+    LEFT JOIN (SELECT x.StudentId, COUNT(*) AS Absent30 FROM dbo.StudentAttendance x
+               WHERE x.StudentId IN (SELECT StudentId FROM dbo.Student WHERE ClassId = @ClassId AND Section = @Section AND ShiftId = @ShiftId) AND x.Status = 'A' AND x.AttDate BETWEEN DATEADD(DAY, -30, @AttDate) AND @AttDate
+               GROUP BY x.StudentId) ab ON ab.StudentId = s.StudentId
     WHERE s.ClassId = @ClassId AND s.Section = @Section AND s.ShiftId = @ShiftId AND s.Status = 'Active' AND s.SessionYear = @y AND s.AdmissionDate <= @AttDate
     ORDER BY s.Roll;
 END
@@ -357,15 +360,18 @@ GO
 CREATE OR ALTER PROCEDURE dbo.usp_StudentAtt_Overview @AttDate DATE AS
 BEGIN
     SET NOCOUNT ON;
-    DECLARE @y INT = (SELECT CurrentYear FROM dbo.School WHERE SchoolId = 1);
-    SELECT c.ClassId, c.Name AS ClassName, c.SortOrder, s.Section, s.ShiftId, sh.Name AS ShiftName, COUNT(*) AS Students, COUNT(a.StudentId) AS Marked,
-           SUM(CASE WHEN a.Status IN ('P','L') THEN 1 ELSE 0 END) AS Present, SUM(CASE WHEN a.Status = 'A' THEN 1 ELSE 0 END) AS Absent,
-           MAX(ct.Name) AS ClassTeacher
-    FROM dbo.Student s JOIN dbo.Class c ON c.ClassId = s.ClassId JOIN dbo.Shift sh ON sh.ShiftId = s.ShiftId
-    LEFT JOIN dbo.StudentAttendance a ON a.AttDate = @AttDate AND a.StudentId = s.StudentId
-    LEFT JOIN dbo.ClassTeacher cth ON cth.ClassId = s.ClassId AND cth.Section = s.Section AND cth.ShiftId = s.ShiftId LEFT JOIN dbo.Staff ct ON ct.StaffId = cth.StaffId
-    WHERE s.Status = 'Active' AND s.SessionYear = @y
-    GROUP BY c.ClassId, c.Name, c.SortOrder, s.Section, s.ShiftId, sh.Name, sh.SortOrder ORDER BY sh.SortOrder, c.SortOrder, s.Section;
+    DECLARE @y INT = (SELECT CurrentYear FROM dbo.School WHERE SchoolId = 1), @off NVARCHAR(120) = dbo.fn_OffReason(@AttDate);
+    /* count per class-section first (one pass over the day's attendance), then add names */
+    WITH g AS (
+        SELECT s.ClassId, s.Section, s.ShiftId, COUNT(*) AS Students, COUNT(a.StudentId) AS Marked,
+               SUM(CASE WHEN a.Status IN ('P','L') THEN 1 ELSE 0 END) AS Present, SUM(CASE WHEN a.Status = 'A' THEN 1 ELSE 0 END) AS Absent
+        FROM dbo.Student s LEFT JOIN dbo.StudentAttendance a ON a.AttDate = @AttDate AND a.StudentId = s.StudentId
+        WHERE s.Status = 'Active' AND s.SessionYear = @y
+        GROUP BY s.ClassId, s.Section, s.ShiftId)
+    SELECT c.ClassId, c.Name AS ClassName, c.SortOrder, g.Section, g.ShiftId, sh.Name AS ShiftName, g.Students, g.Marked, g.Present, g.Absent, ct.Name AS ClassTeacher, @off AS OffReason
+    FROM g JOIN dbo.Class c ON c.ClassId = g.ClassId JOIN dbo.Shift sh ON sh.ShiftId = g.ShiftId
+    LEFT JOIN dbo.ClassTeacher cth ON cth.ClassId = g.ClassId AND cth.Section = g.Section AND cth.ShiftId = g.ShiftId LEFT JOIN dbo.Staff ct ON ct.StaffId = cth.StaffId
+    ORDER BY sh.SortOrder, c.SortOrder, g.Section;
 END
 GO
 
@@ -1273,5 +1279,272 @@ BEGIN
         DELETE dbo.RoutineSlot WHERE Section = @n;
         DELETE dbo.Section WHERE SectionId = @SectionId;
     COMMIT;
+END
+GO
+
+/* =========================================================================
+   Admin-managed lists (Settings): waiver reasons, notice categories
+   ========================================================================= */
+CREATE OR ALTER PROCEDURE dbo.usp_Lookup_List @Kind VARCHAR(20) AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT l.ItemId, l.Kind, l.Name, l.SortOrder, l.IsSystem,
+           CASE l.Kind WHEN 'NoticeCategory' THEN (SELECT COUNT(*) FROM dbo.Notice n WHERE n.Category = l.Name)
+                       ELSE (SELECT COUNT(*) FROM dbo.Receipt r WHERE r.IsVoid = 0 AND r.Waiver > 0 AND (r.WaiverReason = l.Name OR r.WaiverReason LIKE l.Name + N' – %')) END AS Used
+    FROM dbo.LookupItem l WHERE l.Kind = @Kind ORDER BY l.SortOrder, l.ItemId;
+END
+GO
+/* Add or rename; a renamed notice category is carried to its notices. Past receipts keep the reason they were saved with. */
+CREATE OR ALTER PROCEDURE dbo.usp_Lookup_Save @Kind VARCHAR(20), @ItemId INT = NULL, @Name NVARCHAR(60) AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    SET @Name = LTRIM(RTRIM(@Name));
+    IF @Kind NOT IN ('WaiverReason', 'NoticeCategory') THROW 50270, N'Unknown list.', 1;
+    IF ISNULL(@Name, N'') = N'' THROW 50271, N'Enter a name.', 1;
+    IF @Kind = 'NoticeCategory' AND LEN(@Name) > 20 THROW 50272, N'A notice category can be at most 20 characters.', 1;
+    IF @Kind = 'WaiverReason' AND LEN(@Name) > 60 THROW 50272, N'A waiver reason can be at most 60 characters.', 1;
+    IF EXISTS (SELECT 1 FROM dbo.LookupItem WHERE Kind = @Kind AND Name = @Name AND ItemId <> ISNULL(@ItemId, 0)) THROW 50273, N'This name is already in the list.', 1;
+    IF @ItemId IS NULL
+    BEGIN
+        /* new items go before the system item "Other" in the waiver list */
+        DECLARE @sort INT = ISNULL((SELECT MAX(SortOrder) FROM dbo.LookupItem WHERE Kind = @Kind AND NOT (Kind = 'WaiverReason' AND IsSystem = 1)), 0) + 1;
+        INSERT dbo.LookupItem (Kind, Name, SortOrder) VALUES (@Kind, @Name, @sort);
+        RETURN;
+    END
+    DECLARE @old NVARCHAR(60), @sys BIT;
+    SELECT @old = Name, @sys = IsSystem FROM dbo.LookupItem WHERE ItemId = @ItemId AND Kind = @Kind;
+    IF @old IS NULL THROW 50274, N'Item not found.', 1;
+    IF @sys = 1 AND @old <> @Name COLLATE Latin1_General_BIN THROW 50275, N'This item is used by the system and cannot be renamed.', 1;
+    BEGIN TRAN;
+        UPDATE dbo.LookupItem SET Name = @Name WHERE ItemId = @ItemId;
+        IF @Kind = 'NoticeCategory' UPDATE dbo.Notice SET Category = @Name WHERE Category = @old;
+    COMMIT;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Lookup_Move @ItemId INT, @Direction INT AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @k VARCHAR(20) = (SELECT Kind FROM dbo.LookupItem WHERE ItemId = @ItemId);
+    WITH o AS (SELECT ItemId, ROW_NUMBER() OVER (ORDER BY SortOrder, ItemId) AS n FROM dbo.LookupItem WHERE Kind = @k)
+    UPDATE l SET SortOrder = o.n FROM dbo.LookupItem l JOIN o ON o.ItemId = l.ItemId;
+    DECLARE @n INT = (SELECT SortOrder FROM dbo.LookupItem WHERE ItemId = @ItemId);
+    UPDATE dbo.LookupItem SET SortOrder = @n WHERE Kind = @k AND SortOrder = @n + SIGN(@Direction);
+    IF @@ROWCOUNT > 0 UPDATE dbo.LookupItem SET SortOrder = @n + SIGN(@Direction) WHERE ItemId = @ItemId;
+END
+GO
+/* Removing a notice category moves its notices to General; past receipts keep their waiver reason text. */
+CREATE OR ALTER PROCEDURE dbo.usp_Lookup_Delete @ItemId INT AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    DECLARE @k VARCHAR(20), @n NVARCHAR(60), @sys BIT;
+    SELECT @k = Kind, @n = Name, @sys = IsSystem FROM dbo.LookupItem WHERE ItemId = @ItemId;
+    IF @k IS NULL RETURN;
+    IF @sys = 1 THROW 50276, N'This item is used by the system and cannot be removed.', 1;
+    IF (SELECT COUNT(*) FROM dbo.LookupItem WHERE Kind = @k) <= 1 THROW 50277, N'Keep at least one item in the list.', 1;
+    BEGIN TRAN;
+        IF @k = 'NoticeCategory' UPDATE dbo.Notice SET Category = N'General' WHERE Category = @n;
+        DELETE dbo.LookupItem WHERE ItemId = @ItemId;
+    COMMIT;
+END
+GO
+/* Student categories can be ordered too (the first one is the default) */
+CREATE OR ALTER PROCEDURE dbo.usp_StudentCategory_Move @CategoryId INT, @Direction INT AS
+BEGIN
+    SET NOCOUNT ON;
+    WITH o AS (SELECT CategoryId, ROW_NUMBER() OVER (ORDER BY SortOrder, CategoryId) AS n FROM dbo.StudentCategory)
+    UPDATE c SET SortOrder = o.n FROM dbo.StudentCategory c JOIN o ON o.CategoryId = c.CategoryId;
+    DECLARE @n INT = (SELECT SortOrder FROM dbo.StudentCategory WHERE CategoryId = @CategoryId);
+    UPDATE dbo.StudentCategory SET SortOrder = @n WHERE SortOrder = @n + SIGN(@Direction);
+    IF @@ROWCOUNT > 0 UPDATE dbo.StudentCategory SET SortOrder = @n + SIGN(@Direction) WHERE CategoryId = @CategoryId;
+END
+GO
+
+/* =========================================================================
+   Leave management
+   ========================================================================= */
+/* School days in a range (weekends of the school week and holidays are not leave days) */
+CREATE OR ALTER FUNCTION dbo.fn_LeaveDays (@From DATE, @To DATE) RETURNS INT AS
+BEGIN
+    DECLARE @n INT = 0, @d DATE = @From;
+    WHILE @d <= @To BEGIN IF dbo.fn_OffReason(@d) = N'' SET @n += 1; SET @d = DATEADD(DAY, 1, @d); END
+    RETURN @n;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_LeaveType_List AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT t.LeaveTypeId, t.Name, t.DaysPerYear, t.IsPaid, t.IsActive, t.SortOrder,
+           (SELECT COUNT(*) FROM dbo.LeaveRequest r WHERE r.LeaveTypeId = t.LeaveTypeId) AS Used
+    FROM dbo.LeaveType t ORDER BY t.SortOrder, t.LeaveTypeId;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_LeaveType_Save @LeaveTypeId INT = NULL, @Name NVARCHAR(40), @DaysPerYear INT = 0, @IsPaid BIT = 1, @IsActive BIT = 1 AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @Name = LTRIM(RTRIM(@Name));
+    IF ISNULL(@Name, N'') = N'' THROW 50300, N'Enter the leave type name.', 1;
+    IF @DaysPerYear < 0 OR @DaysPerYear > 366 THROW 50301, N'Days per year must be between 0 (no limit) and 366.', 1;
+    IF EXISTS (SELECT 1 FROM dbo.LeaveType WHERE Name = @Name AND LeaveTypeId <> ISNULL(@LeaveTypeId, 0)) THROW 50302, N'A leave type with this name already exists.', 1;
+    IF @LeaveTypeId IS NULL
+        INSERT dbo.LeaveType (Name, DaysPerYear, IsPaid, IsActive, SortOrder)
+        VALUES (@Name, @DaysPerYear, @IsPaid, @IsActive, ISNULL((SELECT MAX(SortOrder) FROM dbo.LeaveType), 0) + 1);
+    ELSE UPDATE dbo.LeaveType SET Name = @Name, DaysPerYear = @DaysPerYear, IsPaid = @IsPaid, IsActive = @IsActive WHERE LeaveTypeId = @LeaveTypeId;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_LeaveType_Delete @LeaveTypeId INT AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (SELECT 1 FROM dbo.LeaveRequest WHERE LeaveTypeId = @LeaveTypeId) THROW 50303, N'Leave has been applied under this type; switch it off instead.', 1;
+    DELETE dbo.LeaveType WHERE LeaveTypeId = @LeaveTypeId;
+END
+GO
+/* Days, allowance and what is already taken / waiting for one staff member, leave type and range (used before applying) */
+CREATE OR ALTER PROCEDURE dbo.usp_Leave_Preview @StaffId VARCHAR(10), @LeaveTypeId INT, @From DATE, @To DATE, @LeaveId INT = NULL AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @y INT = YEAR(@From);
+    SELECT CASE WHEN @To >= @From AND DATEDIFF(DAY, @From, @To) <= 366 THEN dbo.fn_LeaveDays(@From, @To) ELSE 0 END AS Days,
+           t.DaysPerYear AS Quota,
+           ISNULL((SELECT SUM(Days) FROM dbo.LeaveRequest WHERE StaffId = @StaffId AND LeaveTypeId = @LeaveTypeId AND YEAR(FromDate) = @y AND Status = 'Approved' AND LeaveId <> ISNULL(@LeaveId, 0)), 0) AS Used,
+           ISNULL((SELECT SUM(Days) FROM dbo.LeaveRequest WHERE StaffId = @StaffId AND LeaveTypeId = @LeaveTypeId AND YEAR(FromDate) = @y AND Status = 'Pending' AND LeaveId <> ISNULL(@LeaveId, 0)), 0) AS Pending,
+           (SELECT TOP 1 CONVERT(VARCHAR(11), FromDate, 106) + ' – ' + CONVERT(VARCHAR(11), ToDate, 106) + ' (' + Status + ')' FROM dbo.LeaveRequest
+             WHERE StaffId = @StaffId AND Status IN ('Pending','Approved') AND FromDate <= @To AND ToDate >= @From AND LeaveId <> ISNULL(@LeaveId, 0)) AS Overlap
+    FROM dbo.LeaveType t WHERE t.LeaveTypeId = @LeaveTypeId;
+END
+GO
+/* Approved leave days are shown as Leave (V) in staff attendance; the rows carry "Leave #id" so a cancel can take them back. */
+CREATE OR ALTER PROCEDURE dbo.usp_Leave_MarkAttendance @LeaveId INT, @On BIT AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @tag NVARCHAR(100) = N'Leave #' + CAST(@LeaveId AS NVARCHAR(10));
+    IF @On = 0 BEGIN DELETE dbo.StaffAttendance WHERE MarkedBy = @tag; RETURN; END
+    DECLARE @s VARCHAR(10), @d DATE, @to DATE;
+    SELECT @s = StaffId, @d = FromDate, @to = ToDate FROM dbo.LeaveRequest WHERE LeaveId = @LeaveId;
+    WHILE @d <= @to
+    BEGIN
+        IF dbo.fn_OffReason(@d) = N''
+        BEGIN
+            UPDATE dbo.StaffAttendance SET Status = 'V', InTime = NULL, IsSelf = 0, MarkedBy = @tag, MarkedAt = SYSDATETIME() WHERE AttDate = @d AND StaffId = @s;
+            IF @@ROWCOUNT = 0 INSERT dbo.StaffAttendance (AttDate, StaffId, Status, MarkedBy) VALUES (@d, @s, 'V', @tag);
+        END
+        SET @d = DATEADD(DAY, 1, @d);
+    END
+END
+GO
+/* Apply for leave. @Approve = 1: the office applies and approves at once. Returns the new LeaveId. */
+CREATE OR ALTER PROCEDURE dbo.usp_Leave_Apply
+    @StaffId VARCHAR(10), @LeaveTypeId INT, @From DATE, @To DATE, @Reason NVARCHAR(500), @By NVARCHAR(100), @IsSelf BIT = 0, @Approve BIT = 0
+AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    SET @Reason = LTRIM(RTRIM(@Reason));
+    IF NOT EXISTS (SELECT 1 FROM dbo.Staff WHERE StaffId = @StaffId AND Status = 'Active') THROW 50310, N'Select an active staff member.', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.LeaveType WHERE LeaveTypeId = @LeaveTypeId AND IsActive = 1) THROW 50311, N'Select a leave type.', 1;
+    IF @From IS NULL OR @To IS NULL OR @To < @From THROW 50312, N'The end date cannot be before the start date.', 1;
+    IF DATEDIFF(DAY, @From, @To) > 366 THROW 50313, N'One application can cover at most one year.', 1;
+    IF @IsSelf = 1 AND @From < DATEADD(DAY, -30, CAST(GETDATE() AS DATE)) THROW 50314, N'Leave older than 30 days must be entered by the office.', 1;
+    IF ISNULL(@Reason, N'') = N'' THROW 50315, N'Write the reason for the leave.', 1;
+    DECLARE @p TABLE (Days INT, Quota INT, Used INT, Pending INT, Overlap NVARCHAR(100));
+    INSERT @p EXEC dbo.usp_Leave_Preview @StaffId, @LeaveTypeId, @From, @To;
+    DECLARE @days INT, @quota INT, @used INT, @pend INT, @ov NVARCHAR(100), @m NVARCHAR(300);
+    SELECT @days = Days, @quota = Quota, @used = Used, @pend = Pending, @ov = Overlap FROM @p;
+    IF @days = 0 THROW 50316, N'There is no school day in this range (weekend or holiday).', 1;
+    IF @ov IS NOT NULL BEGIN SET @m = N'Another leave already covers these dates: ' + @ov + N'.'; THROW 50317, @m, 1; END
+    IF @quota > 0 AND @used + @pend + @days > @quota
+    BEGIN
+        SET @m = N'Not enough balance: ' + CAST(@quota - @used - @pend AS NVARCHAR(10)) + N' day(s) left of ' + CAST(@quota AS NVARCHAR(10))
+               + CASE WHEN @pend > 0 THEN N' (' + CAST(@pend AS NVARCHAR(10)) + N' waiting for approval)' ELSE N'' END + N', this request needs ' + CAST(@days AS NVARCHAR(10)) + N'.';
+        THROW 50318, @m, 1;
+    END
+    BEGIN TRAN;
+        INSERT dbo.LeaveRequest (StaffId, LeaveTypeId, FromDate, ToDate, Days, Reason, Status, IsSelf, AppliedBy, ActionBy, ActionAt, ActionNote)
+        VALUES (@StaffId, @LeaveTypeId, @From, @To, @days, @Reason, CASE WHEN @Approve = 1 THEN 'Approved' ELSE 'Pending' END, @IsSelf, @By,
+                CASE WHEN @Approve = 1 THEN @By END, CASE WHEN @Approve = 1 THEN SYSDATETIME() END, CASE WHEN @Approve = 1 THEN N'Entered and approved by the office' END);
+        DECLARE @id INT = SCOPE_IDENTITY();
+        IF @Approve = 1 EXEC dbo.usp_Leave_MarkAttendance @id, 1;
+    COMMIT;
+    SELECT @id AS LeaveId;
+END
+GO
+/* Approve / Reject (pending only) or Cancel (pending or approved). @OwnStaffId: a staff member cancelling their own pending request. */
+CREATE OR ALTER PROCEDURE dbo.usp_Leave_Action @LeaveId INT, @Action VARCHAR(10), @Note NVARCHAR(300) = NULL, @By NVARCHAR(100), @OwnStaffId VARCHAR(10) = NULL AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    DECLARE @st VARCHAR(10), @staff VARCHAR(10), @type INT, @from DATE, @to DATE, @m NVARCHAR(300);
+    SELECT @st = Status, @staff = StaffId, @type = LeaveTypeId, @from = FromDate, @to = ToDate FROM dbo.LeaveRequest WHERE LeaveId = @LeaveId;
+    IF @st IS NULL THROW 50320, N'Leave request not found.', 1;
+    SET @Note = NULLIF(LTRIM(RTRIM(@Note)), N'');
+    IF @OwnStaffId IS NOT NULL AND (@OwnStaffId <> @staff OR @Action <> 'Cancel' OR @st <> 'Pending') THROW 50321, N'Only your own pending request can be cancelled.', 1;
+    IF @Action IN ('Approve', 'Reject') AND @st <> 'Pending' THROW 50322, N'This request was already decided.', 1;
+    IF @Action = 'Cancel' AND @st NOT IN ('Pending', 'Approved') THROW 50323, N'This request is already closed.', 1;
+    IF @Action = 'Reject' AND @Note IS NULL THROW 50324, N'Write why the leave is rejected.', 1;
+    IF @Action NOT IN ('Approve', 'Reject', 'Cancel') THROW 50325, N'Unknown action.', 1;
+    IF @Action = 'Approve'
+    BEGIN
+        DECLARE @p TABLE (Days INT, Quota INT, Used INT, Pending INT, Overlap NVARCHAR(100));
+        INSERT @p EXEC dbo.usp_Leave_Preview @staff, @type, @from, @to, @LeaveId;
+        DECLARE @days INT, @quota INT, @used INT;
+        SELECT @days = Days, @quota = Quota, @used = Used FROM @p;
+        IF @days = 0 THROW 50316, N'There is no school day left in this range (a holiday may have been added).', 1;
+        IF @quota > 0 AND @used + @days > @quota
+        BEGIN
+            SET @m = N'Not enough balance: ' + CAST(@quota - @used AS NVARCHAR(10)) + N' day(s) left of ' + CAST(@quota AS NVARCHAR(10)) + N', this request needs ' + CAST(@days AS NVARCHAR(10)) + N'.';
+            THROW 50318, @m, 1;
+        END
+        UPDATE dbo.LeaveRequest SET Days = @days WHERE LeaveId = @LeaveId;    -- holidays added since applying are not counted
+    END
+    BEGIN TRAN;
+        UPDATE dbo.LeaveRequest SET Status = CASE @Action WHEN 'Approve' THEN 'Approved' WHEN 'Reject' THEN 'Rejected' ELSE 'Cancelled' END,
+               ActionBy = @By, ActionAt = SYSDATETIME(), ActionNote = @Note WHERE LeaveId = @LeaveId;
+        IF @Action = 'Approve' EXEC dbo.usp_Leave_MarkAttendance @LeaveId, 1;
+        IF @Action = 'Cancel' AND @st = 'Approved' EXEC dbo.usp_Leave_MarkAttendance @LeaveId, 0;
+    COMMIT;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Leave_List @StaffId VARCHAR(10) = NULL, @Status VARCHAR(10) = NULL, @Year INT = NULL AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT r.LeaveId, r.StaffId, s.Name AS StaffName, s.Designation, r.LeaveTypeId, t.Name AS LeaveType, t.IsPaid, r.FromDate, r.ToDate, r.Days, r.Reason,
+           r.Status, r.IsSelf, r.AppliedBy, r.AppliedAt, r.ActionBy, r.ActionAt, r.ActionNote
+    FROM dbo.LeaveRequest r JOIN dbo.Staff s ON s.StaffId = r.StaffId JOIN dbo.LeaveType t ON t.LeaveTypeId = r.LeaveTypeId
+    WHERE (@StaffId IS NULL OR r.StaffId = @StaffId) AND (@Status IS NULL OR r.Status = @Status)
+      AND (@Year IS NULL OR YEAR(r.FromDate) = @Year OR YEAR(r.ToDate) = @Year OR r.Status = 'Pending')   -- waiting requests always show
+    ORDER BY CASE r.Status WHEN 'Pending' THEN 0 ELSE 1 END, r.FromDate DESC, r.LeaveId DESC;
+END
+GO
+/* Allowance, taken and waiting days of every active staff member (or one) per active leave type in a year */
+CREATE OR ALTER PROCEDURE dbo.usp_Leave_Balance @Year INT, @StaffId VARCHAR(10) = NULL AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT s.StaffId, s.Name AS StaffName, s.Designation, t.LeaveTypeId, t.Name AS LeaveType, t.DaysPerYear AS Quota, t.IsPaid,
+           ISNULL(SUM(CASE WHEN r.Status = 'Approved' THEN r.Days END), 0) AS Used,
+           ISNULL(SUM(CASE WHEN r.Status = 'Pending' THEN r.Days END), 0) AS Pending
+    FROM dbo.Staff s CROSS JOIN dbo.LeaveType t
+    LEFT JOIN dbo.LeaveRequest r ON r.StaffId = s.StaffId AND r.LeaveTypeId = t.LeaveTypeId AND YEAR(r.FromDate) = @Year AND r.Status IN ('Approved', 'Pending')
+    WHERE s.Status = 'Active' AND t.IsActive = 1 AND (@StaffId IS NULL OR s.StaffId = @StaffId)
+    GROUP BY s.StaffId, s.Name, s.Designation, t.LeaveTypeId, t.Name, t.DaysPerYear, t.IsPaid, t.SortOrder
+    ORDER BY s.StaffId, t.SortOrder, t.LeaveTypeId;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Leave_Stats AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @t DATE = CAST(GETDATE() AS DATE);
+    SELECT (SELECT COUNT(*) FROM dbo.LeaveRequest WHERE Status = 'Pending') AS Pending,
+           (SELECT COUNT(DISTINCT StaffId) FROM dbo.LeaveRequest WHERE Status = 'Approved' AND @t BETWEEN FromDate AND ToDate) AS OnLeaveToday,
+           (SELECT ISNULL(SUM(Days), 0) FROM dbo.LeaveRequest WHERE Status = 'Approved' AND YEAR(FromDate) = YEAR(@t)) AS ApprovedDays,
+           (SELECT COUNT(*) FROM dbo.LeaveRequest WHERE Status = 'Rejected' AND YEAR(FromDate) = YEAR(@t)) AS Rejected,
+           (SELECT COUNT(*) FROM dbo.LeaveRequest WHERE Status = 'Approved' AND FromDate > @t) AS Upcoming;
+END
+GO
+/* Calendar data for a date range: holidays, then pending / approved leave overlapping it (all staff or one) */
+CREATE OR ALTER PROCEDURE dbo.usp_Leave_Calendar @From DATE, @To DATE, @StaffId VARCHAR(10) = NULL AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT HolidayDate, Title, HolidayType FROM dbo.Holiday WHERE HolidayDate BETWEEN @From AND @To ORDER BY HolidayDate;
+    SELECT r.LeaveId, r.StaffId, s.Name AS StaffName, s.Designation, r.LeaveTypeId, t.Name AS LeaveType, t.IsPaid, r.FromDate, r.ToDate, r.Days, r.Reason, r.Status, r.IsSelf, r.AppliedBy, r.AppliedAt
+    FROM dbo.LeaveRequest r JOIN dbo.Staff s ON s.StaffId = r.StaffId JOIN dbo.LeaveType t ON t.LeaveTypeId = r.LeaveTypeId
+    WHERE r.Status IN ('Pending', 'Approved') AND r.FromDate <= @To AND r.ToDate >= @From AND (@StaffId IS NULL OR r.StaffId = @StaffId)
+    ORDER BY r.FromDate, s.Name;
 END
 GO

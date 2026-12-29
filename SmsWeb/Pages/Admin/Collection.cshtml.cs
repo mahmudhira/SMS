@@ -9,7 +9,8 @@ namespace SmsWeb.Pages.Admin;
 [Authorize(Roles = Roles.Fees)]
 public class CollectionModel(Db db) : AppPage(db)
 {
-    public static readonly string[] WaiveReasons = ["Financial hardship", "Sibling concession", "Merit / Scholarship", "Staff concession", "Management decision", "Late admission", "Other"];
+    /// <summary>Waiver reasons, set by the admin in Settings.</summary>
+    public List<string> WaiveReasons { get; set; } = [];
     public static readonly (string Id, string Icon, string Color)[] Channels =
         [("Cash", "bi-cash-coin", "#16A34A"), ("Bank", "bi-bank", "#1E3A8A"), ("bKash", "bi-phone", "#E2136E"), ("Nagad", "bi-phone-vibrate", "#F26722"), ("Card", "bi-credit-card-2-front", "#7C3AED")];
 
@@ -62,6 +63,7 @@ public class CollectionModel(Db db) : AppPage(db)
     public async Task<IActionResult> OnGetAsync()
     {
         Heads = await Db.List<FeeHead>("dbo.usp_FeeHead_List");
+        WaiveReasons = await LookupNames(LookupItem.WaiverReason);
         Today = await Db.List<TodayRow>("dbo.usp_Collection_Today");
         Pick = await Db.List<SmsWeb.Pages.Admin.Students.EditModel.PickRow>("dbo.usp_Student_Pick");
         if (!string.IsNullOrEmpty(Rcpt)) Saved = await Db.One<ReceiptHeader>("dbo.usp_Receipt_Get", new { ReceiptNo = Rcpt });

@@ -1,7 +1,7 @@
 @page
 @model SmsWeb.Pages.Admin.SettingsModel
 @{ ViewData["Title"] = "Settings"; ViewData["Crumb"] = "System"; var s = Model.School; }
-<div class="page-head"><div><h2>Settings</h2><p>School logo and profile (used on the sidebar, receipts, result cards, PDF reports and the login pages) and the class sections.</p></div></div>
+<div class="page-head"><div><h2>Settings</h2><p>School logo and profile (used on the sidebar, receipts, result cards, PDF reports and the login pages), the class sections and the dropdown lists.</p></div></div>
 <div class="card mb-3" style="max-width:820px">
   <div class="card-header"><h5><i class="bi bi-image me-1"></i>School logo</h5></div>
   <div class="card-body">
@@ -73,6 +73,35 @@
     <div class="small text-muted mt-2"><i class="bi bi-info-circle me-1"></i>Renaming a section renames it for its students, past sessions, attendance, class teachers and routines. A section that students have used cannot be removed – switch it off instead (only when it has no active students).</div>
   </div>
 </div>
+@{
+  var lists = new[] {
+    ("StudentCategory", "student-categories", "bi-tags", "blue", "Student categories", "Category on Add Student; each can have its own fees in Fee Configuration.", "students", 40, "id",
+     "The first category is the default for new students. A category with students cannot be removed – move them first."),
+    ("WaiverReason", "waiver-reasons", "bi-dash-circle", "green", "Waiver reasons", "Reasons to pick when a fee is waived at the Cash Counter.", "receipts", 60, "name",
+     "Past receipts keep the reason they were saved with. “Other” is built in and always asks for details."),
+    ("NoticeCategory", "notice-categories", "bi-megaphone", "violet", "Notice categories", "Categories on New Notice and the notice board filter.", "notices", 20, "name",
+     "Renaming a category renames it on its notices. Removing one moves its notices to General. General and Exam Routine are built in."),
+  };
+}
+<div class="row g-3 mt-0" style="max-width:1100px">
+  @foreach (var (kind, anchor, icon, tone, title, desc, used, max, by, note) in lists)
+  {
+    var items = Model.Lists.GetValueOrDefault(kind) ?? [];
+    <div class="col-lg-4" id="@anchor"><div class="card h-100">
+      <div class="card-header d-flex align-items-center gap-2"><div class="kpi-icon ic-@tone" style="width:32px;height:32px;font-size:.95rem"><i class="bi @icon"></i></div>
+        <h5 class="mb-0 me-auto">@title</h5><span class="badge bs-secondary">@items.Count</span></div>
+      <div class="card-body">
+        <p class="small text-muted mb-2">@desc</p>
+        <div class="d-flex flex-wrap gap-1 mb-3">
+          @foreach (var i in items) { <span class="chip" title="@(i.Used > 0 ? $"{i.Used} {used}" : "Not used yet")">@i.Name@if (i.System) { <i class="bi bi-lock-fill ms-1 text-muted" style="font-size:.7rem"></i> }</span> }
+        </div>
+        <button type="button" class="btn btn-outline-primary btn-sm" data-list-manager="@kind" data-list-title="@title" data-list-max="@max" data-list-value="@by" data-list-used="@used" data-list-note="@note" data-list-reload>
+          <i class="bi bi-pencil-square me-1"></i>Add / edit / remove</button>
+      </div>
+    </div></div>
+  }
+</div>
+
 <form method="post" asp-page-handler="Section" id="secRenForm" class="d-none"><input type="hidden" name="id" id="srId"><input type="hidden" name="name" id="srName"><input type="hidden" name="isActive" id="srAct"></form>
 
 @section Scripts {

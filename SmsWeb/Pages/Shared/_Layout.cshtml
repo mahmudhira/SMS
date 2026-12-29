@@ -37,7 +37,7 @@
         </div>
     }
   </nav>
-  <div class="sb-foot"><a class="sb-me" href="/Account/ChangePassword" title="@User.Identity?.Name">@Ui.Avatar(User.Identity?.Name, 34)<div class="sb-text lh-sm"><b>@User.Identity?.Name</b><small>@(role == "Admin" ? "Super Admin" : role) · AY @school.CurrentYear</small></div></a></div>
+  <div class="sb-foot"><a class="sb-me" href="/Account/ChangePassword" title="@User.Identity?.Name">@Ui.Avatar(User.Identity?.Name, 34, Ui.MyPhoto(ViewContext.HttpContext))<div class="sb-text lh-sm"><b>@User.Identity?.Name</b><small>@(role == "Admin" ? "Super Admin" : role) · AY @school.CurrentYear</small></div></a></div>
 </aside>
 <div class="sb-backdrop"></div>
 <div class="main">
@@ -53,7 +53,7 @@
         <form class="tb-search d-none d-lg-block" action="/Admin/Collection" method="get" id="tbSearch" autocomplete="off"><i class="bi bi-search"></i><input class="form-control form-control-sm" name="id" placeholder="Student ID / name → collect fee" aria-label="Quick student search" required><button class="tb-go" title="Search" aria-label="Search"><i class="bi bi-arrow-right"></i></button><div class="tb-sugg dropdown-menu" role="listbox"></div></form>
       }
       <div class="dropdown">
-        <a href="#" class="tb-user" data-bs-toggle="dropdown">@Ui.Avatar(User.Identity?.Name, 34)<div class="d-none d-md-block lh-sm"><div class="fw-semi">@User.Identity?.Name</div><small class="text-muted">@(role == "Admin" ? "Super Admin" : role) · @User.FindFirstValue(ClaimTypes.NameIdentifier)</small></div><i class="bi bi-chevron-down small text-muted"></i></a>
+        <a href="#" class="tb-user" data-bs-toggle="dropdown">@Ui.Avatar(User.Identity?.Name, 34, Ui.MyPhoto(ViewContext.HttpContext))<div class="d-none d-md-block lh-sm"><div class="fw-semi">@User.Identity?.Name</div><small class="text-muted">@(role == "Admin" ? "Super Admin" : role) · @User.FindFirstValue(ClaimTypes.NameIdentifier)</small></div><i class="bi bi-chevron-down small text-muted"></i></a>
         <ul class="dropdown-menu dropdown-menu-end">
           @foreach (var m in items.Where(i => i.Key is "settings" or "users")) { <li><a class="dropdown-item" href="@m.Url"><i class="bi @m.Icon me-2"></i>@m.Title</a></li> }
           @if (User.FindFirstValue("staffId") is { Length: > 0 }) { <li><a class="dropdown-item" href="/Admin/Me"><i class="bi bi-person-vcard me-2"></i>My profile &amp; payslips</a></li> }

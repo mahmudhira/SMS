@@ -16,6 +16,7 @@ public class MeModel(Db db) : AppPage(db)
     public List<SpecialPayment> Specials { get; set; } = [];
     public List<SalaryRevision> Revisions { get; set; } = [];
     public List<SubjectRow> Subjects { get; set; } = [];
+    public List<StaffEducation> Education { get; set; } = [];
 
     public async Task OnGetAsync()
     {
@@ -29,6 +30,7 @@ public class MeModel(Db db) : AppPage(db)
         Specials = await Db.List<SpecialPayment>("dbo.usp_Special_List", new { StaffId });
         Revisions = await Db.List<SalaryRevision>("dbo.usp_StaffSalary_List", new { StaffId });
         Subjects = (await Db.List<SubjectRow>("dbo.usp_Subject_List")).Where(s => s.TeacherStaffId == StaffId).ToList();
+        Education = await Db.List<StaffEducation>("dbo.usp_StaffEducation_List", new { StaffId });
     }
 
     public async Task<IActionResult> OnPostCheckInAsync()

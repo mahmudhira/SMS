@@ -1,0 +1,27 @@
+@model SmsWeb.Pages.Shared.LeaveForm
+@* Apply-for-leave form, used by the office (any staff, may approve at once) and by a staff member for themself. *@
+<form method="post" asp-page-handler="Apply" class="leave-form" data-leave-form data-preview="@Model.PreviewUrl" data-cal="@Model.CalendarUrl" novalidate>
+  <div class="row g-3">
+    @if (Model.Office)
+    {
+      <div class="col-12"><label class="form-label" for="lfStaff">Staff <span class="req">*</span></label>
+        <select class="form-select" id="lfStaff" name="staffId" required data-staff-pick><option value="">Select staff…</option>@foreach (var s in Model.Staff) { <option value="@s.StaffId">@s.Name · @s.Designation (@s.StaffId)</option> }</select></div>
+    }
+    else { <input type="hidden" id="lfStaff" name="staffId" value="@Model.StaffId"> }
+    <div class="col-12"><label class="form-label" for="lfType">Leave type <span class="req">*</span></label>
+      <select class="form-select" id="lfType" name="leaveTypeId" required><option value="">Select leave type…</option>
+        @foreach (var t in Model.Types.Where(t => t.IsActive)) { <option value="@t.LeaveTypeId">@t.Name · @(t.DaysPerYear > 0 ? $"{t.DaysPerYear} days a year" : "no limit")@(t.IsPaid ? "" : " · unpaid")</option> }</select></div>
+    <div class="col-6"><label class="form-label" for="lfFrom">From <span class="req">*</span></label><input type="date" class="form-control form-control-sm" id="lfFrom" name="from" required min="@Model.MinDate"></div>
+    <div class="col-6"><label class="form-label" for="lfTo">To <span class="req">*</span></label><input type="date" class="form-control form-control-sm" id="lfTo" name="to" required min="@Model.MinDate"></div>
+    <div class="col-12"><div class="leave-preview" id="lfPrev" aria-live="polite"><i class="bi bi-info-circle me-1"></i>Choose the leave type and dates to see the days and balance.</div></div>
+    <div class="col-12"><label class="form-label" for="lfReason">Reason <span class="req">*</span></label><textarea class="form-control" id="lfReason" name="reason" rows="3" maxlength="500" required placeholder="e.g. Family program in the village, fever, etc."></textarea></div>
+    @if (Model.Office)
+    {
+      <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="lfApprove" name="approve" value="true"><label class="form-check-label" for="lfApprove">Approve now (no separate approval step)</label></div></div>
+    }
+  </div>
+  <div class="d-flex justify-content-end gap-2 mt-3">
+    @if (Model.Office) { <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button> }
+    <button class="btn btn-primary" id="lfSubmit"><i class="bi bi-send me-1"></i>@(Model.Office ? "Save leave" : "Apply for leave")</button>
+  </div>
+</form>

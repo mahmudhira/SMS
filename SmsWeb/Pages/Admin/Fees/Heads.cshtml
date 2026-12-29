@@ -30,7 +30,7 @@
           <td>@Ui.FeeTypeBadge(h.FeeType)</td>
           <td>@switch (h.FeeType)
               {
-                case "Periodic": foreach (var mo in h.Months) { <span class="chip">@Fmt.Month(mo)</span> } break;
+                case "Periodic": var ma = h.MonthAmounts; foreach (var mo in h.Months) { <span class="chip">@Fmt.Month(mo)@if (ma.TryGetValue(mo, out var a)) { <b class="ms-1">@Fmt.Money(a)</b> }</span> } break;
                 case "Monthly": <span class="text-muted small">Payable months</span> break;
                 case "OneTime": <span class="text-muted small">On admission</span> break;
                 default: <span class="text-muted small">Per upload</span> break;
@@ -40,7 +40,7 @@
           <td><form method="post" asp-page-handler="Active" class="mb-0"><input type="hidden" name="feeHeadId" value="@h.FeeHeadId"><input type="hidden" name="isActive" value="@(h.IsActive ? "false" : "true")">
             <div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" checked="@h.IsActive" onchange="this.form.submit()" title="@(h.IsActive ? "Deactivate" : "Activate")"></div></form></td>
           <td class="text-end text-nowrap">
-            <button class="btn btn-light btn-xs edit" type="button" data-h="@System.Text.Json.JsonSerializer.Serialize(new { h.FeeHeadId, h.Code, h.Name, h.FeeType, h.Months, h.DueDay, h.LateFine, h.IsActive, h.Description })"><i class="bi bi-pencil"></i> Edit</button>
+            <button class="btn btn-light btn-xs edit" type="button" data-h="@System.Text.Json.JsonSerializer.Serialize(new { h.FeeHeadId, h.Code, h.Name, h.FeeType, h.Months, Amounts = h.MonthAmounts, h.DueDay, h.LateFine, h.IsActive, h.Description })"><i class="bi bi-pencil"></i> Edit</button>
             <form method="post" asp-page-handler="Delete" class="d-inline" data-confirm="Delete component?" data-confirm-text="@h.Name will be removed with its fee settings and unpaid charges. Components with collected fees can only be deactivated." data-icon="warning">
               <input type="hidden" name="feeHeadId" value="@h.FeeHeadId"><button class="btn btn-light btn-xs text-danger" title="Delete"><i class="bi bi-trash"></i></button></form>
           </td>
@@ -72,9 +72,17 @@
             </div>
           </div>
           <div class="col-12 dyn dyn-Periodic">
-            <label class="form-label">Charge in these months <span class="req">*</span></label>
-            @Ui.MonthGrid("months", null, idPrefix: "cm")
-            <div class="form-text">Example: Exam Fee → April, August, November.</div>
+            <label class="form-label">Charge months &amp; amount <span class="req">*</span></label>
+            <div class="month-amt">
+              @for (int m = 1; m <= 12; m++)
+              {
+                <div class="ma-cell">
+                  <input type="checkbox" class="btn-check ma-on" id="cm-@m" name="months" value="@m" autocomplete="off"><label class="btn ma-m" for="cm-@m">@Fmt.Month(m)</label>
+                  <div class="input-group input-group-sm"><span class="input-group-text">৳</span><input type="number" min="0" step="1" class="form-control ma-amt" id="ca-@m" name="ma@(m)" placeholder="per class" disabled aria-label="Amount for @Fmt.Month(m)"></div>
+                </div>
+              }
+            </div>
+            <div class="form-text">Tick the months this fee is charged and set each month's amount, e.g. Session Fee → January ৳ 2,000, July ৳ 1,000. Leave an amount blank to set it per class in <a href="/Admin/Fees/ClassFees">Fee Configuration</a>; a class / category amount there overrides the amount here.</div>
           </div>
           <div class="col-12 dyn dyn-OneTime">
             <label class="form-label">Charge on</label>
@@ -109,10 +117,13 @@ $(function () {
     $('#cActive').prop('checked', c ? c.IsActive : true); $('#cDesc').val(c ? c.Description || '' : '');
     const t = c ? c.FeeType : 'Monthly';
     $('input[name=feeType][value=' + t + ']').prop('checked', true); showType(t);
-    $('input[name=months]').prop('checked', false);
-    (c ? c.Months : []).forEach(m => $('#cm-' + m).prop('checked', true));
+    $('input[name=months]').prop('checked', false); $('.ma-amt').val('');
+    (c ? c.Months : []).forEach(m => { $('#cm-' + m).prop('checked', true); const a = c.Amounts && c.Amounts[m]; if (a != null) $('#ca-' + m).val(a); });
+    syncAmt();
     modal.show();
   }
+  const syncAmt = () => $('.ma-on').each(function () { $('#ca-' + this.value).prop('disabled', !this.checked); });
+  $(document).on('change', '.ma-on', function () { syncAmt(); if (this.checked) $('#ca-' + this.value).trigger('focus'); });
   $('#btnAdd').on('click', () => open(null));
   $(document).on('click', '.edit', function () { open($(this).data('h')); });
   $('#compForm').on('submit', function (e) {

@@ -28,14 +28,28 @@
     <div class="card-body">@cal</div></div></div>
   <div class="col-xl-5">
     <div class="card mb-3"><div class="card-body">
-      <div class="d-flex align-items-center gap-3 mb-3">@Ui.Avatar(me.Name, 56)<div><h5 class="mb-0">@me.Name</h5><div class="text-muted small">@me.Designation@(string.IsNullOrEmpty(me.Subject) ? "" : " · " + me.Subject)</div></div></div>
+      <div class="d-flex align-items-center gap-3 mb-3">@Ui.Avatar(me.Name, 64, me.PhotoPath)<div><h5 class="mb-0">@me.Name</h5><div class="text-muted small">@me.Designation@(string.IsNullOrEmpty(me.Subject) ? "" : " · " + me.Subject)</div></div></div>
       <table class="table table-sm small mb-0">
         <tr><th>Staff ID</th><td class="mono">@me.StaffId</td></tr><tr><th>Phone</th><td>@me.Phone</td></tr><tr><th>Email</th><td>@me.Email</td></tr>
         <tr><th>Joined</th><td>@Fmt.Date(me.JoinDate)</td></tr>
         <tr><th>Class teacher</th><td>@(me.ClassTeacherOf ?? "—")</td></tr>
         <tr><th>Subjects</th><td>@(Model.Subjects.Count > 0 ? string.Join(", ", Model.Subjects.Select(s => $"{s.Name} ({s.ClassName})")) : "—")</td></tr>
         <tr><th>Current salary</th><td>@Fmt.Money(me.Salary)@if (Model.Revisions.Count > 1) { <span class="text-muted"> · since @Fmt.Date(Model.Revisions[0].EffectiveDate)</span> }</td></tr>
-      </table></div></div>
+      </table>
+      @if (me.Remarks != null) { <div class="alert alert-success small py-2 mt-3 mb-0"><i class="bi bi-star-fill me-1"></i>@me.Remarks</div> }
+      </div></div>
+    @if (Model.Education.Count > 0)
+    {
+      <div class="card mb-3"><div class="card-header"><h5><i class="bi bi-mortarboard me-1"></i>Education</h5></div>
+        <ul class="list-group list-group-flush small">
+          @foreach (var e in Model.Education)
+          {
+            <li class="list-group-item d-flex gap-2"><div class="fw-semi" style="min-width:80px">@e.Degree</div>
+              <div class="flex-grow-1">@e.Institute<div class="text-muted">@string.Join(" · ", new[] { e.Board, e.PassYear?.ToString() }.Where(x => !string.IsNullOrEmpty(x)))</div></div>
+              @if (e.Result != null) { <span class="badge bs-primary align-self-start">@e.Result</span> }</li>
+          }
+        </ul></div>
+    }
     <div class="card"><div class="card-header"><h5>My payslips</h5></div><div class="table-responsive" style="max-height:360px"><table class="table table-sm align-middle mb-0">
       <thead><tr><th>Month</th><th>Paid on</th><th class="amt">Net</th><th></th></tr></thead><tbody>
       @foreach (var p in Model.Payslips)

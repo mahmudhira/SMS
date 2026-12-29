@@ -13,8 +13,14 @@ public class EditModel(Db db, IWebHostEnvironment env) : AppPage(db)
     /// <summary>Subjects of every class, to fill the exam schedule.</summary>
     public Dictionary<int, List<string>> SubjectsByClass { get; set; } = [];
 
-    async Task Lists() =>
+    /// <summary>Notice categories, set by the admin in Settings.</summary>
+    public List<string> Categories { get; set; } = [];
+
+    async Task Lists()
+    {
         SubjectsByClass = (await Db.List<SubjectRow>("dbo.usp_Subject_List")).GroupBy(s => s.ClassId).ToDictionary(g => g.Key, g => g.Select(s => s.Name).ToList());
+        Categories = await LookupNames(LookupItem.NoticeCategory);
+    }
 
     public async Task<IActionResult> OnGetAsync(string? cat)
     {
@@ -25,7 +31,7 @@ public class EditModel(Db db, IWebHostEnvironment env) : AppPage(db)
             if (n == null) return NotFound();
             (N, Rows) = (n, rows);
         }
-        else if (cat != null && Notice.Categories.Contains(cat)) N.Category = cat;
+        else if (cat != null && Categories.Contains(cat)) N.Category = cat;
         return Page();
     }
 
@@ -66,7 +72,7 @@ public class EditModel(Db db, IWebHostEnvironment env) : AppPage(db)
         int savedId = 0;
         var ok = await Try(async () => savedId = (await Db.List<int>("dbo.usp_Notice_Save", new
         {
-            NoticeId = Id, n.Title, n.Body, Category = Notice.Categories.Contains(n.Category) ? n.Category : "General", n.Audience,
+            NoticeId = Id, n.Title, n.Body, Category = Categories.Contains(n.Category) ? n.Category : "General", n.Audience,
             n.PublishDate, n.ExpiryDate, n.IsPinned, AttachmentPath = path, AttachmentName = fname, ClassCsv = csv,
             Rows = Data.Db.NoticeExamList(rows), By = UserName
         })).First(), Id == null ? "Notice published" : "Notice updated");

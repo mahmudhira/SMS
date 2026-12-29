@@ -45,6 +45,7 @@ public abstract class AppPage(Db db) : PageModel
             }
             var keys = Menu.Parse(acc.MenuAccess);
             HttpContext.Items[Menu.AccessKey] = keys;
+            HttpContext.Items[Ui.MyPhotoKey] = acc.PhotoPath;
             var path = Request.Path.Value!.TrimEnd('/');
             if (!Menu.Allows(keys, path, context.HandlerMethod?.Name ?? Request.Query["handler"].ToString()))
             {
@@ -54,6 +55,8 @@ public abstract class AppPage(Db db) : PageModel
                 return;
             }
         }
+        if (Request.Path.StartsWithSegments("/Student") && User.FindFirstValue("kind") == "student")
+            HttpContext.Items[Ui.MyPhotoKey] = await Db.One<string>("dbo.usp_Student_Photo", new { StudentId = UserId });
         await next();
     }
 
@@ -86,6 +89,10 @@ public abstract class AppPage(Db db) : PageModel
             return false;
         }
     }
+
+    /// <summary>Names of an admin-managed list (Settings): waiver reasons or notice categories, in their set order.</summary>
+    protected async Task<List<string>> LookupNames(string kind) =>
+        (await Db.List<LookupItem>("dbo.usp_Lookup_List", new { Kind = kind })).Select(l => l.Name).ToList();
 
     protected IActionResult Back() => Redirect(Request.Headers.Referer.FirstOrDefault() is { Length: > 0 } r ? r : Request.Path.ToString());
 }

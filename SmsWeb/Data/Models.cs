@@ -16,6 +16,18 @@ public class School
     public string? LogoPath { get; set; }
 }
 
+/// <summary>An item of an admin-managed list (Settings): waiver reason or notice category.</summary>
+public class LookupItem
+{
+    public const string WaiverReason = "WaiverReason", NoticeCategory = "NoticeCategory";
+    public int ItemId { get; set; }
+    public string Kind { get; set; } = "";
+    public string Name { get; set; } = "";
+    public int SortOrder { get; set; }
+    public bool IsSystem { get; set; }
+    public int Used { get; set; }
+}
+
 public class SectionItem
 {
     public int SectionId { get; set; }
@@ -51,6 +63,8 @@ public class UserRow
     public bool IsActive { get; set; }
     /// <summary>Comma list of menu keys; null = every menu of the role.</summary>
     public string? MenuAccess { get; set; }
+    /// <summary>Photo of the staff record linked to the login (shown in the panel header).</summary>
+    public string? PhotoPath { get; set; }
     public DateTime? LastLoginAt { get; set; }
     public DateTime CreatedAt { get; set; }
 }
@@ -70,6 +84,25 @@ public class StaffRow
     public string? ClassTeacherOf { get; set; }
     public string Status { get; set; } = "Active";
     public int SubjectCount { get; set; }
+    public string? PhotoPath { get; set; }
+    /// <summary>Optional remarks / comment about a teacher or principal.</summary>
+    public string? Remarks { get; set; }
+    /// <summary>Exams / degrees, e.g. "SSC, HSC, BSc, B.Ed".</summary>
+    public string? Degrees { get; set; }
+    public static readonly string[] Designations = ["Principal", "Assistant Principal", "Teacher", "Accountant", "Manager", "Peon", "Guard", "Other"];
+    /// <summary>Designations that may carry remarks.</summary>
+    public static bool Academic(string? d) => d is "Teacher" or "Principal" or "Assistant Principal";
+}
+
+public class StaffEducation
+{
+    public int EducationId { get; set; }
+    public string StaffId { get; set; } = "";
+    public string Degree { get; set; } = "";
+    public string? Institute { get; set; }
+    public string? Board { get; set; }
+    public short? PassYear { get; set; }
+    public string? Result { get; set; }
 }
 
 public class StudentRow
@@ -146,7 +179,11 @@ public class FeeHead
     public int DueDay { get; set; }
     public decimal LateFine { get; set; }
     public string? MonthCsv { get; set; }
+    /// <summary>"1:2000,7:1000" – periodic month amounts set on the component (blank amount = set per class).</summary>
+    public string? MonthAmountCsv { get; set; }
     public bool InUse { get; set; }
+    public Dictionary<int, decimal> MonthAmounts => string.IsNullOrEmpty(MonthAmountCsv) ? [] : MonthAmountCsv.Split(',')
+        .Select(p => p.Split(':')).Where(p => p.Length == 2 && p[1] != "").ToDictionary(p => int.Parse(p[0]), p => decimal.Parse(p[1], System.Globalization.CultureInfo.InvariantCulture));
     public List<int> Months => string.IsNullOrEmpty(MonthCsv) ? [] : MonthCsv.Split(',').Select(int.Parse).ToList();
     public string TypeKey => FeeType switch { "OneTime" => "onetime", "Periodic" => "periodic", "Adhoc" => "adhoc", _ => "monthly" };
 }

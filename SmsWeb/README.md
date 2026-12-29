@@ -42,6 +42,16 @@ Role access:
 - **Accountant:** fee collection, students, salary, expenditure and finance reports.
 - **Teacher:** a dashboard with self check-in and their subjects; marks entry for the subjects tagged to them while the term is open; attendance of the class they are class teacher of; the holiday calendar; and My Profile (own attendance and payslips).
 
+Admin-managed lists: **Settings** has Student categories, Waiver reasons and Notice categories. Each can be added, renamed, ordered and removed there, or from the small **Manage** button beside the dropdown on Add Student, the Cash Counter waiver box and New Notice (shown only to users who may open Settings). Built-in items (the default student category, the waiver reason "Other", the notice categories General and Exam Routine) cannot be removed.
+
+Periodic fee month amounts: in **Fee Components**, a Periodic component takes an amount for each ticked month (e.g. Session Fee: January ৳ 2,000, July ৳ 1,000). That amount applies to every class unless Fee Configuration sets a class / category amount for that month (priority: Student > Class + Category > Category > Class Default > Component).
+
+Staff profile: in **Staff**, each staff member can have a photo (chosen, cropped to a square in the browser and saved as a 320 × 320 WebP of a few KB under wwwroot/uploads/staff), education rows (exam / degree, institute, board / university, year, result) and, for teachers and principals, optional remarks with ready-made suggestions. Photo, education and remarks also show on the teacher's My Profile. Designations now include Principal and Assistant Principal (they can be class teachers and take routine / subjects).
+
+Leave management: staff apply from **My Leave** (any login linked to a staff record, e.g. teachers), or the office enters leave for anyone in **Attendance → Leave Management** (optionally approving it at once). The office approves, rejects (with a reason) or cancels; approved days are marked as Leave in staff attendance and a cancel takes them back. Only school days count (weekends and holidays are skipped). Leave types and their yearly days (0 = no limit) are set in the Leave types tab; balances are checked when applying and approving. Pending requests show on the dashboard. The apply form has a range-picker calendar (weekends / holidays greyed and not counted, the staff member's other leave marked, quick Today / Tomorrow / Next week); the Calendar tab (office) and My Leave show a month view of who is on leave, and a pending leave can be approved or rejected straight from it.
+
+Student Attendance: pick the class (required) and press **Search** to load the sheet; the "All classes" summary loads separately after the page shows.
+
 Per-user menu access: in **Users & Access**, each Admin, Manager or Accountant user can be limited to chosen menus (for example a second admin with only Add Student and Fee Collection). A user cannot open a page whose menu is not ticked, even by typing its URL. No menu list means every menu of the role. A teacher always uses the teacher portal menus.
 
 ## Features

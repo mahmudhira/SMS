@@ -35,7 +35,7 @@
         <span class="small">to</span>
         <select class="form-select form-select-sm w-auto" id="cpTo"></select>
         <button class="btn btn-sm btn-soft" id="btnCopy" type="button"><i class="bi bi-copy me-1"></i>Copy</button>
-        <span class="small text-muted ms-auto"><i class="bi bi-info-circle"></i> Blank = not charged for that class · <span class="badge bs-violet">Jan</span> rows are periodic month-wise amounts</span>
+        <span class="small text-muted ms-auto"><i class="bi bi-info-circle"></i> Blank = not charged for that class (grey = month amount set on the component) · <span class="badge bs-violet">Jan</span> rows are periodic month-wise amounts</span>
       </div>
       <div class="table-responsive"><table class="table table-sm matrix table-sticky-first mb-0" id="defMatrix"></table></div>
     </div>
@@ -71,7 +71,7 @@ $(function () {
   const D = {
     classes: @Json.Serialize(Model.Classes.Select(c => new { id = c.ClassId, name = c.Name })),
     cats: @Json.Serialize(Model.Categories.Select(c => new { id = c.CategoryId, name = c.Name })),
-    heads: @Json.Serialize(Model.Heads.Select(h => new { id = h.FeeHeadId, name = h.Name, type = h.TypeKey, months = h.Months })),
+    heads: @Json.Serialize(Model.Heads.Select(h => new { id = h.FeeHeadId, name = h.Name, type = h.TypeKey, months = h.Months, amounts = h.MonthAmounts })),
     rules: @Json.Serialize(Model.Rules),
     classMonths: @Json.Serialize(Model.ClassMonths)
   };
@@ -80,7 +80,7 @@ $(function () {
   const typeMeta = { onetime: ['One-time', 'primary'], monthly: ['Monthly', 'teal'], periodic: ['Periodic', 'violet'], adhoc: ['Adhoc', 'warning'] };
   const badge = (t, tone) => `<span class="badge bs-${tone}">${App.esc(t)}</span>`;
   const typeBadge = t => badge(typeMeta[t][0], typeMeta[t][1]);
-  const srcTone = { 'Class + Category': 'info', Category: 'primary', 'Class Default': 'teal', 'Not set': 'danger' };
+  const srcTone = { 'Class + Category': 'info', Category: 'primary', 'Class Default': 'teal', Component: 'warning', 'Not set': 'danger' };
   const clsName = id => (D.classes.find(c => c.id === id) || {}).name || '';
   const catName = id => (D.cats.find(c => c.id === id) || {}).name || '';
   const general = D.cats[0];                                        // first category = default (no category rules column)
@@ -100,15 +100,19 @@ $(function () {
   };
   const amountOf = (head, scope, key, month) => { const r = find(head, scope, key, month); return r ? r.amount : undefined; };
   const lookup = (head, scope, key, month) => month !== null ? (amountOf(head, scope, key, month) ?? amountOf(head, scope, key, null)) : amountOf(head, scope, key, null);
+  /* periodic month amount set on the component (Fee Components) – used when no class / category amount is set */
+  const compAmt = (head, month) => { if (month === null) return undefined; const h = D.heads.find(x => x.id === head), a = h && h.amounts && h.amounts[month]; return a > 0 ? a : undefined; };
   const inherited = (head, month, cls, cat) => {
     const a = lookup(head, 'category', String(cat), month); if (a !== undefined) return { amount: a, src: 'Category' };
-    const b = lookup(head, 'class', String(cls), month); return { amount: b === undefined ? 0 : b, src: 'Class' };
+    const b = lookup(head, 'class', String(cls), month); if (b !== undefined) return { amount: b, src: 'Class' };
+    const c = compAmt(head, month); return { amount: c === undefined ? 0 : c, src: 'Component' };
   };
   const resolve = (head, cls, cat, month) => {
     let a;
     if ((a = lookup(head, 'classcat', cls + '|' + cat, month)) !== undefined) return { amount: a, source: 'Class + Category' };
     if ((a = lookup(head, 'category', String(cat), month)) !== undefined) return { amount: a, source: 'Category' };
     if ((a = lookup(head, 'class', String(cls), month)) !== undefined) return { amount: a, source: 'Class Default' };
+    if ((a = compAmt(head, month)) !== undefined) return { amount: a, source: 'Component' };
     return { amount: 0, source: 'Not set' };
   };
   const input = (rd, scope, key, val, ph) => `<input type="number" min="0" class="form-control form-control-sm d-inline-block cell ${val === undefined ? 'inherit' : ''}" data-head="${rd.c.id}" data-scope="${scope}" data-key="${key}" data-month="${rd.month === null ? '' : rd.month}" value="${val === undefined ? '' : val}" placeholder="${ph === undefined ? '' : ph}">`;
@@ -118,7 +122,7 @@ $(function () {
 
   function renderDef() {
     const head = `<thead><tr><th>Component</th>${D.classes.map(k => `<th class="amt">${App.esc(k.name)}</th>`).join('')}<th class="text-end">Row</th></tr></thead>`;
-    const body = rowDefs().map((rd, i) => `<tr class="${sep(rd, i)}">${rowLabel(rd)}${D.classes.map(k => `<td class="amt">${input(rd, 'class', String(k.id), amountOf(rd.c.id, 'class', String(k.id), rd.month), '—')}</td>`).join('')}${rowBtns(rd, 'class')}</tr>`).join('');
+    const body = rowDefs().map((rd, i) => `<tr class="${sep(rd, i)}">${rowLabel(rd)}${D.classes.map(k => `<td class="amt">${input(rd, 'class', String(k.id), amountOf(rd.c.id, 'class', String(k.id), rd.month), compAmt(rd.c.id, rd.month) ?? '—')}</td>`).join('')}${rowBtns(rd, 'class')}</tr>`).join('');
     $('#defMatrix').html(head + '<tbody>' + body + '</tbody>');
   }
   function renderCat() {

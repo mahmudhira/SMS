@@ -174,6 +174,7 @@ public class AttOverviewRow
     public int Present { get; set; }
     public int Absent { get; set; }
     public string? ClassTeacher { get; set; }
+    public string? OffReason { get; set; }
 }
 
 public class AttSummaryRow
@@ -552,10 +553,12 @@ public class Notice
     public bool IsNew => (DateTime.Today - PublishDate).TotalDays <= 3;
     public string? Excerpt(int n = 140) => Body is null ? null : (Body.Length > n ? Body[..n].TrimEnd() + "…" : Body);
 
-    public static readonly string[] Categories = ["General", "Exam Routine", "Exam", "Holiday", "Event", "Fees", "Admission"];
+    /// <summary>Categories are set by the admin in Settings (dbo.LookupItem); these built-in ones keep their own colour and icon.</summary>
+    static readonly string[] Palette = ["blue", "teal", "violet", "green", "amber"];
     public static string Tone(string c) => c switch
     {
-        "Exam Routine" or "Exam" => "violet", "Holiday" => "amber", "Event" => "teal", "Fees" => "red", "Admission" => "green", _ => "blue"
+        "Exam Routine" or "Exam" => "violet", "Holiday" => "amber", "Event" => "teal", "Fees" => "red", "Admission" => "green", "General" => "blue",
+        _ => Palette[(int)((uint)c.Aggregate(17, (h, ch) => h * 31 + ch) % Palette.Length)]
     };
     public static string BadgeTone(string c) => Tone(c) switch { "amber" => "warning", "red" => "danger", "green" => "success", "blue" => "primary", var t => t };
     public static string Icon(string c) => c switch
@@ -587,4 +590,73 @@ public class RoutineGrid
     /// <summary>Optional heading shown above the grid on screen (e.g. the shift).</summary>
     public string? Heading { get; set; }
     public RoutineSlot? At(int day, int period) => Slots.FirstOrDefault(s => s.DayNo == day && s.PeriodId == period);
+}
+
+/* ---------- leave management ---------- */
+public class LeaveType
+{
+    public int LeaveTypeId { get; set; }
+    public string Name { get; set; } = "";
+    public int DaysPerYear { get; set; }
+    public bool IsPaid { get; set; } = true;
+    public bool IsActive { get; set; } = true;
+    public int SortOrder { get; set; }
+    public int Used { get; set; }
+}
+
+public class LeaveRequest
+{
+    public int LeaveId { get; set; }
+    public string StaffId { get; set; } = "";
+    public string StaffName { get; set; } = "";
+    public string? Designation { get; set; }
+    public int LeaveTypeId { get; set; }
+    public string LeaveType { get; set; } = "";
+    public bool IsPaid { get; set; }
+    public DateTime FromDate { get; set; }
+    public DateTime ToDate { get; set; }
+    public int Days { get; set; }
+    public string Reason { get; set; } = "";
+    public string Status { get; set; } = "Pending";
+    public bool IsSelf { get; set; }
+    public string AppliedBy { get; set; } = "";
+    public DateTime AppliedAt { get; set; }
+    public string? ActionBy { get; set; }
+    public DateTime? ActionAt { get; set; }
+    public string? ActionNote { get; set; }
+    public string Range => FromDate == ToDate ? FromDate.ToString("dd MMM yyyy") : FromDate.Year == ToDate.Year ? $"{FromDate:dd MMM} – {ToDate:dd MMM yyyy}" : $"{FromDate:dd MMM yyyy} – {ToDate:dd MMM yyyy}";
+    public static string Tone(string s) => s switch { "Approved" => "success", "Rejected" => "danger", "Cancelled" => "secondary", _ => "warning" };
+    public static string Icon(string s) => s switch { "Approved" => "bi-check-circle", "Rejected" => "bi-x-circle", "Cancelled" => "bi-slash-circle", _ => "bi-hourglass-split" };
+}
+
+public class LeaveBalance
+{
+    public string StaffId { get; set; } = "";
+    public string StaffName { get; set; } = "";
+    public string? Designation { get; set; }
+    public int LeaveTypeId { get; set; }
+    public string LeaveType { get; set; } = "";
+    public int Quota { get; set; }
+    public bool IsPaid { get; set; }
+    public int Used { get; set; }
+    public int Pending { get; set; }
+    public int? Left => Quota > 0 ? Quota - Used : null;
+}
+
+public class LeavePreview
+{
+    public int Days { get; set; }
+    public int Quota { get; set; }
+    public int Used { get; set; }
+    public int Pending { get; set; }
+    public string? Overlap { get; set; }
+}
+
+public class LeaveStats
+{
+    public int Pending { get; set; }
+    public int OnLeaveToday { get; set; }
+    public int ApprovedDays { get; set; }
+    public int Rejected { get; set; }
+    public int Upcoming { get; set; }
 }

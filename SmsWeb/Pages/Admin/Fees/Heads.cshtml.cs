@@ -19,10 +19,14 @@ public class HeadsModel(Db db) : AppPage(db)
         {
             FeeHeadId = feeHeadId, Name = name.Trim(), FeeType = feeType, IsActive = isActive, Code = code, Description = description?.Trim(),
             DueDay = (byte)Math.Clamp(feeType == "Adhoc" ? 0 : dueDay, 0, 31), LateFine = feeType is "Monthly" or "Periodic" ? Math.Max(0, Math.Round(lateFine)) : 0,
-            Months = Data.Db.MonthList(feeType == "Periodic" ? months : [])
+            Months = Data.Db.MonthList(feeType == "Periodic" ? months : []),
+            MonthAmounts = Data.Db.MonthAmountList(feeType == "Periodic" ? months.Select(m => (m, MonthAmount(m))) : [])
         }), feeHeadId == null ? "Component added" : "Component updated");
         return Redirect("/Admin/Fees/Heads");
     }
+
+    /// <summary>Amount typed for a periodic month (blank = set per class in Fee Configuration).</summary>
+    decimal? MonthAmount(int m) => decimal.TryParse(Request.Form[$"ma{m}"], System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var a) && a > 0 ? Math.Round(a) : null;
 
     public async Task<IActionResult> OnPostActiveAsync(int feeHeadId, bool isActive)
     {

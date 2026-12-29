@@ -42,5 +42,9 @@ public class IndexModel(Db db) : AppPage(db)
             await g.ReadFirstAsync<DashboardKpi>(), (await g.ReadAsync<MonthAmount>()).ToList(), (await g.ReadAsync<RecentReceipt>()).ToList(),
             (await g.ReadAsync<ClassDue>()).ToList(), (await g.ReadAsync<ChannelAmount>()).ToList()));
         Acc = await Db.One<DashboardAccounts>("dbo.usp_Dashboard_Accounts") ?? new();
+        if (Menu.Can(HttpContext, "leave")) Leave = await Db.One<LeaveStats>("dbo.usp_Leave_Stats");
     }
+
+    /// <summary>Leave waiting for approval / staff on leave today (only for users who manage leave).</summary>
+    public LeaveStats? Leave { get; set; }
 }

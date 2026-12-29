@@ -119,8 +119,8 @@
           <div class="pay-row"><span>Selected dues</span><span class="fw-semi" id="pSel">৳ 0</span></div>
           <div class="pay-row"><span>Waiver <small class="text-muted">(whole taka)</small></span><div class="input-group input-group-sm" style="width:130px"><span class="input-group-text text-success">−৳</span><input type="number" min="0" step="1" inputmode="numeric" class="form-control text-end" id="pWaive" name="waiver" value="0"></div></div>
           <div id="waiveReasonBox" class="waive-reason" style="display:none">
-            <label class="form-label mb-1">Waiver reason <span class="req">*</span></label>
-            <select class="form-select form-select-sm mb-1" id="wReason" name="waiverReason"><option value="">Select a reason…</option>@foreach (var w in CollectionModel.WaiveReasons) { <option>@w</option> }</select>
+            <label class="form-label mb-1 d-flex align-items-center">Waiver reason <span class="req ms-1">*</span>@Ui.ListButton(ViewContext.HttpContext, "WaiverReason", "#wReason", "Waiver reasons", note: "Past receipts keep the reason they were saved with. “Other” always asks for details.")</label>
+            <select class="form-select form-select-sm mb-1" id="wReason" name="waiverReason"><option value="">Select a reason…</option>@foreach (var w in Model.WaiveReasons) { <option>@w</option> }</select>
             <textarea class="form-control form-control-sm" id="wNote" name="waiverNote" rows="2" placeholder="Details / approved by (required for 'Other')"></textarea>
           </div>
           <div class="pay-row"><span>Late fine <a href="#" class="small" id="autoFine">auto</a></span><div class="input-group input-group-sm" style="width:130px"><span class="input-group-text">+৳</span><input type="number" min="0" class="form-control text-end" id="pFine" name="fine" value="0"></div></div>

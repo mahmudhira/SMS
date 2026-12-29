@@ -15,8 +15,8 @@
     <div class="card mb-3"><div class="card-body"><div class="row g-3">
       <div class="col-12"><label class="form-label" for="nTitle">Title <span class="text-danger">*</span></label>
         <input class="form-control" name="n.Title" id="nTitle" maxlength="150" required value="@n.Title" placeholder="e.g. Annual Examination 2026 – Routine"></div>
-      <div class="col-md-6"><label class="form-label" for="nCat">Category</label>
-        <select class="form-select" name="n.Category" id="nCat">@foreach (var c in Notice.Categories) { <option selected="@(c == n.Category)">@c</option> }</select></div>
+      <div class="col-md-6"><label class="form-label d-flex align-items-center" for="nCat">Category@Ui.ListButton(ViewContext.HttpContext, "NoticeCategory", "#nCat", "Notice categories", max: 20, used: "notices", note: "Renaming a category renames it on its notices. Removing one moves its notices to General.")</label>
+        <select class="form-select" name="n.Category" id="nCat">@foreach (var c in Model.Categories) { <option selected="@(c == n.Category)">@c</option> }</select></div>
       <div class="col-md-6"><label class="form-label" for="nAud">Show to</label>
         <select class="form-select" name="n.Audience" id="nAud">
           <option value="All" selected="@(n.Audience == "All")">Everyone (students &amp; staff)</option>

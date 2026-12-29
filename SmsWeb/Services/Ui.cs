@@ -9,13 +9,19 @@ public static class Ui
     static readonly string[] Palette = ["#1E3A8A", "#0D9488", "#7C3AED", "#DB2777", "#EA580C", "#0284C7", "#16A34A", "#9333EA", "#B45309"];
     static string E(string? s) => WebUtility.HtmlEncode(s ?? "");
 
+    /// <summary>A photo, or the coloured initials when there is none (or the file is missing).</summary>
     public static IHtmlContent Avatar(string? name, int size = 36, string? photo = null)
     {
-        if (!string.IsNullOrEmpty(photo)) return new HtmlString($"<img src=\"{E(photo)}\" class=\"avatar\" style=\"width:{size}px;height:{size}px;object-fit:cover\" alt=\"\">");
         uint h = 0;
         foreach (var c in name ?? "") h = unchecked(h * 31 + c);
-        return new HtmlString($"<span class=\"avatar\" style=\"width:{size}px;height:{size}px;background:{Palette[h % Palette.Length]};font-size:{Math.Round(size * 0.38)}px\">{E(Fmt.Initials(name))}</span>");
+        var initials = $"<span class=\"avatar\" style=\"width:{size}px;height:{size}px;background:{Palette[h % Palette.Length]};font-size:{Math.Round(size * 0.38)}px{(string.IsNullOrEmpty(photo) ? "" : ";display:none")}\">{E(Fmt.Initials(name))}</span>";
+        if (string.IsNullOrEmpty(photo)) return new HtmlString(initials);
+        return new HtmlString($"<img src=\"{E(photo)}\" class=\"avatar\" style=\"width:{size}px;height:{size}px;object-fit:cover\" alt=\"{E(name)}\" onerror=\"this.style.display='none';this.nextElementSibling.style.display=''\">{initials}");
     }
+
+    /// <summary>HttpContext.Items key of the signed-in user's own photo (staff record or student), set by AppPage.</summary>
+    public const string MyPhotoKey = "myPhoto";
+    public static string? MyPhoto(HttpContext ctx) => ctx.Items[MyPhotoKey] as string;
 
     public static IHtmlContent Person(string? name, string? sub, string? photo = null) =>
         new HtmlString($"<div class=\"person\">{Avatar(name, 34, photo)}<div><div class=\"nm\">{E(name)}</div><div class=\"sub\">{E(sub)}</div></div></div>");
@@ -40,7 +46,14 @@ public static class Ui
     };
     public static string FeeTypeKey(string? t) => t switch { "OneTime" => "onetime", "Periodic" => "periodic", "Adhoc" => "adhoc", _ => "monthly" };
     public static IHtmlContent FeeTypeBadge(string? t) { var m = FeeTypes[FeeTypeKey(t)]; return Badge(m.Label, m.Tone); }
-    public static IHtmlContent SourceBadge(string? src) => Badge(src, src switch { "Student" => "violet", "Class + Category" => "info", "Category" => "primary", "Class Default" => "teal", "Not set" => "danger", _ => "secondary" });
+    /// <summary>A small "manage" button beside a dropdown that opens App.listManager (Settings lists). Shown only to users who may open Settings.</summary>
+    public static IHtmlContent ListButton(HttpContext ctx, string kind, string select, string title, string valueBy = "name", int max = 60, string? note = null, string used = "used")
+    {
+        if (!Menu.Can(ctx, "settings")) return HtmlString.Empty;
+        return new HtmlString($"<button type=\"button\" class=\"btn btn-link btn-sm p-0 ms-2 list-btn\" data-list-manager=\"{E(kind)}\" data-list-select=\"{E(select)}\" data-list-title=\"{E(title)}\" data-list-value=\"{E(valueBy)}\" data-list-max=\"{max}\" data-list-used=\"{E(used)}\" data-list-note=\"{E(note)}\" title=\"{E(title)}\"><i class=\"bi bi-gear\"></i> Manage</button>");
+    }
+
+    public static IHtmlContent SourceBadge(string? src) => Badge(src, src switch { "Component" => "warning", "Student" => "violet", "Class + Category" => "info", "Category" => "primary", "Class Default" => "teal", "Not set" => "danger", _ => "secondary" });
 
     public static IHtmlContent Badge(string? text, string tone) => new HtmlString($"<span class=\"badge bs-{tone}\">{E(text)}</span>");
     public static IHtmlContent Status(string? s) => Badge(s, Fmt.StatusTone(s));

@@ -61,6 +61,14 @@
   <div><h2>Dashboard</h2><p>@Model.School.Name · Session @Model.School.CurrentYear · @Fmt.Date(DateTime.Today)</p></div>
   <a class="btn btn-primary" href="/Admin/Collection"><i class="bi bi-cash-coin me-1"></i>Collect fee</a>
 </div>
+@if (Model.Leave is { } lv && (lv.Pending > 0 || lv.OnLeaveToday > 0))
+{
+  <a class="alert alert-warning d-flex align-items-center gap-2 text-decoration-none mb-3" href="/Admin/Leave?status=Pending">
+    <i class="bi bi-calendar2-x fs-5"></i>
+    <div class="me-auto">@if (lv.Pending > 0) { <b>@lv.Pending leave request@(lv.Pending > 1 ? "s" : "") waiting for approval</b> }@if (lv.Pending > 0 && lv.OnLeaveToday > 0) { <span> · </span> }@if (lv.OnLeaveToday > 0) { <span>@lv.OnLeaveToday staff on leave today</span> }</div>
+    <span class="small fw-semi">Open Leave Management <i class="bi bi-arrow-right"></i></span>
+  </a>
+}
 <div class="row g-3 mb-3">
   @Ui.Kpi("bi-people", "blue", "Active Students", Fmt.Num(Model.Kpi.ActiveStudents), $"{Model.Kpi.ActiveStaff} staff")
   @Ui.Kpi("bi-cash-stack", "green", "Today's Collection", Fmt.Money(Model.Kpi.TodayCollection), $"{Model.Kpi.TodayReceipts} receipts")

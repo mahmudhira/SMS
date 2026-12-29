@@ -18,6 +18,8 @@ public class StudentsModel(Db db) : AppPage(db)
     /// <summary>Class-sections the user may take: all for the office, the own class for a teacher.</summary>
     public List<(int ClassId, string Section, int ShiftId, string Label)> Allowed { get; set; } = [];
     public string Current => Allowed.FirstOrDefault(a => a.ClassId == ClassId && a.Section == Section && a.ShiftId == ShiftId).Label ?? "";
+    /// <summary>False until the office picks a class and presses Search (a teacher always sees their own class).</summary>
+    public bool Loaded { get; set; }
 
     async Task Scope()
     {
@@ -32,6 +34,7 @@ public class StudentsModel(Db db) : AppPage(db)
             foreach (var sh in Shifts) foreach (var c in Classes) foreach (var sec in SectionNames) Allowed.Add((c.ClassId, sec, sh.ShiftId, Week.Group(c.Name, sec, sh.Name)));
         if (Allowed.Count == 0) return;
         if (!IsTeacher && ShiftId == null) ShiftId = Allowed[0].ShiftId;
+        if (!IsTeacher && ClassId == null) { Section ??= SectionNames.FirstOrDefault(); return; }   // nothing chosen yet: show the filter only
         if (ClassId == null || !Allowed.Any(a => a.ClassId == ClassId && a.Section == Section && a.ShiftId == ShiftId))
         {
             var a = Allowed.FirstOrDefault(a => a.ClassId == ClassId && a.Section == Section);
@@ -43,9 +46,22 @@ public class StudentsModel(Db db) : AppPage(db)
     public async Task OnGetAsync()
     {
         await Scope();
-        if (Allowed.Count == 0) return;
+        if (Allowed.Count == 0 || ClassId == null) return;
+        Loaded = true;
         (Head, Rows) = await Db.Multi("dbo.usp_StudentAtt_Sheet", new { AttDate = Date, ClassId, Section, ShiftId }, async g => (await g.ReadFirstAsync<AttSheetHeader>(), (await g.ReadAsync<StudentAttRow>()).ToList()));
-        if (!IsTeacher) Overview = await Db.List<AttOverviewRow>("dbo.usp_StudentAtt_Overview", new { AttDate = Date });
+    }
+
+    /// <summary>"All classes" summary of a day, loaded by the page after it shows (office only).</summary>
+    public async Task<IActionResult> OnGetOverviewAsync()
+    {
+        if (IsTeacher) return Forbid(Auth.Staff);
+        var d = Date is { } x && x <= DateTime.Today ? x : DateTime.Today;
+        var rows = await Db.List<AttOverviewRow>("dbo.usp_StudentAtt_Overview", new { AttDate = d });
+        return new JsonResult(new
+        {
+            date = Fmt.Date(d), off = rows.FirstOrDefault()?.OffReason,
+            rows = rows.Select(o => new { o.ClassId, o.Section, o.ShiftId, label = Week.Group(o.ClassName, o.Section, o.ShiftName), o.ClassTeacher, o.Students, o.Marked, o.Present, o.Absent })
+        });
     }
 
     public async Task<IActionResult> OnPostAsync()

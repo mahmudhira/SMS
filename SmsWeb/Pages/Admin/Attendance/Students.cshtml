@@ -15,8 +15,8 @@
   <div class="card"><div class="card-body empty-state"><i class="bi bi-person-video3 fs-1 d-block mb-2"></i>You are not class teacher of any class yet. Ask the admin to set it in Exam Setup → Teacher-wise.</div></div>
   return;
 }
-<form class="card mb-3" method="get"><div class="card-body"><div class="row g-2 align-items-end">
-  <div class="col-sm-4 col-lg-3"><label class="form-label">Date</label><input type="date" class="form-control" name="date" value="@Model.Date?.ToString("yyyy-MM-dd")" max="@today" data-autosubmit></div>
+<form class="card mb-3" method="get" id="attFilter" novalidate><div class="card-body"><div class="row g-2 align-items-end">
+  <div class="col-sm-4 col-lg-2"><label class="form-label" for="fDate">Date</label><input type="date" class="form-control" id="fDate" name="date" value="@Model.Date?.ToString("yyyy-MM-dd")" max="@today" required @(Model.IsTeacher ? "data-autosubmit" : "")></div>
   @if (Model.IsTeacher)
   {
     <input type="hidden" name="classId" value="@Model.ClassId"><input type="hidden" name="section" value="@Model.Section"><input type="hidden" name="shiftId" value="@Model.ShiftId">
@@ -35,20 +35,34 @@
   }
   else
   {
-    <div class="col-sm-4 col-lg-3"><label class="form-label">Class</label><select class="form-select" name="classId" data-autosubmit>@foreach (var c in Model.Classes) { <option value="@c.ClassId" selected="@(c.ClassId == Model.ClassId)">@c.Name</option> }</select></div>
+    <div class="col-sm-4 col-lg-2"><label class="form-label" for="fCls">Class <span class="req">*</span></label><select class="form-select" id="fCls" name="classId" required><option value="">Select class…</option>@foreach (var c in Model.Classes) { <option value="@c.ClassId" selected="@(c.ClassId == Model.ClassId)">@c.Name</option> }</select>
+      <div class="invalid-feedback">Select a class</div></div>
     @if (Model.MultiShift)
     {
-      <div class="col-sm-4 col-lg-2"><label class="form-label">Shift</label><select class="form-select" name="shiftId" data-autosubmit>@foreach (var x in Model.Shifts) { <option value="@x.ShiftId" selected="@(x.ShiftId == Model.ShiftId)">@x.Name</option> }</select></div>
+      <div class="col-sm-4 col-lg-2"><label class="form-label" for="fShift">Shift</label><select class="form-select" id="fShift" name="shiftId">@foreach (var x in Model.Shifts) { <option value="@x.ShiftId" selected="@(x.ShiftId == Model.ShiftId)">@x.Name</option> }</select></div>
     }
     else { <input type="hidden" name="shiftId" value="@Model.ShiftId"> }
-    <div class="col-sm-4 col-lg-2"><label class="form-label">Section</label><select class="form-select" name="section" data-autosubmit>@foreach (var x in Model.SectionNames) { <option selected="@(Model.Section == x)">@x</option> }</select></div>
+    <div class="col-sm-4 col-lg-2"><label class="form-label" for="fSec">Section</label><select class="form-select" id="fSec" name="section">@foreach (var x in Model.SectionNames) { <option selected="@(Model.Section == x)">@x</option> }</select></div>
+    <div class="col-sm-4 col-lg-auto d-flex gap-2">
+      <button class="btn btn-primary" id="btnSearch"><i class="bi bi-search me-1"></i>Search</button>
+      <a class="btn btn-light" href="/Admin/Attendance/Students" title="Reset"><i class="bi bi-arrow-counterclockwise"></i></a>
+    </div>
   }
-  <div class="col-lg-3 ms-auto text-lg-end">
-    @if (taken) { <span class="badge bs-success"><i class="bi bi-check2-circle me-1"></i>Taken by @Model.Head.TakenBy · @Fmt.DateTime(Model.Head.TakenAt)</span> }
+  <div class="col-lg ms-auto text-lg-end">
+    @if (!Model.Loaded) { }
+    else if (taken) { <span class="badge bs-success"><i class="bi bi-check2-circle me-1"></i>Taken by @Model.Head.TakenBy · @Fmt.DateTime(Model.Head.TakenAt)</span> }
     else if (string.IsNullOrEmpty(off)) { <span class="badge bs-warning"><i class="bi bi-hourglass me-1"></i>Not taken yet</span> }
     @if (!string.IsNullOrEmpty(Model.Head.ClassTeacher)) { <div class="small text-muted mt-1">Class teacher: @Model.Head.ClassTeacher</div> }
   </div>
 </div></div></form>
+@if (!Model.Loaded)
+{
+  <div class="card mb-3"><div class="card-body empty-state py-5"><i class="bi bi-funnel fs-1 d-block mb-2 text-primary"></i>
+    <div class="fw-semi text-body mb-1">Select a class and press Search</div>
+    <div class="small">Pick the date, class@(Model.MultiShift ? ", shift" : "") and section above, or open a class from the day's summary below.</div></div></div>
+}
+else
+{
 @if (!string.IsNullOrEmpty(off))
 {
   <div class="off-banner mb-3"><i class="bi bi-calendar-x me-2"></i><b>@Fmt.Date(Model.Date)</b> is not a school day – @off. Attendance is not taken on off days.</div>
@@ -89,23 +103,53 @@
   }
 </div>
 </form>
-@if (Model.Overview.Count > 0)
+}
+@if (!Model.IsTeacher)
 {
-<div class="card"><div class="card-header"><h5>All classes · @Fmt.Date(Model.Date)</h5></div>
+<div class="card" id="ovCard"><div class="card-header d-flex align-items-center gap-2"><h5 class="mb-0 me-auto">All classes · <span id="ovDate">@Fmt.Date(Model.Date)</span></h5>
+    <span class="small text-muted" id="ovSum"></span>
+    <button type="button" class="btn btn-light btn-xs" id="ovReload" title="Refresh" aria-label="Refresh the summary"><i class="bi bi-arrow-clockwise"></i></button></div>
   <div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0">
     <thead><tr><th>Class</th><th>Class teacher</th><th class="amt">Students</th><th class="amt">Present</th><th class="amt">Absent</th><th>Status</th><th></th></tr></thead>
-    <tbody>
-    @foreach (var o in Model.Overview)
-    {
-      <tr class="@(o.ClassId == Model.ClassId && o.Section == Model.Section && o.ShiftId == Model.ShiftId ? "table-active" : "")"><td class="fw-semi">@Week.Group(o.ClassName, o.Section, o.ShiftName)</td><td class="small">@(o.ClassTeacher ?? "—")</td><td class="amt">@o.Students</td>
-        <td class="amt">@(o.Marked > 0 ? o.Present.ToString() : "—")</td><td class="amt">@(o.Marked > 0 ? o.Absent.ToString() : "—")</td>
-        <td>@(o.Marked > 0 ? Ui.Badge("Taken", "success") : !string.IsNullOrEmpty(off) ? Ui.Badge("Off day", "secondary") : Ui.Badge("Pending", "warning"))</td>
-        <td class="text-end"><a class="btn btn-light btn-xs" href="?date=@Model.Date?.ToString("yyyy-MM-dd")&classId=@o.ClassId&section=@o.Section&shiftId=@o.ShiftId">Open</a></td></tr>
-    }
+    <tbody id="ovBody">
+      @for (int i = 0; i < 4; i++) { <tr class="ov-skel"><td colspan="7"><span class="skel"></span></td></tr> }
     </tbody></table></div></div>
 }
 @section Scripts {
 <script>
+/* filter: a class is required; data loads only on Search */
+$('#attFilter').on('submit', function (e) {
+  const cls = this.querySelector('#fCls');
+  if (cls && !cls.value) { e.preventDefault(); cls.classList.add('is-invalid'); cls.focus(); App.toast('Select a class first', 'warning'); }
+});
+$('#fCls').on('change', function () { this.classList.toggle('is-invalid', !this.value); });
+
+/* "All classes" summary: loaded after the page shows, so the sheet never waits for it */
+(function () {
+  const $b = $('#ovBody'); if (!$b.length) return;
+  const cur = { c: @(Model.ClassId?.ToString() ?? "null"), s: @Json.Serialize(Model.Section), h: @(Model.ShiftId?.ToString() ?? "null") };
+  const badge = (t, c) => `<span class="badge bs-${c}">${t}</span>`;
+  function load() {
+    const date = $('#fDate').val();
+    $b.find('tr').addClass('opacity-50');
+    $.getJSON('/Admin/Attendance/Students', { handler: 'Overview', date }).done(r => {
+      $('#ovDate').text(r.date);
+      const taken = r.rows.filter(o => o.marked > 0).length;
+      $('#ovSum').text(r.rows.length ? `${taken} of ${r.rows.length} taken` : '');
+      $b.html(r.rows.map(o => {
+        const on = o.classId === cur.c && o.section === cur.s && o.shiftId === cur.h;
+        return `<tr class="${on ? 'table-active' : ''}"><td class="fw-semi">${App.esc(o.label)}</td><td class="small">${App.esc(o.classTeacher || '—')}</td><td class="amt">${o.students}</td>
+          <td class="amt">${o.marked > 0 ? o.present : '—'}</td><td class="amt">${o.marked > 0 ? o.absent : '—'}</td>
+          <td>${o.marked > 0 ? badge('Taken', 'success') : r.off ? badge('Off day', 'secondary') : badge('Pending', 'warning')}</td>
+          <td class="text-end"><a class="btn btn-light btn-xs" href="?date=${encodeURIComponent(date)}&classId=${o.classId}&section=${encodeURIComponent(o.section)}&shiftId=${o.shiftId}">Open</a></td></tr>`;
+      }).join('') || '<tr><td colspan="7" class="empty-state">No active students this session</td></tr>');
+    }).fail(() => $b.html('<tr><td colspan="7" class="empty-state text-danger">Could not load the summary. <a href="#" id="ovRetry">Try again</a></td></tr>'));
+  }
+  load();
+  $('#ovReload').on('click', load);
+  $(document).on('click', '#ovRetry', e => { e.preventDefault(); load(); });
+  $('#fDate').on('change', load);   // the summary follows the date at once; the sheet waits for Search
+})();
 $('#allP').on('click', () => { $('input.btn-check[value=P]').prop('checked', true); App.toast('Everyone marked present – remember to save', 'info'); });
 $(document).on('change', '.att-group input', function () { $(this).closest('tr').toggleClass('att-row-A', this.value === 'A'); });
 </script>

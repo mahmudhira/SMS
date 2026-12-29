@@ -211,3 +211,138 @@ $(function () {
   // coming back with the browser's Back button shows the old page from memory: clear the loader
   window.addEventListener('pageshow', App.loaded);
 });
+
+/* ---------- admin-managed lists (student categories, waiver reasons, notice categories) ----------
+   App.listManager({ kind, title, select, valueBy: 'id' | 'name', onChange }) opens a dialog to add, rename, order and remove items.
+   When a <select> is given its options are rebuilt after every change and the current choice is kept. */
+(function () {
+  const URL = '/Admin/Settings';
+  const token = () => $('input[name="__RequestVerificationToken"]').first().val() || '';
+  let $m, modal, opt, changed = false;
+
+  function fillSelect(items) {
+    if (!opt.select) return;
+    const $s = $(opt.select), cur = $s.val(), byId = opt.valueBy === 'id';
+    const keep = $s.find('option').filter((_, o) => o.value === '');
+    $s.empty().append(keep);
+    items.forEach(i => $s.append(new Option(i.name, byId ? i.id : i.name)));
+    if (cur && $s.find('option').filter((_, o) => o.value === cur).length) $s.val(cur);
+    else if (!keep.length && items.length) $s.val(byId ? String(items[0].id) : items[0].name);
+    $s.trigger('change');
+  }
+
+  function render(items) {
+    const n = items.length;
+    $m.find('.lm-list').html(items.map((i, k) => `
+      <li class="lm-item d-flex align-items-center gap-2" data-id="${i.id}">
+        <div class="btn-group btn-group-sm">
+          <button type="button" class="btn btn-light btn-xs lm-move" data-dir="-1" ${k === 0 ? 'disabled' : ''} aria-label="Move ${App.esc(i.name)} up"><i class="bi bi-arrow-up"></i></button>
+          <button type="button" class="btn btn-light btn-xs lm-move" data-dir="1" ${k === n - 1 ? 'disabled' : ''} aria-label="Move ${App.esc(i.name)} down"><i class="bi bi-arrow-down"></i></button>
+        </div>
+        <span class="lm-name flex-grow-1 fw-semi text-truncate">${App.esc(i.name)}</span>
+        ${i.system ? `<span class="badge bs-secondary" title="${opt.kind === 'StudentCategory' ? 'The first category is the default' : 'Used by the system'}">${opt.kind === 'StudentCategory' ? 'Default' : 'Built-in'}</span>` : ''}
+        ${i.used ? `<span class="small text-muted text-nowrap">${i.used} ${opt.usedLabel || 'used'}</span>` : ''}
+        ${i.locked ? '' : `<button type="button" class="btn btn-light btn-xs lm-ren" aria-label="Rename ${App.esc(i.name)}"><i class="bi bi-pencil"></i></button>`}
+        ${i.system ? '' : `<button type="button" class="btn btn-light btn-xs lm-del" aria-label="Remove ${App.esc(i.name)}"><i class="bi bi-trash text-danger"></i></button>`}
+      </li>`).join('') || '<li class="text-muted small p-2">Nothing yet – add the first one above.</li>');
+    $m.data('items', items);
+  }
+
+  function post(handler, data) {
+    $m.find('.lm-busy').removeClass('d-none');
+    return $.post(`${URL}?handler=${handler}`, Object.assign({ __RequestVerificationToken: token(), kind: opt.kind }, data))
+      .done(r => {
+        render(r.items); fillSelect(r.items);
+        if (r.ok) { changed = true; if (opt.onChange) opt.onChange(r.items); App.toast(r.msg); } else App.toast(r.msg, 'error');
+      })
+      .fail(() => App.toast('Could not save – please try again', 'error'))
+      .always(() => $m.find('.lm-busy').addClass('d-none'));
+  }
+
+  function build() {
+    $m = $(`<div class="modal fade" tabindex="-1" aria-labelledby="lmTitle"><div class="modal-dialog modal-dialog-scrollable"><div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title" id="lmTitle"></h5><span class="spinner-border spinner-border-sm text-primary ms-2 lm-busy d-none" role="status"></span><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+      <div class="modal-body">
+        <form class="d-flex gap-2 mb-3 lm-add" novalidate data-no-loader><input class="form-control" name="name" required aria-label="New item name"><button class="btn btn-primary text-nowrap"><i class="bi bi-plus-lg me-1"></i>Add</button></form>
+        <ul class="list-unstyled mb-2 lm-list"></ul>
+        <div class="small text-muted lm-note"></div>
+      </div>
+      <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Done</button></div></div></div></div>`).appendTo('body');
+    modal = new bootstrap.Modal($m[0]);
+    $m.on('hidden.bs.modal', () => { if (changed && opt.onClose) opt.onClose(); });
+    $m.on('submit', '.lm-add', function (e) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      const $i = $(this).find('input'), v = $i.val().trim();
+      if (!v) { $i.trigger('focus'); return App.toast('Enter a name', 'error'); }
+      post('ItemSave', { name: v }).done(r => { if (r.ok) $i.val('').trigger('focus'); });
+    });
+    $m.on('click', '.lm-move', function () { post('ItemMove', { id: $(this).closest('li').data('id'), dir: this.dataset.dir }); });
+    $m.on('click', '.lm-ren', function () {
+      const id = $(this).closest('li').data('id'), it = $m.data('items').find(x => x.id === id);
+      Swal.fire({ title: 'Rename', input: 'text', inputValue: it.name, inputAttributes: { maxlength: opt.max, 'aria-label': 'New name' }, showCancelButton: true,
+        confirmButtonText: 'Save', confirmButtonColor: '#1E3A8A', inputValidator: v => !v.trim() && 'Enter a name' })
+        .then(r => { if (r.isConfirmed && r.value.trim() !== it.name) post('ItemSave', { id, name: r.value.trim() }); });
+    });
+    $m.on('click', '.lm-del', function () {
+      const id = $(this).closest('li').data('id'), it = $m.data('items').find(x => x.id === id);
+      Swal.fire({ title: `Remove “${it.name}”?`, text: opt.deleteNote || '', icon: 'warning', showCancelButton: true, confirmButtonText: 'Remove', confirmButtonColor: '#DC2626' })
+        .then(r => { if (r.isConfirmed) post('ItemDelete', { id }); });
+    });
+  }
+
+  App.listManager = function (o) {
+    opt = Object.assign({ valueBy: 'name', max: 60 }, o); changed = false;
+    if (!$m) build();
+    $m.find('.modal-title').text(opt.title || 'Manage list');
+    $m.find('.lm-add input').attr({ maxlength: opt.max, placeholder: opt.placeholder || 'Type a new name and press Add' }).val('');
+    $m.find('.lm-note').html(opt.note || '');
+    $m.find('.lm-list').html('<li class="text-muted small p-2"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</li>');
+    modal.show();
+    $.getJSON(URL, { handler: 'Items', kind: opt.kind }).done(r => render(r.items)).fail(() => App.toast('Could not load the list', 'error'));
+  };
+
+  /* <button data-list-manager="WaiverReason" data-list-select="#wReason" data-list-title="..."> */
+  $(document).on('click', '[data-list-manager]', function (e) {
+    e.preventDefault();
+    const d = this.dataset;
+    App.listManager({ kind: d.listManager, title: d.listTitle, select: d.listSelect, valueBy: d.listValue || 'name', max: +d.listMax || 60,
+      placeholder: d.listPlaceholder, note: d.listNote, usedLabel: d.listUsed, deleteNote: d.listDelete,
+      onClose: d.listReload !== undefined ? () => { App.loading(); location.reload(); } : null });
+  });
+})();
+
+/* ---------- apply-for-leave form: live day count and balance (<form data-leave-form data-preview="url">) ---------- */
+$(function () {
+  $('form[data-leave-form]').each(function () {
+    const f = this, $p = $(f).find('#lfPrev'); let req = 0, ok = false;
+    const val = id => $(f).find(id).val();
+    function preview() {
+      const staffId = val('#lfStaff'), typeId = val('#lfType'), from = val('#lfFrom'), to = val('#lfTo');
+      if (from && (!to || to < from)) $(f).find('#lfTo').val(from);
+      const t = val('#lfTo');
+      ok = false;
+      if (!staffId || !typeId || !from || !t) { $p.attr('class', 'leave-preview').html('<i class="bi bi-info-circle me-1"></i>Choose ' + (!staffId ? 'the staff member, ' : '') + 'the leave type and dates to see the days and balance.'); return; }
+      const n = ++req;
+      $p.attr('class', 'leave-preview').html('<span class="spinner-border spinner-border-sm me-2"></span>Checking…');
+      $.getJSON(f.dataset.preview, { staffId, typeId, from, to: t }).done(r => {
+        if (n !== req) return;
+        const left = r.quota > 0 ? r.quota - r.used - r.pending : null;
+        let cls = 'ok', msg = `<b>${r.days}</b> school day${r.days === 1 ? '' : 's'} (weekends &amp; holidays not counted)`;
+        if (r.quota > 0) msg += ` · balance <b>${left}</b> of ${r.quota}${r.pending ? ` <span class="text-muted">(${r.pending} waiting)</span>` : ''}`;
+        else msg += ' · no yearly limit';
+        if (r.days === 0) { cls = 'bad'; msg = 'There is no school day in this range (weekend or holiday).'; }
+        else if (r.overlap) { cls = 'bad'; msg = 'Another leave already covers these dates: ' + App.esc(r.overlap); }
+        else if (left !== null && r.days > left) { cls = 'bad'; msg += `<div>This request needs ${r.days} day${r.days === 1 ? '' : 's'} – not enough balance.</div>`; }
+        else ok = true;
+        $p.attr('class', 'leave-preview ' + cls).html(`<i class="bi ${cls === 'ok' ? 'bi-check-circle' : 'bi-exclamation-triangle'} me-1"></i>${msg}`);
+      }).fail(() => { if (n === req) $p.attr('class', 'leave-preview bad').text('Could not check the balance.'); });
+    }
+    $(f).on('change', '#lfStaff, #lfType, #lfFrom, #lfTo', preview);
+    $(f).on('submit', e => {
+      f.classList.add('was-validated');
+      if (!f.checkValidity()) { e.preventDefault(); return App.toast('Fill in the required fields', 'error'); }
+      if (!ok) { e.preventDefault(); App.toast($p.text().trim() || 'Check the dates', 'error'); }
+    });
+    f.reset && $(f).closest('.modal').on('show.bs.modal', () => { f.reset(); f.classList.remove('was-validated'); $(f).find('[data-staff-pick]').val('').trigger('change'); preview(); });
+  });
+});

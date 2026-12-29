@@ -148,7 +148,15 @@ GO
 CREATE OR ALTER PROCEDURE dbo.usp_User_Access @Username NVARCHAR(50) AS
 BEGIN
     SET NOCOUNT ON;
-    SELECT Role, IsActive, MenuAccess FROM dbo.AppUser WHERE Username = @Username;
+    SELECT u.Role, u.IsActive, u.MenuAccess, st.PhotoPath
+    FROM dbo.AppUser u LEFT JOIN dbo.Staff st ON st.StaffId = u.StaffId WHERE u.Username = @Username;
+END
+GO
+/* Photo of a signed-in student (portal header) */
+CREATE OR ALTER PROCEDURE dbo.usp_Student_Photo @StudentId VARCHAR(10) AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT PhotoPath FROM dbo.Student WHERE StudentId = @StudentId;
 END
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_Staff_List @Designation NVARCHAR(40) = NULL AS
@@ -159,7 +167,9 @@ BEGIN
            (SELECT STRING_AGG(c.Name + '-' + ct.Section + CASE WHEN @multi = 1 THEN ' (' + sh.Name + ')' ELSE '' END, ', ')
                    WITHIN GROUP (ORDER BY sh.SortOrder, c.SortOrder, ct.Section)
             FROM dbo.ClassTeacher ct JOIN dbo.Class c ON c.ClassId = ct.ClassId JOIN dbo.Shift sh ON sh.ShiftId = ct.ShiftId WHERE ct.StaffId = st.StaffId) AS ClassTeacherOf, st.Status,
-           (SELECT COUNT(*) FROM dbo.Subject sb WHERE sb.TeacherStaffId = st.StaffId AND sb.IsActive = 1) AS SubjectCount
+           (SELECT COUNT(*) FROM dbo.Subject sb WHERE sb.TeacherStaffId = st.StaffId AND sb.IsActive = 1) AS SubjectCount,
+           st.PhotoPath, st.Remarks,
+           (SELECT STRING_AGG(e.Degree, ', ') WITHIN GROUP (ORDER BY e.SortOrder, e.EducationId) FROM dbo.StaffEducation e WHERE e.StaffId = st.StaffId) AS Degrees
     FROM dbo.Staff st
     WHERE @Designation IS NULL OR st.Designation = @Designation
     ORDER BY st.StaffId;
@@ -167,10 +177,16 @@ END
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_Staff_Save
     @StaffId VARCHAR(10) = NULL, @Name NVARCHAR(100), @Designation NVARCHAR(40), @Gender NVARCHAR(10), @Phone NVARCHAR(30), @Email NVARCHAR(100),
-    @Subject NVARCHAR(50), @JoinDate DATE, @Salary DECIMAL(12,2), @ClassTeacherClassId INT = NULL, @ClassTeacherSection CHAR(1) = NULL, @Status NVARCHAR(10) = 'Active'
+    @Subject NVARCHAR(50), @JoinDate DATE, @Salary DECIMAL(12,2), @ClassTeacherClassId INT = NULL, @ClassTeacherSection CHAR(1) = NULL, @Status NVARCHAR(10) = 'Active',
+    @Remarks NVARCHAR(500) = NULL,
+    @Education NVARCHAR(MAX) = NULL   -- JSON array [{degree, institute, board, year, result}]; NULL = leave as it is
 AS
 BEGIN
-    SET NOCOUNT ON;
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    IF ISNULL(LTRIM(@Name), N'') = N'' THROW 50330, N'Enter the staff name.', 1;
+    IF @Education IS NOT NULL AND ISJSON(@Education) = 0 THROW 50331, N'Education details could not be read.', 1;
+    SET @Remarks = NULLIF(LTRIM(RTRIM(@Remarks)), N'');
+    BEGIN TRAN;
     /* class teachers are set in Exam Setup → Teacher-wise (dbo.ClassTeacher); the two old parameters are ignored */
     IF @StaffId IS NULL
     BEGIN
@@ -190,13 +206,40 @@ BEGIN
                Salary = CASE WHEN EXISTS (SELECT 1 FROM dbo.StaffSalary WHERE StaffId = @StaffId) THEN Salary ELSE @Salary END
         WHERE StaffId = @StaffId;
     END
+    UPDATE dbo.Staff SET Remarks = @Remarks WHERE StaffId = @StaffId;
+    IF @Education IS NOT NULL
+    BEGIN
+        DELETE dbo.StaffEducation WHERE StaffId = @StaffId;
+        INSERT dbo.StaffEducation (StaffId, Degree, Institute, Board, PassYear, Result, SortOrder)
+        SELECT @StaffId, LEFT(LTRIM(RTRIM(j.degree)), 80), NULLIF(LEFT(LTRIM(RTRIM(j.institute)), 150), N''), NULLIF(LEFT(LTRIM(RTRIM(j.board)), 100), N''),
+               CASE WHEN TRY_CAST(j.yr AS INT) BETWEEN 1950 AND 2100 THEN TRY_CAST(j.yr AS SMALLINT) END, NULLIF(LEFT(LTRIM(RTRIM(j.result)), 30), N''),
+               ROW_NUMBER() OVER (ORDER BY (SELECT 1))
+        FROM OPENJSON(@Education) WITH (degree NVARCHAR(200) '$.degree', institute NVARCHAR(300) '$.institute', board NVARCHAR(200) '$.board',
+                                        yr NVARCHAR(10) '$.year', result NVARCHAR(60) '$.result') j
+        WHERE LTRIM(RTRIM(ISNULL(j.degree, N''))) <> N'';
+    END
+    COMMIT;
     SELECT @StaffId AS StaffId;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_Staff_SetPhoto @StaffId VARCHAR(10), @PhotoPath NVARCHAR(200) = NULL AS
+BEGIN
+    SET NOCOUNT ON;
+    UPDATE dbo.Staff SET PhotoPath = @PhotoPath WHERE StaffId = @StaffId;
+END
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_StaffEducation_List @StaffId VARCHAR(10) = NULL AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT EducationId, StaffId, Degree, Institute, Board, PassYear, Result FROM dbo.StaffEducation
+    WHERE @StaffId IS NULL OR StaffId = @StaffId ORDER BY StaffId, SortOrder, EducationId;
 END
 GO
 
 /* Post a student's charges for the session year from the class fee settings (missing ones only). */
 /* Amount of one fee head for a student (or a class + category when @StudentId is NULL).
-   Priority: Student override > Class + Category > Category > Class default. For a periodic month an exact-month rule wins over an all-month rule.
+   Priority: Student override > Class + Category > Category > Class default > Component month amount (periodic).
+   For a periodic month an exact-month rule wins over an all-month rule.
    No row = not charged. */
 CREATE OR ALTER FUNCTION dbo.fn_FeeResolve (@FeeHeadId INT, @StudentId VARCHAR(10), @ClassId INT, @CategoryId INT, @FeeMonth TINYINT)
 RETURNS TABLE AS RETURN
@@ -211,6 +254,9 @@ SELECT TOP 1 x.Amount, x.Source FROM (
     UNION ALL
     SELECT c.Amount, 'Class Default', 4, CASE WHEN c.FeeMonth IS NULL THEN 1 ELSE 0 END FROM dbo.ClassFee c
     WHERE c.FeeHeadId = @FeeHeadId AND c.ClassId = @ClassId AND (c.FeeMonth = @FeeMonth OR c.FeeMonth IS NULL)
+    UNION ALL
+    SELECT hm.Amount, 'Component', 5, 0 FROM dbo.FeeHeadMonth hm
+    WHERE hm.FeeHeadId = @FeeHeadId AND hm.FeeMonth = @FeeMonth AND hm.Amount > 0
 ) x ORDER BY x.P, x.M;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_Fee_EnsureStudentFees @StudentId VARCHAR(10) AS
@@ -413,13 +459,15 @@ BEGIN
     SELECT h.FeeHeadId, h.Code, h.Name, h.FeeType, h.IsActive, h.SortOrder, h.Description, h.DueDay, h.LateFine,
            (SELECT COUNT(DISTINCT ClassId) FROM dbo.ClassFee cf WHERE cf.FeeHeadId = h.FeeHeadId) AS ClassCount,
            STUFF((SELECT ',' + CAST(m.FeeMonth AS VARCHAR(2)) FROM dbo.FeeHeadMonth m WHERE m.FeeHeadId = h.FeeHeadId ORDER BY m.FeeMonth FOR XML PATH('')), 1, 1, '') AS MonthCsv,
+           STUFF((SELECT ',' + CAST(m.FeeMonth AS VARCHAR(2)) + ':' + ISNULL(CAST(CAST(m.Amount AS DECIMAL(12,0)) AS VARCHAR(14)), '') FROM dbo.FeeHeadMonth m WHERE m.FeeHeadId = h.FeeHeadId ORDER BY m.FeeMonth FOR XML PATH('')), 1, 1, '') AS MonthAmountCsv,
            CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.StudentFee sf WHERE sf.FeeHeadId = h.FeeHeadId) THEN 1 ELSE 0 END AS BIT) AS InUse
     FROM dbo.FeeHead h ORDER BY h.SortOrder, h.FeeHeadId;
 END
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_FeeHead_Save
     @FeeHeadId INT = NULL, @Name NVARCHAR(60), @FeeType NVARCHAR(10), @IsActive BIT = 1,
-    @Code VARCHAR(5) = NULL, @Description NVARCHAR(250) = NULL, @DueDay TINYINT = 10, @LateFine DECIMAL(12,2) = 0, @Months dbo.MonthList READONLY
+    @Code VARCHAR(5) = NULL, @Description NVARCHAR(250) = NULL, @DueDay TINYINT = 10, @LateFine DECIMAL(12,2) = 0, @Months dbo.MonthList READONLY,
+    @MonthAmounts dbo.MonthAmountList READONLY   -- periodic: amount of each charge month (NULL = set per class in Fee Configuration)
 AS
 BEGIN
     SET NOCOUNT ON; SET XACT_ABORT ON;
@@ -427,7 +475,8 @@ BEGIN
     IF ISNULL(@Code, '') = '' THROW 50021, 'Enter a short code for the component.', 1;
     IF EXISTS (SELECT 1 FROM dbo.FeeHead WHERE Name = @Name AND FeeHeadId <> ISNULL(@FeeHeadId, 0)) THROW 50020, 'A fee head with this name already exists.', 1;
     IF EXISTS (SELECT 1 FROM dbo.FeeHead WHERE Code = @Code AND FeeHeadId <> ISNULL(@FeeHeadId, 0)) THROW 50022, 'Another component already uses this code.', 1;
-    IF @FeeType = 'Periodic' AND NOT EXISTS (SELECT 1 FROM @Months) THROW 50023, 'Select at least one month.', 1;
+    IF @FeeType = 'Periodic' AND NOT EXISTS (SELECT 1 FROM @Months) AND NOT EXISTS (SELECT 1 FROM @MonthAmounts) THROW 50023, 'Select at least one month.', 1;
+    IF EXISTS (SELECT 1 FROM @MonthAmounts WHERE Amount < 0) THROW 50025, 'Month amounts cannot be negative.', 1;
     IF @FeeHeadId IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.FeeHead WHERE FeeHeadId = @FeeHeadId AND FeeType <> @FeeType)
        AND EXISTS (SELECT 1 FROM dbo.StudentFee sf JOIN dbo.ReceiptItem ri ON ri.StudentFeeId = sf.StudentFeeId WHERE sf.FeeHeadId = @FeeHeadId)
         THROW 50024, 'Fees of this component were already collected, so its type cannot change.', 1;
@@ -442,7 +491,10 @@ BEGIN
     ELSE UPDATE dbo.FeeHead SET Name = @Name, FeeType = @FeeType, IsActive = @IsActive, Code = @Code, Description = @Description,
                                DueDay = ISNULL(@DueDay, 0), LateFine = ISNULL(@LateFine, 0) WHERE FeeHeadId = @FeeHeadId;
     DELETE dbo.FeeHeadMonth WHERE FeeHeadId = @FeeHeadId;
-    IF @FeeType = 'Periodic' INSERT dbo.FeeHeadMonth (FeeHeadId, FeeMonth) SELECT @FeeHeadId, Mo FROM @Months WHERE Mo BETWEEN 1 AND 12;
+    IF @FeeType = 'Periodic'
+        INSERT dbo.FeeHeadMonth (FeeHeadId, FeeMonth, Amount)
+        SELECT @FeeHeadId, m.Mo, NULLIF(a.Amount, 0) FROM (SELECT Mo FROM @Months UNION SELECT Mo FROM @MonthAmounts) m
+        LEFT JOIN @MonthAmounts a ON a.Mo = m.Mo WHERE m.Mo BETWEEN 1 AND 12;
     /* month-wise amounts only make sense for periodic heads; all-month amounts of a periodic head become month-wise */
     IF @FeeType <> 'Periodic'
     BEGIN

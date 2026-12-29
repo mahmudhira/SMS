@@ -19,7 +19,7 @@
         @foreach (var l in links) { <li class="nav-item"><a class="nav-link @(l.Item1 == page ? "active" : "")" href="@l.Item4"><i class="bi @l.Item3 me-1"></i>@l.Item2</a></li> }
       </ul>
       <div class="dropdown">
-        <a href="#" class="d-flex align-items-center gap-2 text-white" data-bs-toggle="dropdown">@Ui.Avatar(User.Identity?.Name, 34)<div class="lh-sm d-none d-lg-block"><div class="fw-semi">@User.Identity?.Name</div><small style="color:#94A3B8">ID @User.FindFirstValue(ClaimTypes.NameIdentifier)</small></div><i class="bi bi-chevron-down small"></i></a>
+        <a href="#" class="d-flex align-items-center gap-2 text-white" data-bs-toggle="dropdown">@Ui.Avatar(User.Identity?.Name, 34, Ui.MyPhoto(ViewContext.HttpContext))<div class="lh-sm d-none d-lg-block"><div class="fw-semi">@User.Identity?.Name</div><small style="color:#94A3B8">ID @User.FindFirstValue(ClaimTypes.NameIdentifier)</small></div><i class="bi bi-chevron-down small"></i></a>
         <ul class="dropdown-menu dropdown-menu-end">
           <li><a class="dropdown-item" href="/Student/Profile"><i class="bi bi-person me-2"></i>My profile</a></li>
           <li><a class="dropdown-item" href="/Student/ChangePassword"><i class="bi bi-key me-2"></i>Change password</a></li>

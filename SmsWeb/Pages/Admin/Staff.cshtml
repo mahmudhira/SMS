@@ -1,6 +1,10 @@
 @page
 @model SmsWeb.Pages.Admin.StaffModel
-@{ ViewData["Title"] = "Staff"; ViewData["Crumb"] = "System"; }
+@{
+    ViewData["Title"] = "Staff"; ViewData["Crumb"] = "System";
+    var remarkIdeas = new[] { "Dedicated and punctual", "Excellent classroom management", "Loved and respected by students", "Strong subject knowledge",
+        "Always well prepared", "Great team player", "Guides weak students with patience", "Brings creative ideas to teaching", "Outstanding leadership", "Role model for staff and students" };
+}
 <div class="page-head">
   <div><h2>Staff</h2><p>@Model.Rows.Count(r => r.Status == "Active") active staff. Teachers can be tagged to subjects and made class teacher of one class-section.</p></div>
   <div class="d-flex gap-2"><button class="btn btn-outline-primary" data-export="#tbl" data-file="staff.xlsx"><i class="bi bi-download me-1"></i>Export</button>
@@ -11,18 +15,31 @@
   <tbody>
   @foreach (var s in Model.Rows)
   {
-    <tr class="@(s.Status == "Active" ? "" : "row-inactive")"><td data-order="@s.StaffId">@Ui.Person(s.Name, s.StaffId)</td><td>@s.Designation</td><td>@s.Subject</td>
-      <td class="small">@(s.ClassTeacherOf ?? "—")</td><td class="amt">@(s.Designation == "Teacher" ? s.SubjectCount.ToString() : "—")</td>
+    <tr class="@(s.Status == "Active" ? "" : "row-inactive")"><td data-order="@s.StaffId">@Ui.Person(s.Name, s.StaffId, s.PhotoPath)</td>
+      <td>@s.Designation@if (s.Degrees != null) { <div class="small text-muted text-truncate" style="max-width:180px" title="@s.Degrees"><i class="bi bi-mortarboard me-1"></i>@s.Degrees</div> }@if (s.Remarks != null) { <div class="small text-success text-truncate" style="max-width:180px" title="@s.Remarks"><i class="bi bi-star-fill me-1"></i>@s.Remarks</div> }</td><td>@s.Subject</td>
+      <td class="small">@(s.ClassTeacherOf ?? "—")</td><td class="amt">@(StaffRow.Academic(s.Designation) ? s.SubjectCount.ToString() : "—")</td>
       <td class="mono">@s.Phone</td><td class="amt" data-order="@s.Salary">@Fmt.Money(s.Salary)<div><button type="button" class="btn btn-link btn-sm p-0 small" data-bs-toggle="modal" data-bs-target="#salModal" data-id="@s.StaffId" data-name="@s.Name" data-cur="@s.Salary"><i class="bi bi-clock-history me-1"></i>History (@(Model.Revisions.GetValueOrDefault(s.StaffId)?.Count ?? 0))</button></div></td><td>@Ui.Status(s.Status)</td>
-      <td class="text-end"><button class="btn btn-light btn-xs" data-bs-toggle="modal" data-bs-target="#staffModal" data-s='@Json.Serialize(new { s.StaffId, s.Name, s.Designation, s.Gender, s.Phone, s.Email, s.Subject, JoinDate = s.JoinDate?.ToString("yyyy-MM-dd"), s.Salary, s.Status })'><i class="bi bi-pencil"></i></button></td></tr>
+      <td class="text-end"><button class="btn btn-light btn-xs" data-bs-toggle="modal" data-bs-target="#staffModal" data-s='@Json.Serialize(new { s.StaffId, s.Name, s.Designation, s.Gender, s.Phone, s.Email, s.Subject, JoinDate = s.JoinDate?.ToString("yyyy-MM-dd"), s.Salary, s.Status, s.PhotoPath, s.Remarks, Edu = (Model.Education.GetValueOrDefault(s.StaffId) ?? []).Select(e => new { degree = e.Degree, institute = e.Institute, board = e.Board, year = e.PassYear, result = e.Result }) })'><i class="bi bi-pencil"></i></button></td></tr>
   }
   </tbody></table></div></div>
-<div class="modal fade" id="staffModal" tabindex="-1"><div class="modal-dialog modal-lg"><form class="modal-content" method="post">
-  <div class="modal-header"><h5 class="modal-title" id="smTitle">Staff</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-  <div class="modal-body"><div class="row g-2">
+<div class="modal fade" id="staffModal" tabindex="-1"><div class="modal-dialog modal-xl modal-dialog-scrollable"><form class="modal-content" method="post" id="staffForm">
+  <div class="modal-header"><h5 class="modal-title" id="smTitle">Staff</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+  <div class="modal-body">
+   <div class="row g-3">
+    <div class="col-lg-3 text-center">
+      <div class="staff-photo" id="phBox"><img id="phImg" alt="" hidden><span id="phNone"><i class="bi bi-person-bounding-box"></i></span></div>
+      <input type="file" id="phFile" accept="image/png,image/jpeg,image/webp" hidden>
+      <input type="hidden" name="photoData" id="phData"><input type="hidden" name="removePhoto" id="phRemove" value="false">
+      <div class="d-flex justify-content-center gap-1 mt-2">
+        <button type="button" class="btn btn-outline-primary btn-sm" id="phPick"><i class="bi bi-camera me-1"></i>Upload photo</button>
+        <button type="button" class="btn btn-light btn-sm" id="phDel" title="Remove photo" aria-label="Remove photo" hidden><i class="bi bi-trash text-danger"></i></button>
+      </div>
+      <div class="form-text" id="phInfo">JPG, PNG or WebP. You can crop it; it is saved small (about 20 KB).</div>
+    </div>
+    <div class="col-lg-9"><div class="row g-2">
     <input type="hidden" name="s.StaffId" id="fId">
     <div class="col-md-6"><label class="form-label">Name</label><input class="form-control" name="s.Name" id="fName" required></div>
-    <div class="col-md-3"><label class="form-label">Designation</label><select class="form-select" name="s.Designation" id="fDes">@foreach (var d in new[] { "Teacher", "Accountant", "Manager", "Peon", "Guard", "Other" }) { <option>@d</option> }</select></div>
+    <div class="col-md-3"><label class="form-label">Designation</label><select class="form-select" name="s.Designation" id="fDes">@foreach (var d in StaffRow.Designations) { <option>@d</option> }</select></div>
     <div class="col-md-3"><label class="form-label">Gender</label><select class="form-select" name="s.Gender" id="fGen"><option>Male</option><option>Female</option></select></div>
     <div class="col-md-4"><label class="form-label">Phone</label><input class="form-control" name="s.Phone" id="fPhone"></div>
     <div class="col-md-4"><label class="form-label">Email</label><input type="email" class="form-control" name="s.Email" id="fEmail"></div>
@@ -31,9 +48,45 @@
     <div class="col-md-4"><label class="form-label">Monthly salary (৳)</label><input type="number" min="0" step="500" class="form-control" name="s.Salary" id="fSal"><div class="form-text d-none" id="salHint">Change salary from <b>History</b> (with an effective date).</div></div>
     <div class="col-md-4"><label class="form-label">Status</label><select class="form-select" name="s.Status" id="fStatus"><option>Active</option><option>Inactive</option></select></div>
     <div class="col-12"><div class="form-text"><i class="bi bi-info-circle me-1"></i>Class teachers and subject teachers are set in <a href="/Admin/Exams/Setup?tab=teach">Exam Setup → Teacher-wise</a>. A teacher can be class teacher of several classes.</div></div>
-  </div></div>
-  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary">Save</button></div>
+    </div></div>
+   </div>
+
+   <div class="staff-sec mt-3">
+     <div class="d-flex align-items-center mb-2"><h6 class="mb-0 me-auto"><i class="bi bi-mortarboard me-1 text-primary"></i>Education</h6>
+       <button type="button" class="btn btn-soft btn-sm" id="eduAdd"><i class="bi bi-plus-lg me-1"></i>Add qualification</button></div>
+     <div class="table-responsive"><table class="table table-sm align-middle mb-0 edu-tbl">
+       <thead><tr><th style="min-width:130px">Exam / degree <span class="req">*</span></th><th style="min-width:200px">Institute</th><th style="min-width:150px">Board / university</th><th style="width:95px">Year</th><th style="width:110px">Result</th><th style="width:40px"></th></tr></thead>
+       <tbody id="eduBody"></tbody></table></div>
+     <div class="small text-muted" id="eduEmpty">No qualification added yet.</div>
+     <datalist id="degreeList">@foreach (var d in new[] { "SSC", "Dakhil", "HSC", "Alim", "Diploma", "BA (Hons)", "BSc (Hons)", "BSS (Hons)", "BBA", "BA (Pass)", "BSc (Pass)", "Fazil", "Kamil", "B.Ed", "MA", "MSc", "MSS", "MBA", "M.Ed", "MPhil", "PhD" }) { <option value="@d"></option> }</datalist>
+     <datalist id="boardList">@foreach (var b in new[] { "Dhaka", "Rajshahi", "Chattogram", "Cumilla", "Jashore", "Barishal", "Sylhet", "Dinajpur", "Mymensingh", "Madrasah", "Technical", "University of Dhaka", "National University", "Jagannath University", "Bangladesh Open University", "Rajshahi University", "Chittagong University" }) { <option value="@b"></option> }</datalist>
+   </div>
+   <input type="hidden" name="education" id="eduJson">
+
+   <div class="staff-sec mt-3" id="remBox">
+     <h6 class="mb-1"><i class="bi bi-star me-1 text-warning"></i>Remarks / comment <span class="text-muted fw-normal small">(optional · for teachers and principals)</span></h6>
+     <div class="d-flex flex-wrap gap-1 mb-2" id="remIdeas">@foreach (var r in remarkIdeas) { <button type="button" class="chip rem-idea">@r</button> }</div>
+     <textarea class="form-control" name="s.Remarks" id="fRem" rows="2" maxlength="500" placeholder="A good word about this teacher – click a suggestion above or write your own"></textarea>
+     <div class="form-text text-end"><span id="remCount">0</span> / 500</div>
+   </div>
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary"><i class="bi bi-check2 me-1"></i>Save</button></div>
 </form></div></div>
+
+<!-- crop -->
+<div class="modal fade" id="cropModal" tabindex="-1" data-bs-backdrop="static" aria-labelledby="cropTitle"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title" id="cropTitle"><i class="bi bi-crop me-1"></i>Crop photo</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+  <div class="modal-body"><div class="crop-area"><img id="cropImg" alt="Photo to crop"></div>
+    <div class="d-flex justify-content-center gap-1 mt-2">
+      <button type="button" class="btn btn-light btn-sm" data-crop="zoom" data-v="0.1" title="Zoom in" aria-label="Zoom in"><i class="bi bi-zoom-in"></i></button>
+      <button type="button" class="btn btn-light btn-sm" data-crop="zoom" data-v="-0.1" title="Zoom out" aria-label="Zoom out"><i class="bi bi-zoom-out"></i></button>
+      <button type="button" class="btn btn-light btn-sm" data-crop="rotate" data-v="-90" title="Rotate left" aria-label="Rotate left"><i class="bi bi-arrow-counterclockwise"></i></button>
+      <button type="button" class="btn btn-light btn-sm" data-crop="rotate" data-v="90" title="Rotate right" aria-label="Rotate right"><i class="bi bi-arrow-clockwise"></i></button>
+      <button type="button" class="btn btn-light btn-sm" data-crop="reset" title="Reset" aria-label="Reset"><i class="bi bi-bootstrap-reboot"></i></button>
+    </div>
+    <div class="small text-muted text-center mt-1">Drag to move, scroll to zoom. The square is what is saved.</div></div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="button" class="btn btn-primary" id="cropOk"><i class="bi bi-check2 me-1"></i>Use photo</button></div>
+</div></div></div>
 <div class="modal fade" id="salModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
   <div class="modal-header"><h5 class="modal-title">Salary history · <span id="slName"></span></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
   <div class="modal-body">
@@ -48,15 +101,99 @@
   </div></div></div></div>
 <form method="post" asp-page-handler="DeleteRevision" id="delRevForm" data-confirm="Remove this salary revision?"><input type="hidden" name="id" id="delRevId"></form>
 @section Scripts {
+<link href="https://cdn.jsdelivr.net/npm/cropperjs@1.6.2/dist/cropper.min.css" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/cropperjs@1.6.2/dist/cropper.min.js"></script>
 <script>
 const REV = @Json.Serialize(Model.Revisions.ToDictionary(k => k.Key, v => v.Value.Select(r => new { r.StaffSalaryId, d = Fmt.Date(r.EffectiveDate), amt = Fmt.Money(r.Amount), r.Note })));
 $('#salModal').on('show.bs.modal', e => { const b = $(e.relatedTarget), id = b.data('id'), list = REV[id] || [];
   $('#slName').text(b.data('name')); $('#slId').val(id); $('#slAmt').val(b.data('cur'));
   $('#slBody').html(list.map((r, i) => `<tr><td>${r.d}${i === 0 ? ' <span class="badge bs-success">current / latest</span>' : ''}</td><td class="amt fw-semi">${r.amt}</td><td class="small">${App.esc(r.note || '')}</td><td class="text-end">${list.length > 1 ? `<button type="button" class="btn btn-light btn-xs del-rev" data-id="${r.staffSalaryId}" title="Remove"><i class="bi bi-trash text-danger"></i></button>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="text-muted">No salary set</td></tr>'); });
 $(document).on('click', '.del-rev', function () { $('#delRevId').val($(this).data('id')); $('#delRevForm').trigger('submit'); });
-$('#staffModal').on('show.bs.modal', e => { const s = $(e.relatedTarget).data('s') || {};
-  $('#smTitle').text(s.staffId ? 'Edit ' + s.staffId : 'Add staff'); $('#fId').val(s.staffId || ''); $('#fName').val(s.name || ''); $('#fDes').val(s.designation || 'Teacher');
+/* ---------- add / edit staff ---------- */
+$('#staffModal').on('show.bs.modal', e => {
+  if (!e.relatedTarget) return;                       // coming back from the crop dialog: keep what is typed
+  const s = $(e.relatedTarget).data('s') || {};
+  $('#smTitle').text(s.staffId ? 'Edit ' + s.staffId + ' · ' + s.name : 'Add staff'); $('#fId').val(s.staffId || ''); $('#fName').val(s.name || ''); $('#fDes').val(s.designation || 'Teacher');
   $('#fGen').val(s.gender || 'Male'); $('#fPhone').val(s.phone || ''); $('#fEmail').val(s.email || ''); $('#fSub').val(s.subject || ''); $('#fJoin').val(s.joinDate || '');
-  $('#fSal').val(s.salary || '').prop('readonly', !!s.staffId); $('#salHint').toggleClass('d-none', !s.staffId); $('#fStatus').val(s.status || 'Active'); });
+  $('#fSal').val(s.salary || '').prop('readonly', !!s.staffId); $('#salHint').toggleClass('d-none', !s.staffId); $('#fStatus').val(s.status || 'Active');
+  $('#fRem').val(s.remarks || '').trigger('input');
+  setPhoto(s.photoPath || null); $('#phData').val(''); $('#phRemove').val('false');
+  $('#eduBody').empty(); (s.edu || []).forEach(addEdu); eduState();
+  remState();
+});
+
+/* photo: pick → crop (square) → 320×320 WebP (JPEG if the browser cannot) → hidden field */
+const SIZE = 320;
+let cropper = null, keepOpen = false;
+function setPhoto(src) {
+  $('#phImg').attr('src', src || '').prop('hidden', !src); $('#phNone').prop('hidden', !!src); $('#phDel').prop('hidden', !src);
+}
+$('#phPick, #phBox').on('click', () => $('#phFile').val('').trigger('click'));
+$('#phFile').on('change', function () {
+  const f = this.files[0]; if (!f) return;
+  if (!/^image\/(png|jpe?g|webp)$/.test(f.type)) return App.toast('Choose a JPG, PNG or WebP picture', 'error');
+  if (f.size > 15 * 1024 * 1024) return App.toast('The picture is larger than 15 MB', 'error');
+  $('#cropImg').attr('src', URL.createObjectURL(f));
+  keepOpen = true;
+  $('#staffModal').one('hidden.bs.modal', () => bootstrap.Modal.getOrCreateInstance('#cropModal').show());
+  bootstrap.Modal.getInstance('#staffModal').hide();
+});
+$('#cropModal').on('shown.bs.modal', () => {
+  cropper = new Cropper(document.getElementById('cropImg'), { aspectRatio: 1, viewMode: 1, dragMode: 'move', autoCropArea: 0.9, background: false, guides: false, center: true, cropBoxResizable: true, toggleDragModeOnDblclick: false });
+}).on('hidden.bs.modal', () => {
+  if (cropper) { cropper.destroy(); cropper = null; }
+  URL.revokeObjectURL($('#cropImg').attr('src'));
+  if (keepOpen) { keepOpen = false; bootstrap.Modal.getOrCreateInstance('#staffModal').show(); }
+});
+$('[data-crop]').on('click', function () {
+  if (!cropper) return; const v = +this.dataset.v;
+  if (this.dataset.crop === 'zoom') cropper.zoom(v); else if (this.dataset.crop === 'rotate') cropper.rotate(v); else cropper.reset();
+});
+$('#cropOk').on('click', () => {
+  const c = cropper.getCroppedCanvas({ width: SIZE, height: SIZE, fillColor: '#fff', imageSmoothingEnabled: true, imageSmoothingQuality: 'high' });
+  let url = c.toDataURL('image/webp', 0.82);
+  if (!url.startsWith('data:image/webp')) url = c.toDataURL('image/jpeg', 0.85);
+  const kb = Math.round((url.length - url.indexOf(',') - 1) * 3 / 4 / 1024);
+  $('#phData').val(url); $('#phRemove').val('false'); setPhoto(url);
+  $('#phInfo').html(`<i class="bi bi-check-circle text-success me-1"></i>New photo ready · ${SIZE}×${SIZE} · ${kb} KB. It is saved when you press Save.`);
+  bootstrap.Modal.getInstance('#cropModal').hide();
+});
+$('#phDel').on('click', () => { $('#phData').val(''); $('#phRemove').val('true'); setPhoto(null); $('#phInfo').text('The photo will be removed when you press Save.'); });
+
+/* education rows */
+const eduCell = (n, v, extra) => `<input class="form-control form-control-sm" data-k="${n}" value="${App.esc(v == null ? '' : v)}" ${extra || ''}>`;
+function addEdu(e) {
+  e = e || {};
+  $('#eduBody').append(`<tr>
+    <td>${eduCell('degree', e.degree, 'list="degreeList" maxlength="80" placeholder="e.g. BSc" aria-label="Exam or degree"')}</td>
+    <td>${eduCell('institute', e.institute, 'maxlength="150" placeholder="School / college / university" aria-label="Institute"')}</td>
+    <td>${eduCell('board', e.board, 'list="boardList" maxlength="100" placeholder="Board / university" aria-label="Board or university"')}</td>
+    <td>${eduCell('year', e.year, 'type="number" min="1950" max="2100" placeholder="Year" aria-label="Passing year"')}</td>
+    <td>${eduCell('result', e.result, 'maxlength="30" placeholder="GPA 5.00" aria-label="Result"')}</td>
+    <td class="text-end"><button type="button" class="btn btn-light btn-xs edu-del" aria-label="Remove row"><i class="bi bi-x-lg text-danger"></i></button></td></tr>`);
+  eduState();
+}
+const eduState = () => $('#eduEmpty').toggle(!$('#eduBody tr').length);
+$('#eduAdd').on('click', () => { addEdu(); $('#eduBody tr:last [data-k=degree]').trigger('focus'); });
+$(document).on('click', '.edu-del', function () { $(this).closest('tr').remove(); eduState(); });
+
+/* remarks only for teachers / principals */
+const ACADEMIC = ['Teacher', 'Principal', 'Assistant Principal'];
+const remState = () => $('#remBox').toggle(ACADEMIC.includes($('#fDes').val()));
+$('#fDes').on('change', remState);
+$('#fRem').on('input', function () { $('#remCount').text(this.value.length); });
+$(document).on('click', '.rem-idea', function () {
+  const t = $('#fRem'), v = t.val().trim(), add = this.textContent.trim();
+  if (v.includes(add)) return;
+  t.val(v ? (/[.!?]$/.test(v) ? v + ' ' : v + '. ') + add + '.' : add + '.').trigger('input').trigger('focus');
+});
+
+$('#staffForm').on('submit', function (e) {
+  const rows = $('#eduBody tr').map((_, tr) => { const o = {}; $(tr).find('[data-k]').each((_, i) => o[i.dataset.k] = i.value.trim()); return o; }).get()
+    .filter(o => o.degree || o.institute || o.board || o.year || o.result);
+  const bad = rows.find(o => !o.degree);
+  if (bad) { e.preventDefault(); App.toast('Write the exam / degree for every education row', 'error'); return; }
+  $('#eduJson').val(JSON.stringify(rows));
+});
 </script>
 }

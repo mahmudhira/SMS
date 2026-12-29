@@ -456,3 +456,98 @@ GO
 IF COL_LENGTH('dbo.School', 'LogoPath') IS NULL
     ALTER TABLE dbo.School ADD LogoPath NVARCHAR(200) NULL;
 GO
+
+/* ---------- admin-managed lists: waiver reasons and notice categories ---------- */
+IF OBJECT_ID('dbo.LookupItem') IS NULL
+CREATE TABLE dbo.LookupItem (
+    ItemId    INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_LookupItem PRIMARY KEY,
+    Kind      VARCHAR(20)   NOT NULL CONSTRAINT CK_LookupItem_Kind CHECK (Kind IN ('WaiverReason','NoticeCategory')),
+    Name      NVARCHAR(60)  NOT NULL,
+    SortOrder INT           NOT NULL CONSTRAINT DF_LookupItem_Sort DEFAULT 0,
+    IsSystem  BIT           NOT NULL CONSTRAINT DF_LookupItem_System DEFAULT 0,   -- used by the app itself; cannot be removed or renamed
+    CONSTRAINT UQ_LookupItem UNIQUE (Kind, Name)
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM dbo.LookupItem WHERE Kind = 'WaiverReason')
+    INSERT dbo.LookupItem (Kind, Name, SortOrder, IsSystem) VALUES
+    ('WaiverReason', N'Financial hardship', 1, 0), ('WaiverReason', N'Sibling concession', 2, 0), ('WaiverReason', N'Merit / Scholarship', 3, 0),
+    ('WaiverReason', N'Staff concession', 4, 0), ('WaiverReason', N'Management decision', 5, 0), ('WaiverReason', N'Late admission', 6, 0),
+    ('WaiverReason', N'Other', 99, 1);
+IF NOT EXISTS (SELECT 1 FROM dbo.LookupItem WHERE Kind = 'NoticeCategory')
+    INSERT dbo.LookupItem (Kind, Name, SortOrder, IsSystem) VALUES
+    ('NoticeCategory', N'General', 1, 1), ('NoticeCategory', N'Exam Routine', 2, 1), ('NoticeCategory', N'Exam', 3, 0), ('NoticeCategory', N'Holiday', 4, 0),
+    ('NoticeCategory', N'Event', 5, 0), ('NoticeCategory', N'Fees', 6, 0), ('NoticeCategory', N'Admission', 7, 0);
+GO
+
+/* ---------- periodic components: an amount per charge month (used when no class / category rule is set) ---------- */
+IF COL_LENGTH('dbo.FeeHeadMonth', 'Amount') IS NULL
+    ALTER TABLE dbo.FeeHeadMonth ADD Amount DECIMAL(12,2) NULL;
+GO
+IF TYPE_ID('dbo.MonthAmountList') IS NULL
+    CREATE TYPE dbo.MonthAmountList AS TABLE (Mo TINYINT NOT NULL PRIMARY KEY, Amount DECIMAL(12,2) NULL);
+GO
+
+/* ---------- attendance speed: active-student lookups and 30-day absence counts ---------- */
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Student_Session')
+    CREATE INDEX IX_Student_Session ON dbo.Student(SessionYear, Status) INCLUDE (ClassId, Section, ShiftId, Roll, Name, AdmissionDate);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_StudentAtt_Student')
+    CREATE INDEX IX_StudentAtt_Student ON dbo.StudentAttendance(StudentId, AttDate) INCLUDE (Status);
+GO
+
+/* ---------- leave management: leave types (yearly allowance) and requests ---------- */
+IF OBJECT_ID('dbo.LeaveType') IS NULL
+CREATE TABLE dbo.LeaveType (
+    LeaveTypeId INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_LeaveType PRIMARY KEY,
+    Name        NVARCHAR(40) NOT NULL CONSTRAINT UQ_LeaveType_Name UNIQUE,
+    DaysPerYear INT          NOT NULL CONSTRAINT DF_LeaveType_Days DEFAULT 0,      -- 0 = no limit
+    IsPaid      BIT          NOT NULL CONSTRAINT DF_LeaveType_Paid DEFAULT 1,
+    IsActive    BIT          NOT NULL CONSTRAINT DF_LeaveType_Active DEFAULT 1,
+    SortOrder   INT          NOT NULL CONSTRAINT DF_LeaveType_Sort DEFAULT 0
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM dbo.LeaveType)
+    INSERT dbo.LeaveType (Name, DaysPerYear, IsPaid, SortOrder) VALUES
+    (N'Casual Leave', 10, 1, 1), (N'Sick Leave', 14, 1, 2), (N'Earned Leave', 20, 1, 3), (N'Maternity Leave', 112, 1, 4), (N'Leave Without Pay', 0, 0, 5);
+GO
+IF OBJECT_ID('dbo.LeaveRequest') IS NULL
+CREATE TABLE dbo.LeaveRequest (
+    LeaveId     INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_LeaveRequest PRIMARY KEY,
+    StaffId     VARCHAR(10)   NOT NULL CONSTRAINT FK_Leave_Staff REFERENCES dbo.Staff(StaffId),
+    LeaveTypeId INT           NOT NULL CONSTRAINT FK_Leave_Type REFERENCES dbo.LeaveType(LeaveTypeId),
+    FromDate    DATE          NOT NULL,
+    ToDate      DATE          NOT NULL,
+    Days        INT           NOT NULL,                       -- school days in the range (weekends and holidays not counted)
+    Reason      NVARCHAR(500) NOT NULL,
+    Status      VARCHAR(10)   NOT NULL CONSTRAINT DF_Leave_Status DEFAULT 'Pending'
+                CONSTRAINT CK_Leave_Status CHECK (Status IN ('Pending','Approved','Rejected','Cancelled')),
+    IsSelf      BIT           NOT NULL CONSTRAINT DF_Leave_Self DEFAULT 0,   -- applied by the staff member from their own login
+    AppliedBy   NVARCHAR(100) NOT NULL,
+    AppliedAt   DATETIME2(0)  NOT NULL CONSTRAINT DF_Leave_AppliedAt DEFAULT SYSDATETIME(),
+    ActionBy    NVARCHAR(100) NULL,
+    ActionAt    DATETIME2(0)  NULL,
+    ActionNote  NVARCHAR(300) NULL,
+    CONSTRAINT CK_Leave_Range CHECK (ToDate >= FromDate)
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Leave_Staff')
+    CREATE INDEX IX_Leave_Staff ON dbo.LeaveRequest(StaffId, FromDate) INCLUDE (Status, ToDate, LeaveTypeId, Days);
+GO
+
+/* ---------- staff profile: photo, remarks (teacher / principal) and education ---------- */
+IF COL_LENGTH('dbo.Staff', 'PhotoPath') IS NULL ALTER TABLE dbo.Staff ADD PhotoPath NVARCHAR(200) NULL;
+IF COL_LENGTH('dbo.Staff', 'Remarks') IS NULL ALTER TABLE dbo.Staff ADD Remarks NVARCHAR(500) NULL;
+GO
+IF OBJECT_ID('dbo.StaffEducation') IS NULL
+CREATE TABLE dbo.StaffEducation (
+    EducationId INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_StaffEducation PRIMARY KEY,
+    StaffId     VARCHAR(10)   NOT NULL CONSTRAINT FK_StaffEdu_Staff REFERENCES dbo.Staff(StaffId),
+    Degree      NVARCHAR(80)  NOT NULL,          -- exam / degree, e.g. SSC, HSC, BSc, MA, B.Ed
+    Institute   NVARCHAR(150) NULL,
+    Board       NVARCHAR(100) NULL,              -- board / university
+    PassYear    SMALLINT      NULL,
+    Result      NVARCHAR(30)  NULL,              -- GPA / CGPA / class
+    SortOrder   INT           NOT NULL CONSTRAINT DF_StaffEdu_Sort DEFAULT 0
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_StaffEdu_Staff') CREATE INDEX IX_StaffEdu_Staff ON dbo.StaffEducation(StaffId, SortOrder);
+GO

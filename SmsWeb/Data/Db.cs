@@ -85,6 +85,15 @@ public class Db(IConfiguration config)
         return t.AsTableValuedParameter("dbo.MonthList");
     }
 
+    public static SqlMapper.ICustomQueryParameter MonthAmountList(IEnumerable<(int Month, decimal? Amount)> rows)
+    {
+        var t = new DataTable();
+        t.Columns.Add("Mo", typeof(byte));
+        t.Columns.Add("Amount", typeof(decimal));
+        foreach (var r in rows.Where(r => r.Month is >= 1 and <= 12).DistinctBy(r => r.Month)) t.Rows.Add((byte)r.Month, (object?)r.Amount ?? DBNull.Value);
+        return t.AsTableValuedParameter("dbo.MonthAmountList");
+    }
+
     public static SqlMapper.ICustomQueryParameter FeeOverrideList(IEnumerable<(int FeeHeadId, decimal Amount)> rows)
     {
         var t = new DataTable();

@@ -1,0 +1,203 @@
+@page
+@model SmsWeb.Pages.Admin.Leave.IndexModel
+@using SmsWeb.Pages.Shared
+@{
+    ViewData["Title"] = "Leave Management"; ViewData["Crumb"] = "Attendance";
+    var tab = Model.Tab is "balance" or "types" or "calendar" ? Model.Tab : "requests";
+    var types = Model.Types.Where(t => t.IsActive).ToList();
+    var bal = Model.Balance.GroupBy(b => b.StaffId).ToList();
+    var years = Enumerable.Range(DateTime.Today.Year - 3, 5).Reverse().ToList();
+}
+<div class="page-head">
+  <div><h2>Leave Management</h2><p>Staff apply from their own login (My Leave) or the office enters it here. Approved leave is marked as Leave in staff attendance.</p></div>
+  <div class="d-flex gap-2">
+    <button class="btn btn-outline-primary" data-export="#tbl" data-file="leave-@(Model.Year).xlsx" data-title="Leave requests @Model.Year"><i class="bi bi-download me-1"></i>Export</button>
+    <button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#applyModal"><i class="bi bi-plus-lg me-1"></i>Apply leave</button>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  @Ui.Kpi("bi-hourglass-split", "amber", "Waiting for approval", Model.Stats.Pending.ToString(), "requests", "col-6 col-xl")
+  @Ui.Kpi("bi-person-dash", "teal", "On leave today", Model.Stats.OnLeaveToday.ToString(), "staff", "col-6 col-xl")
+  @Ui.Kpi("bi-calendar-event", "blue", "Upcoming", Model.Stats.Upcoming.ToString(), "approved, not started", "col-6 col-xl")
+  @Ui.Kpi("bi-check-circle", "green", "Approved this year", Model.Stats.ApprovedDays.ToString(), "days", "col-6 col-xl")
+  @Ui.Kpi("bi-x-circle", "red", "Rejected this year", Model.Stats.Rejected.ToString(), "requests", "col-6 col-xl")
+</div>
+
+<div class="card">
+  <div class="card-header p-0 px-2">
+    <ul class="nav nav-tabs nav-tabs-line" role="tablist">
+      <li class="nav-item"><button class="nav-link @(tab == "requests" ? "active" : "")" data-bs-toggle="tab" data-bs-target="#tReq" type="button"><i class="bi bi-inbox me-1"></i>Requests @if (Model.Stats.Pending > 0) { <span class="badge bs-warning ms-1">@Model.Stats.Pending</span> }</button></li>
+      <li class="nav-item"><button class="nav-link @(tab == "calendar" ? "active" : "")" data-bs-toggle="tab" data-bs-target="#tCal" type="button"><i class="bi bi-calendar3 me-1"></i>Calendar</button></li>
+      <li class="nav-item"><button class="nav-link @(tab == "balance" ? "active" : "")" data-bs-toggle="tab" data-bs-target="#tBal" type="button"><i class="bi bi-pie-chart me-1"></i>Balance @Model.Year</button></li>
+      <li class="nav-item"><button class="nav-link @(tab == "types" ? "active" : "")" data-bs-toggle="tab" data-bs-target="#tTypes" type="button"><i class="bi bi-tags me-1"></i>Leave types</button></li>
+    </ul>
+  </div>
+  <div class="tab-content">
+    <!-- requests -->
+    <div class="tab-pane fade @(tab == "requests" ? "show active" : "")" id="tReq">
+      <form method="get" class="card-body border-bottom"><div class="row g-2 align-items-end">
+        <div class="col-sm-4 col-lg-3"><label class="form-label" for="fStaff">Staff</label><select class="form-select" id="fStaff" name="staff"><option value="">All staff</option>@foreach (var s in Model.StaffList) { <option value="@s.StaffId" selected="@(s.StaffId == Model.Staff)">@s.Name</option> }</select></div>
+        <div class="col-sm-3 col-lg-2"><label class="form-label" for="fStatus">Status</label><select class="form-select" id="fStatus" name="status"><option value="">All</option>@foreach (var x in SmsWeb.Pages.Admin.Leave.IndexModel.Statuses) { <option selected="@(x == Model.Status)">@x</option> }</select></div>
+        <div class="col-sm-3 col-lg-2"><label class="form-label" for="fYear">Year</label><select class="form-select" id="fYear" name="year">@foreach (var y in years) { <option selected="@(y == Model.Year)">@y</option> }</select></div>
+        <div class="col-sm-auto d-flex gap-2"><button class="btn btn-primary"><i class="bi bi-search me-1"></i>Search</button><a class="btn btn-light" href="/Admin/Leave" title="Reset"><i class="bi bi-arrow-counterclockwise"></i></a></div>
+      </div></form>
+      <div class="table-responsive"><table class="table table-hover align-middle mb-0" id="tbl">
+        <thead><tr><th>Staff</th><th>Leave</th><th>Dates</th><th class="amt">Days</th><th>Reason</th><th>Applied</th><th>Status</th><th class="text-end">Action</th></tr></thead>
+        <tbody>
+        @foreach (var r in Model.Rows)
+        {
+          <tr class="@(r.Status == "Pending" ? "lv-pending" : "")">
+            <td>@Ui.Person(r.StaffName, $"{r.StaffId} · {r.Designation}")</td>
+            <td><div class="fw-semi">@r.LeaveType</div>@if (!r.IsPaid) { <small class="text-danger">Unpaid</small> }</td>
+            <td class="text-nowrap" data-order="@r.FromDate.ToString("yyyy-MM-dd")">@r.Range</td>
+            <td class="amt fw-semi">@r.Days</td>
+            <td style="max-width:260px"><div class="small text-wrap">@r.Reason</div>@if (r.ActionNote != null) { <div class="small text-muted mt-1"><i class="bi bi-chat-left-text me-1"></i>@r.ActionNote</div> }</td>
+            <td class="small text-nowrap">@r.AppliedBy @if (r.IsSelf) { <span class="badge bs-info">Self</span> }<div class="text-muted">@Fmt.DateTime(r.AppliedAt)</div></td>
+            <td><span class="badge bs-@LeaveRequest.Tone(r.Status)"><i class="bi @LeaveRequest.Icon(r.Status) me-1"></i>@r.Status</span>@if (r.ActionBy != null && r.Status != "Pending") { <div class="small text-muted">by @r.ActionBy</div> }</td>
+            <td class="text-end text-nowrap">
+              @if (r.Status == "Pending")
+              {
+                <button type="button" class="btn btn-success btn-xs lv-act" data-id="@r.LeaveId" data-act="Approve" data-who="@r.StaffName" data-what="@r.Days day(s) @r.LeaveType, @r.Range"><i class="bi bi-check-lg"></i> Approve</button>
+                <button type="button" class="btn btn-light btn-xs text-danger lv-act" data-id="@r.LeaveId" data-act="Reject" data-who="@r.StaffName" data-what="@r.Days day(s) @r.LeaveType, @r.Range"><i class="bi bi-x-lg"></i> Reject</button>
+              }
+              @if (r.Status is "Pending" or "Approved")
+              {
+                <button type="button" class="btn btn-light btn-xs lv-act" data-id="@r.LeaveId" data-act="Cancel" data-who="@r.StaffName" data-what="@r.Days day(s) @r.LeaveType, @r.Range" title="Cancel"><i class="bi bi-slash-circle"></i></button>
+              }
+            </td>
+          </tr>
+        }
+        @if (Model.Rows.Count == 0) { <tr><td colspan="8" class="empty-state"><i class="bi bi-calendar2-check fs-2 d-block mb-1"></i>No leave requests for this filter</td></tr> }
+        </tbody>
+      </table></div>
+    </div>
+
+    <!-- calendar -->
+    <div class="tab-pane fade @(tab == "calendar" ? "show active" : "")" id="tCal">
+      <div class="card-body">
+        <select class="form-select form-select-sm d-none" id="calStaff" aria-label="Show one staff member" style="width:220px"><option value="">All staff</option>@foreach (var s in Model.StaffList) { <option value="@s.StaffId">@s.Name</option> }</select>
+        <div class="leave-cal" id="leaveCal" data-leave-cal data-src="/Admin/Leave?handler=Calendar" data-office="1" data-staff-filter="#calStaff"></div>
+        <div class="small text-muted mt-2"><i class="bi bi-hand-index me-1"></i>Click a name to see the leave (approve, reject or cancel from there). Click an empty school day to enter leave starting that day.</div>
+      </div>
+    </div>
+
+    <!-- balance -->
+    <div class="tab-pane fade @(tab == "balance" ? "show active" : "")" id="tBal">
+      <div class="card-body pb-0 small text-muted"><i class="bi bi-info-circle me-1"></i>Taken / allowed days in @Model.Year (approved leave). Waiting requests are shown in amber. Change the year from the Requests filter.</div>
+      <div class="table-responsive"><table class="table table-sm align-middle mb-0 mt-2" id="tblBal">
+        <thead><tr><th>Staff</th>@foreach (var t in types) { <th class="bal-cell">@t.Name<div class="small text-muted fw-normal">@(t.DaysPerYear > 0 ? $"{t.DaysPerYear} days" : "no limit")</div></th> }<th class="amt">Total taken</th></tr></thead>
+        <tbody>
+        @foreach (var g in bal)
+        {
+          var f = g.First();
+          <tr><td>@Ui.Person(f.StaffName, $"{f.StaffId} · {f.Designation}")</td>
+          @foreach (var t in types)
+          {
+            var b = g.FirstOrDefault(x => x.LeaveTypeId == t.LeaveTypeId);
+            if (b == null) { <td>—</td> continue; }
+            var pct = b.Quota > 0 ? Math.Min(100, b.Used * 100 / b.Quota) : 0;
+            <td class="bal-cell"><span class="fw-semi">@b.Used</span>@(b.Quota > 0 ? $" / {b.Quota}" : "")@if (b.Pending > 0) { <span class="badge bs-warning ms-1" title="Waiting for approval">+@b.Pending</span> }
+              @if (b.Quota > 0) { <div class="progress"><div class="progress-bar @(pct >= 100 ? "bg-danger" : pct >= 75 ? "bg-warning" : "bg-success")" style="width:@pct%"></div></div> }</td>
+          }
+          <td class="amt fw-semi">@g.Sum(x => x.Used)</td></tr>
+        }
+        </tbody>
+      </table></div>
+    </div>
+
+    <!-- leave types -->
+    <div class="tab-pane fade @(tab == "types" ? "show active" : "")" id="tTypes">
+      <div class="card-body">
+        <div class="d-flex align-items-center mb-2"><span class="small text-muted me-auto">Days per year 0 = no limit. A type that has been used can be switched off but not removed.</span>
+          <button type="button" class="btn btn-primary btn-sm lt-edit" data-t="null"><i class="bi bi-plus-lg me-1"></i>Add leave type</button></div>
+        <div class="table-responsive"><table class="table align-middle mb-0">
+          <thead><tr><th>Leave type</th><th class="amt">Days per year</th><th>Paid</th><th class="amt">Requests</th><th>Active</th><th class="text-end"></th></tr></thead>
+          <tbody>
+          @foreach (var t in Model.Types)
+          {
+            <tr class="@(t.IsActive ? "" : "row-inactive")">
+              <td class="fw-semi">@t.Name</td>
+              <td class="amt">@(t.DaysPerYear > 0 ? t.DaysPerYear.ToString() : "No limit")</td>
+              <td>@(t.IsPaid ? Ui.Badge("Paid", "success") : Ui.Badge("Unpaid", "danger"))</td>
+              <td class="amt">@t.Used</td>
+              <td>@(t.IsActive ? Ui.Badge("Active", "primary") : Ui.Badge("Off", "secondary"))</td>
+              <td class="text-end text-nowrap">
+                <button type="button" class="btn btn-light btn-xs lt-edit" data-t="@System.Text.Json.JsonSerializer.Serialize(new { t.LeaveTypeId, t.Name, t.DaysPerYear, t.IsPaid, t.IsActive })"><i class="bi bi-pencil"></i> Edit</button>
+                @if (t.Used == 0) { <form method="post" asp-page-handler="TypeDelete" class="d-inline" data-confirm="Remove @t.Name?"><input type="hidden" name="id" value="@t.LeaveTypeId"><button class="btn btn-light btn-xs" aria-label="Remove @t.Name"><i class="bi bi-trash text-danger"></i></button></form> }
+              </td>
+            </tr>
+          }
+          </tbody>
+        </table></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- apply modal -->
+<div class="modal fade" id="applyModal" tabindex="-1" aria-labelledby="applyTitle">
+  <div class="modal-dialog modal-lg"><div class="modal-content">
+    <div class="modal-header"><h5 class="modal-title" id="applyTitle"><i class="bi bi-calendar2-plus me-1"></i>Apply leave for staff</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+    <div class="modal-body"><partial name="_LeaveApply" model='new LeaveForm(true, Model.Types, "/Admin/Leave?handler=Preview", Model.StaffList, CalendarUrl: "/Admin/Leave?handler=Calendar")' /></div>
+  </div></div>
+</div>
+
+<!-- leave type modal -->
+<div class="modal fade" id="typeModal" tabindex="-1" aria-labelledby="typeTitle">
+  <div class="modal-dialog"><form method="post" asp-page-handler="Type" class="modal-content">
+    <input type="hidden" name="id" id="ltId">
+    <div class="modal-header"><h5 class="modal-title" id="typeTitle">Leave type</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+    <div class="modal-body"><div class="row g-3">
+      <div class="col-12"><label class="form-label" for="ltName">Name <span class="req">*</span></label><input class="form-control" id="ltName" name="name" maxlength="40" required placeholder="e.g. Casual Leave"></div>
+      <div class="col-sm-6"><label class="form-label" for="ltDays">Days per year</label><input type="number" class="form-control" id="ltDays" name="daysPerYear" min="0" max="366" value="0"><div class="form-text">0 = no limit</div></div>
+      <div class="col-sm-6 d-flex flex-column justify-content-center gap-2">
+        <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="ltPaid" name="isPaid" value="true" checked><input type="hidden" name="isPaid" value="false"><label class="form-check-label" for="ltPaid">Paid leave</label></div>
+        <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="ltActive" name="isActive" value="true" checked><input type="hidden" name="isActive" value="false"><label class="form-check-label" for="ltActive">Active</label></div>
+      </div>
+    </div></div>
+    <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary"><i class="bi bi-check2 me-1"></i>Save</button></div>
+  </form></div>
+</div>
+<form method="post" asp-page-handler="Action" id="actForm" class="d-none"><input type="hidden" name="id" id="aId"><input type="hidden" name="act" id="aAct"><input type="hidden" name="note" id="aNote"></form>
+
+@section Scripts {
+<script src="~/js/leave.js" asp-append-version="true"></script>
+<script>
+$('#lfStaff').select2({ theme: 'bootstrap-5', width: '100%', placeholder: 'Select staff…', dropdownParent: $('#applyModal') });
+/* approve / reject / cancel with an optional (reject: required) note – from the table or the calendar */
+$(document).on('click', '.lv-act', function () { window.leaveAct(this.dataset); });
+/* calendar: a click on a free school day opens the form starting that day */
+$('#leaveCal').on('leavecal:day', (e, d) => {
+  $('#applyModal').one('shown.bs.modal', () => { const f = document.querySelector('#applyModal form[data-leave-form]'); f.leavePick && f.leavePick(d); });
+  bootstrap.Modal.getOrCreateInstance('#applyModal').show();
+});
+/* keep the open tab in the address so a reload / redirect comes back to it */
+$('.nav-tabs-line [data-bs-toggle=tab]').on('shown.bs.tab', function () {
+  const t = { '#tCal': 'calendar', '#tBal': 'balance', '#tTypes': 'types' }[this.dataset.bsTarget] || 'requests';
+  const u = new URL(location.href); u.searchParams.set('tab', t); history.replaceState(null, '', u);
+});
+window.leaveAct = function (d) {
+  const act = d.act;
+  const cfg = {
+    Approve: { title: 'Approve leave?', btn: 'Approve', color: '#16A34A', icon: 'question', ph: 'Note (optional)' },
+    Reject: { title: 'Reject leave?', btn: 'Reject', color: '#DC2626', icon: 'warning', ph: 'Why is it rejected? (required)' },
+    Cancel: { title: 'Cancel this leave?', btn: 'Cancel leave', color: '#475569', icon: 'warning', ph: 'Note (optional)' }
+  }[act];
+  Swal.fire({ title: cfg.title, html: `<b>${App.esc(d.who)}</b><br><span class="small text-muted">${App.esc(d.what)}</span>${act === 'Cancel' ? '<div class="small mt-2">Approved days are removed from staff attendance.</div>' : ''}`,
+    icon: cfg.icon, input: 'textarea', inputPlaceholder: cfg.ph, inputAttributes: { maxlength: 300, 'aria-label': cfg.ph },
+    showCancelButton: true, cancelButtonText: 'Close', confirmButtonText: cfg.btn, confirmButtonColor: cfg.color,
+    inputValidator: v => act === 'Reject' && !v.trim() ? 'Write why the leave is rejected' : undefined })
+  .then(r => { if (r.isConfirmed) { $('#aId').val(d.id); $('#aAct').val(act); $('#aNote').val(r.value || ''); App.loading(); $('#actForm')[0].submit(); } });
+};
+/* leave type add / edit */
+const typeModal = new bootstrap.Modal('#typeModal');
+$(document).on('click', '.lt-edit', function () {
+  const t = JSON.parse(this.getAttribute('data-t'));
+  $('#typeTitle').text(t ? 'Edit leave type' : 'Add leave type');
+  $('#ltId').val(t ? t.LeaveTypeId : ''); $('#ltName').val(t ? t.Name : ''); $('#ltDays').val(t ? t.DaysPerYear : 0);
+  $('#ltPaid').prop('checked', t ? t.IsPaid : true); $('#ltActive').prop('checked', t ? t.IsActive : true);
+  typeModal.show();
+});
+</script>
+}
